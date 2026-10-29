@@ -19,8 +19,11 @@ import {
   ShowInExplorerIcon,
   NewNoteIcon,
   DuplicateIcon,
-  PopOutIcon
+  PopOutIcon,
+  ArrowUpIcon,
+  ArrowDownIcon
 } from '../../components/icons';
+import { Dialog } from '../../components/Dialog';
 import { FirstRunScreen } from '../../components/FirstRunScreen';
 import { VaultMenu } from '../../components/VaultMenu';
 import { FolderTree } from '../../components/FolderTree';
@@ -141,6 +144,8 @@ export const MainWindow: React.FC = () => {
   const [editorMenuOpen, setEditorMenuOpen] = useState(false);
   const [noteContextMenu, setNoteContextMenu] = useState<{ x: number; y: number; note: NoteListItem } | null>(null);
   const [showNewFolderModal, setShowNewFolderModal] = useState(false);
+  const [moveNoteModalTarget, setMoveNoteModalTarget] = useState<NoteListItem | null>(null);
+  const [moveNoteSearch, setMoveNoteSearch] = useState('');
   const [newFolderNameInput, setNewFolderNameInput] = useState('');
   const [newFolderInputError, setNewFolderInputError] = useState<string | null>(null);
   const [noticeMessage, setNoticeMessage] = useState<string | null>(null);
@@ -335,6 +340,7 @@ export const MainWindow: React.FC = () => {
         setNotesMenuOpen(false);
         setVaultMenuOpen(false);
         setShowNewFolderModal(false);
+        setMoveNoteModalTarget(null);
       }
     };
     const handleCloseAllMenus = (e: Event) => {
@@ -942,6 +948,92 @@ export const MainWindow: React.FC = () => {
     [selectedNotePath, notes, handleSelectNote, refreshFolders, refreshNotes]
   );
 
+  // Manual reorder notes without dragging (Alt+Shift+Up / Move note up)
+  const handleMoveNoteUp = useCallback(async (noteToMove?: NoteListItem) => {
+    const target = noteToMove ?? notes.find((n) => n.path === selectedNotePath);
+    if (!target) return;
+
+    const group = target.pinned ? notes.filter((n) => n.pinned) : notes.filter((n) => !n.pinned);
+    const idx = group.findIndex((n) => n.path === target.path);
+    if (idx <= 0) return; // Cannot move up if already at top of group
+
+    const targetNote = group[idx - 1]!;
+    let targetKey = targetNote.orderKey;
+
+    if (!targetKey && window.wrriter?.note?.setOrder) {
+      await window.wrriter.note.setOrder({
+        path: targetNote.path,
+        folder: selectedFolder ?? undefined,
+        beforeKey: undefined,
+        afterKey: undefined
+      });
+      targetKey = 'a0';
+    }
+
+    const prevNote = idx - 2 >= 0 ? group[idx - 2] : undefined;
+    let beforeKey = prevNote?.orderKey;
+    let afterKey = targetKey;
+
+    if (beforeKey && afterKey && beforeKey >= afterKey) {
+      beforeKey = undefined;
+    }
+
+    if (window.wrriter?.note?.setOrder) {
+      await window.wrriter.note.setOrder({
+        path: target.path,
+        folder: selectedFolder ?? undefined,
+        beforeKey,
+        afterKey
+      });
+      setSortBy('manual');
+      void updateSettings({ noteList: { sortBy: 'manual', showSortIcon, showPreviews, showDates, showImages } });
+      await refreshNotes(selectedFolder, 'manual');
+    }
+  }, [notes, selectedNotePath, selectedFolder, showSortIcon, showPreviews, showDates, showImages, updateSettings, refreshNotes]);
+
+  // Manual reorder notes without dragging (Alt+Shift+Down / Move note down)
+  const handleMoveNoteDown = useCallback(async (noteToMove?: NoteListItem) => {
+    const target = noteToMove ?? notes.find((n) => n.path === selectedNotePath);
+    if (!target) return;
+
+    const group = target.pinned ? notes.filter((n) => n.pinned) : notes.filter((n) => !n.pinned);
+    const idx = group.findIndex((n) => n.path === target.path);
+    if (idx === -1 || idx >= group.length - 1) return; // Cannot move down if already at bottom of group
+
+    const targetNote = group[idx + 1]!;
+    let targetKey = targetNote.orderKey;
+
+    if (!targetKey && window.wrriter?.note?.setOrder) {
+      await window.wrriter.note.setOrder({
+        path: targetNote.path,
+        folder: selectedFolder ?? undefined,
+        beforeKey: undefined,
+        afterKey: undefined
+      });
+      targetKey = 'a0';
+    }
+
+    const nextNote = idx + 2 < group.length ? group[idx + 2] : undefined;
+    let beforeKey = targetKey;
+    let afterKey = nextNote?.orderKey;
+
+    if (beforeKey && afterKey && beforeKey >= afterKey) {
+      afterKey = undefined;
+    }
+
+    if (window.wrriter?.note?.setOrder) {
+      await window.wrriter.note.setOrder({
+        path: target.path,
+        folder: selectedFolder ?? undefined,
+        beforeKey,
+        afterKey
+      });
+      setSortBy('manual');
+      void updateSettings({ noteList: { sortBy: 'manual', showSortIcon, showPreviews, showDates, showImages } });
+      await refreshNotes(selectedFolder, 'manual');
+    }
+  }, [notes, selectedNotePath, selectedFolder, showSortIcon, showPreviews, showDates, showImages, updateSettings, refreshNotes]);
+
   // Global Keyboard Shortcuts handler
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -1013,6 +1105,16 @@ export const MainWindow: React.FC = () => {
         setSettingsOpen((open) => !open);
         return;
       }
+      if (matchesShortcut(e, 'Alt+Shift+Up')) {
+        e.preventDefault();
+        void handleMoveNoteUp();
+        return;
+      }
+      if (matchesShortcut(e, 'Alt+Shift+Down')) {
+        e.preventDefault();
+        void handleMoveNoteDown();
+        return;
+      }
     };
 
     const handleNewNoteEvent = () => {
@@ -1031,8 +1133,14 @@ export const MainWindow: React.FC = () => {
     canGoBack,
     canGoForward,
     handleGoBack,
-    handleGoForward
+    handleGoForward,
+    handleMoveNoteUp,
+    handleMoveNoteDown
   ]);
+
+  // Group notes into pinned and unpinned
+  const pinnedNotes = notes.filter((n) => n.pinned);
+  const unpinnedNotes = notes.filter((n) => !n.pinned);
 
   // Command Registry Batch Registration
   useEffect(() => {
@@ -1305,9 +1413,61 @@ export const MainWindow: React.FC = () => {
         shortcut: 'Ctrl+,',
         keywords: ['preferences', 'options'],
         run: () => setSettingsOpen(true)
+      },
+      {
+        id: 'wrriter:move-note-up',
+        title: 'Move note up in manual order',
+        category: 'Navigation',
+        shortcut: 'Alt+Shift+Up',
+        keywords: ['reorder', 'order', 'up', 'manual'],
+        run: () => void handleMoveNoteUp(),
+        isEnabled: () => {
+          const note = notes.find((n) => n.path === selectedNotePath);
+          if (!note) return false;
+          const group = note.pinned ? pinnedNotes : unpinnedNotes;
+          return group.findIndex((n) => n.path === note.path) > 0;
+        }
+      },
+      {
+        id: 'wrriter:move-note-down',
+        title: 'Move note down in manual order',
+        category: 'Navigation',
+        shortcut: 'Alt+Shift+Down',
+        keywords: ['reorder', 'order', 'down', 'manual'],
+        run: () => void handleMoveNoteDown(),
+        isEnabled: () => {
+          const note = notes.find((n) => n.path === selectedNotePath);
+          if (!note) return false;
+          const group = note.pinned ? pinnedNotes : unpinnedNotes;
+          const idx = group.findIndex((n) => n.path === note.path);
+          return idx !== -1 && idx < group.length - 1;
+        }
+      },
+      {
+        id: 'wrriter:move-note-to-folder',
+        title: 'Move note to folder...',
+        category: 'File',
+        keywords: ['move note', 'relocate note', 'folder', 'organize'],
+        run: () => {
+          const note = notes.find((n) => n.path === selectedNotePath);
+          if (note) {
+            setMoveNoteModalTarget(note);
+            setMoveNoteSearch('');
+          } else {
+            setNoticeMessage('No note selected to move');
+          }
+        }
+      },
+      {
+        id: 'wrriter:move-selected-folder',
+        title: 'Move folder to another folder...',
+        category: 'File',
+        keywords: ['move folder', 'relocate folder', 'nest folder', 'reorder folder'],
+        run: () => {
+          window.dispatchEvent(new CustomEvent('wrriter:move-folder-dialog'));
+        }
       }
     ];
-
 
     commandRegistry.registerBatch(commands);
   }, [
@@ -1320,12 +1480,12 @@ export const MainWindow: React.FC = () => {
     canGoBack,
     canGoForward,
     handleGoBack,
-    handleGoForward
+    handleGoForward,
+    handleMoveNoteUp,
+    handleMoveNoteDown,
+    pinnedNotes,
+    unpinnedNotes
   ]);
-
-  // Group notes into pinned and unpinned
-  const pinnedNotes = notes.filter((n) => n.pinned);
-  const unpinnedNotes = notes.filter((n) => !n.pinned);
 
   // Drag and drop: manual reorder notes in note list
   const handleReorderNotes = async (
@@ -1883,6 +2043,16 @@ export const MainWindow: React.FC = () => {
               label: 'No folders available',
               isDisabled: true
             });
+          } else {
+            moveSubmenuItems.push({ id: 'div-choose-folder', label: '', isDivider: true });
+            moveSubmenuItems.push({
+              id: 'choose-destination-dialog',
+              label: 'Choose destination...',
+              onClick: () => {
+                setMoveNoteModalTarget(noteContextMenu.note);
+                setMoveNoteSearch('');
+              }
+            });
           }
 
           return (
@@ -1898,6 +2068,29 @@ export const MainWindow: React.FC = () => {
                   label: noteContextMenu.note.pinned ? 'Unpin note' : 'Pin note',
                   icon: <PinIcon style={{ width: 14, height: 14 }} />,
                   onClick: () => void handleTogglePinNote(noteContextMenu.note)
+                },
+                {
+                  id: 'move-note-up',
+                  label: 'Move note up',
+                  icon: <ArrowUpIcon style={{ width: 14, height: 14 }} />,
+                  shortcut: 'Alt+Shift+Up',
+                  isDisabled: (() => {
+                    const group = noteContextMenu.note.pinned ? pinnedNotes : unpinnedNotes;
+                    return group.findIndex((n) => n.path === noteContextMenu.note.path) <= 0;
+                  })(),
+                  onClick: () => void handleMoveNoteUp(noteContextMenu.note)
+                },
+                {
+                  id: 'move-note-down',
+                  label: 'Move note down',
+                  icon: <ArrowDownIcon style={{ width: 14, height: 14 }} />,
+                  shortcut: 'Alt+Shift+Down',
+                  isDisabled: (() => {
+                    const group = noteContextMenu.note.pinned ? pinnedNotes : unpinnedNotes;
+                    const idx = group.findIndex((n) => n.path === noteContextMenu.note.path);
+                    return idx === -1 || idx >= group.length - 1;
+                  })(),
+                  onClick: () => void handleMoveNoteDown(noteContextMenu.note)
                 },
                 {
                   id: 'duplicate',
@@ -2175,6 +2368,141 @@ export const MainWindow: React.FC = () => {
           </form>
         </div>
       )}
+
+      {/* Move Note to Folder Dialog (no-drag) */}
+      {moveNoteModalTarget && (() => {
+        const currentFolder = getNoteFolderRelPath(moveNoteModalTarget.path);
+        const allFolders = flattenFolderNodes(folders);
+        const filterLower = moveNoteSearch.trim().toLowerCase();
+        const eligible = allFolders.filter(
+          (f) =>
+            f.relPath !== currentFolder &&
+            (!filterLower || f.relPath.toLowerCase().includes(filterLower) || f.name.toLowerCase().includes(filterLower))
+        );
+        const showRoot = currentFolder !== '' && (!filterLower || 'notes root'.includes(filterLower));
+
+        return (
+          <Dialog
+            isOpen={true}
+            onClose={() => setMoveNoteModalTarget(null)}
+            title={`Move "${moveNoteModalTarget.title || 'note'}" to folder`}
+            width={420}
+          >
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--s-3)' }}>
+              <input
+                autoFocus
+                type="text"
+                className="find-input"
+                style={{
+                  width: '100%',
+                  height: 'var(--wc-d)',
+                  padding: '0 var(--s-2)',
+                  borderRadius: 'var(--r-s)',
+                  border: '1px solid var(--line)',
+                  background: 'var(--bg)',
+                  color: 'var(--tx)'
+                }}
+                placeholder="Filter destination folders..."
+                value={moveNoteSearch}
+                onChange={(e) => setMoveNoteSearch(e.target.value)}
+              />
+
+              <div
+                style={{
+                  maxHeight: 240,
+                  overflowY: 'auto',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 2,
+                  border: '1px solid var(--div)',
+                  borderRadius: 'var(--r-s)',
+                  padding: 4
+                }}
+              >
+                {showRoot && (
+                  <button
+                    type="button"
+                    className="fr"
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 8,
+                      padding: '6px 10px',
+                      borderRadius: 'var(--r-s)',
+                      border: 'none',
+                      background: 'none',
+                      color: 'var(--tx)',
+                      cursor: 'pointer',
+                      textAlign: 'left',
+                      width: '100%'
+                    }}
+                    onClick={() => {
+                      const target = moveNoteModalTarget;
+                      setMoveNoteModalTarget(null);
+                      void handleMoveNoteToFolder(target, '');
+                    }}
+                  >
+                    <FolderClosedIcon style={{ width: 14, height: 14, flexShrink: 0 }} />
+                    <span style={{ fontWeight: 600 }}>Notes (Root)</span>
+                  </button>
+                )}
+
+                {eligible.map((dest) => (
+                  <button
+                    key={dest.relPath}
+                    type="button"
+                    className="fr"
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 8,
+                      padding: '6px 10px',
+                      borderRadius: 'var(--r-s)',
+                      border: 'none',
+                      background: 'none',
+                      color: 'var(--tx)',
+                      cursor: 'pointer',
+                      textAlign: 'left',
+                      width: '100%'
+                    }}
+                    onClick={() => {
+                      const target = moveNoteModalTarget;
+                      setMoveNoteModalTarget(null);
+                      void handleMoveNoteToFolder(target, dest.relPath);
+                    }}
+                  >
+                    <FolderClosedIcon style={{ width: 14, height: 14, flexShrink: 0 }} />
+                    <span>{dest.relPath}</span>
+                  </button>
+                ))}
+
+                {!showRoot && eligible.length === 0 && (
+                  <div
+                    style={{
+                      padding: '12px 8px',
+                      color: 'var(--tx3)',
+                      fontSize: 'var(--fs-caption)',
+                      textAlign: 'center'
+                    }}
+                  >
+                    No eligible destination folders found
+                  </div>
+                )}
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 4 }}>
+                <button
+                  type="button"
+                  className="fb"
+                  onClick={() => setMoveNoteModalTarget(null)}
+                >
+                  Cancel
+                </button>
+              </div>
+            </div>
+          </Dialog>
+        );
+      })()}
 
       {/* Command Palette Overlay */}
       <CommandPalette

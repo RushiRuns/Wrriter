@@ -77,6 +77,20 @@ export const SHORTCUTS: readonly ShortcutDefinition[] = [
     category: 'Navigation',
     description: 'Open quick switcher to jump to a note'
   },
+  {
+    id: 'nav:move-note-up',
+    key: 'Alt+Shift+Up',
+    title: 'Move note up',
+    category: 'Navigation',
+    description: 'Move note up in manual order'
+  },
+  {
+    id: 'nav:move-note-down',
+    key: 'Alt+Shift+Down',
+    title: 'Move note down',
+    category: 'Navigation',
+    description: 'Move note down in manual order'
+  },
 
   // 3. View & Panes
   {

@@ -4,9 +4,11 @@ import {
   FolderClosedIcon,
   FolderOpenIcon,
   ChevronRightIcon,
-  PlusIcon
+  PlusIcon,
+  MoveToFolderIcon
 } from './icons';
 import { ContextMenu } from './menu/ContextMenu';
+import { Dialog } from './Dialog';
 import { getFileNameValidationError } from '../../shared/domain/names';
 
 export interface FolderTreeProps {
@@ -31,6 +33,31 @@ interface CreatingFolderState {
   parentRelPath: string | null;
 }
 
+function getEligibleFolderDestinations(
+  allFolders: readonly FolderNode[],
+  folderToMove: FolderNode
+): { relPath: string; name: string }[] {
+  const result: { relPath: string; name: string }[] = [];
+
+  const traverse = (list: readonly FolderNode[]) => {
+    for (const f of list) {
+      if (
+        f.relPath !== folderToMove.relPath &&
+        !f.relPath.startsWith(folderToMove.relPath + '/') &&
+        f.relPath !== folderToMove.parentPath
+      ) {
+        result.push({ relPath: f.relPath, name: f.name });
+      }
+      if (f.children && f.children.length > 0) {
+        traverse(f.children);
+      }
+    }
+  };
+
+  traverse(allFolders);
+  return result;
+}
+
 export const FolderTree: React.FC<FolderTreeProps> = ({
   folders,
   selectedFolder,
@@ -48,6 +75,8 @@ export const FolderTree: React.FC<FolderTreeProps> = ({
   const [createFolderName, setCreateFolderName] = useState('');
   const [createFolderError, setCreateFolderError] = useState<string | null>(null);
   const [dropTargetFolder, setDropTargetFolder] = useState<string | null>(null);
+  const [moveFolderTarget, setMoveFolderTarget] = useState<FolderNode | null>(null);
+  const [moveFolderSearch, setMoveFolderSearch] = useState('');
 
   const renameInputRef = useRef<HTMLInputElement | null>(null);
   const createInputRef = useRef<HTMLInputElement | null>(null);
@@ -79,12 +108,56 @@ export const FolderTree: React.FC<FolderTreeProps> = ({
     window.addEventListener('click', handleOutside);
     window.addEventListener('keydown', handleKeyDown);
     window.addEventListener('wrriter:close-all-menus', handleCloseAll);
+
+    const handleMoveFolderDialogEvent = () => {
+      if (selectedFolder) {
+        const findFolder = (list: readonly FolderNode[]): FolderNode | null => {
+          for (const f of list) {
+            if (f.relPath === selectedFolder) return f;
+            if (f.children) {
+              const sub = findFolder(f.children);
+              if (sub) return sub;
+            }
+          }
+          return null;
+        };
+        const target = findFolder(folders);
+        if (target) {
+          setMoveFolderTarget(target);
+          setMoveFolderSearch('');
+        }
+      }
+    };
+    window.addEventListener('wrriter:move-folder-dialog', handleMoveFolderDialogEvent);
+
     return () => {
       window.removeEventListener('click', handleOutside);
       window.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('wrriter:close-all-menus', handleCloseAll);
+      window.removeEventListener('wrriter:move-folder-dialog', handleMoveFolderDialogEvent);
     };
-  }, []);
+  }, [folders, selectedFolder]);
+
+  const handleMoveFolderToDestination = async (folder: FolderNode, destRelPath: string) => {
+    setContextMenu(null);
+    setMoveFolderTarget(null);
+
+    const targetPath = destRelPath ? `${destRelPath}/${folder.name}` : folder.name;
+    if (targetPath === folder.relPath) return;
+
+    if (window.wrriter?.folder?.rename) {
+      const res = await window.wrriter.folder.rename({
+        oldPath: folder.relPath,
+        newPath: targetPath
+      });
+      if (res.ok) {
+        if (selectedFolder === folder.relPath) {
+          onSelectFolder(targetPath);
+        }
+        await onRefresh();
+      }
+    }
+  };
 
   // Focus rename input on rename start
   useEffect(() => {
@@ -598,53 +671,102 @@ export const FolderTree: React.FC<FolderTreeProps> = ({
         {folders.map((folder) => renderFolderItem(folder, 0))}
 
         {/* Context Menu */}
-        {contextMenu && (
-          <ContextMenu
-            isOpen={true}
-            menuId="folder-context-menu"
-            x={contextMenu.x}
-            y={contextMenu.y}
-            onClose={() => setContextMenu(null)}
-            items={[
-              {
-                id: 'new-folder',
-                label: 'New folder',
-                onClick: () => {
-                  const parentPath = contextMenu.folder?.relPath ?? null;
-                  startCreateFolder(parentPath);
-                }
-              },
-              ...(contextMenu.folder
-                ? [
-                    {
-                      id: 'rename',
-                      label: 'Rename',
-                      shortcut: 'F2',
-                      onClick: () => handleStartRename(contextMenu.folder!)
-                    },
-                    {
-                      id: 'explorer',
-                      label: 'Show in File Explorer',
-                      onClick: () => {
-                        if (contextMenu.folder?.relPath && window.wrriter?.showItemInFolder) {
-                          void window.wrriter.showItemInFolder(contextMenu.folder.relPath);
+        {contextMenu && (() => {
+          const eligibleDestinations = contextMenu.folder
+            ? getEligibleFolderDestinations(folders, contextMenu.folder)
+            : [];
+          const moveFolderSubmenuItems: any[] = [];
+
+          if (contextMenu.folder && contextMenu.folder.parentPath !== '') {
+            moveFolderSubmenuItems.push({
+              id: 'move-folder-root',
+              label: 'Notes (Root)',
+              icon: <FolderClosedIcon style={{ width: 14, height: 14 }} />,
+              onClick: () => void handleMoveFolderToDestination(contextMenu.folder!, '')
+            });
+          }
+
+          for (const dest of eligibleDestinations) {
+            moveFolderSubmenuItems.push({
+              id: `move-dest-${dest.relPath}`,
+              label: dest.relPath.includes('/') ? dest.relPath : dest.name,
+              icon: <FolderClosedIcon style={{ width: 14, height: 14 }} />,
+              onClick: () => void handleMoveFolderToDestination(contextMenu.folder!, dest.relPath)
+            });
+          }
+
+          if (moveFolderSubmenuItems.length === 0) {
+            moveFolderSubmenuItems.push({
+              id: 'no-dest-available',
+              label: 'No other destinations',
+              isDisabled: true
+            });
+          } else {
+            moveFolderSubmenuItems.push({ id: 'div-choose', label: '', isDivider: true });
+            moveFolderSubmenuItems.push({
+              id: 'choose-destination-dialog',
+              label: 'Choose destination...',
+              onClick: () => {
+                setMoveFolderTarget(contextMenu.folder);
+                setMoveFolderSearch('');
+              }
+            });
+          }
+
+          return (
+            <ContextMenu
+              isOpen={true}
+              menuId="folder-context-menu"
+              x={contextMenu.x}
+              y={contextMenu.y}
+              onClose={() => setContextMenu(null)}
+              items={[
+                {
+                  id: 'new-folder',
+                  label: 'New folder',
+                  onClick: () => {
+                    const parentPath = contextMenu.folder?.relPath ?? null;
+                    startCreateFolder(parentPath);
+                  }
+                },
+                ...(contextMenu.folder
+                  ? [
+                      {
+                        id: 'rename',
+                        label: 'Rename',
+                        shortcut: 'F2',
+                        onClick: () => handleStartRename(contextMenu.folder!)
+                      },
+                      {
+                        id: 'move-folder',
+                        label: 'Move folder',
+                        icon: <MoveToFolderIcon style={{ width: 14, height: 14 }} />,
+                        children: moveFolderSubmenuItems
+                      },
+                      {
+                        id: 'explorer',
+                        label: 'Show in File Explorer',
+                        onClick: () => {
+                          if (contextMenu.folder?.relPath && window.wrriter?.showItemInFolder) {
+                            void window.wrriter.showItemInFolder(contextMenu.folder.relPath);
+                          }
+                        }
+                      },
+                      { id: 'div-1', label: '', isDivider: true },
+                      {
+                        id: 'delete',
+                        label: 'Delete folder',
+                        isDanger: true,
+                        onClick: () => {
+                          setDeleteConfirm({ folder: contextMenu.folder! });
                         }
                       }
-                    },
-                    { id: 'div-1', label: '', isDivider: true },
-                    {
-                      id: 'delete',
-                      label: 'Delete folder',
-                      isDanger: true,
-                      onClick: () => {
-                        setDeleteConfirm({ folder: contextMenu.folder! });
-                      }
-                    }
-                  ]
-                : [])
-            ]}
-          />
-        )}
+                    ]
+                  : [])
+              ]}
+            />
+          );
+        })()}
 
         {/* Confirmation Dialog for Delete Folder */}
         {deleteConfirm && (
@@ -714,6 +836,134 @@ export const FolderTree: React.FC<FolderTreeProps> = ({
             </div>
           </div>
         )}
+
+        {/* Modal Dialog for Move Folder without dragging */}
+        {moveFolderTarget && (() => {
+          const destinations = getEligibleFolderDestinations(folders, moveFolderTarget);
+          const filterLower = moveFolderSearch.trim().toLowerCase();
+          const filtered = destinations.filter(
+            (d) =>
+              !filterLower ||
+              d.name.toLowerCase().includes(filterLower) ||
+              d.relPath.toLowerCase().includes(filterLower)
+          );
+          const showRoot =
+            moveFolderTarget.parentPath !== '' && (!filterLower || 'notes root'.includes(filterLower));
+
+          return (
+            <Dialog
+              isOpen={true}
+              onClose={() => setMoveFolderTarget(null)}
+              title={`Move folder "${moveFolderTarget.name}"`}
+              width={420}
+            >
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--s-3)' }}>
+                <input
+                  autoFocus
+                  type="text"
+                  className="find-input"
+                  style={{
+                    width: '100%',
+                    height: 'var(--wc-d)',
+                    padding: '0 var(--s-2)',
+                    borderRadius: 'var(--r-s)',
+                    border: '1px solid var(--line)',
+                    background: 'var(--bg)',
+                    color: 'var(--tx)'
+                  }}
+                  placeholder="Filter destination folders..."
+                  value={moveFolderSearch}
+                  onChange={(e) => setMoveFolderSearch(e.target.value)}
+                />
+
+                <div
+                  style={{
+                    maxHeight: 240,
+                    overflowY: 'auto',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 2,
+                    border: '1px solid var(--div)',
+                    borderRadius: 'var(--r-s)',
+                    padding: 4
+                  }}
+                >
+                  {showRoot && (
+                    <button
+                      type="button"
+                      className="fr"
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 8,
+                        padding: '6px 10px',
+                        borderRadius: 'var(--r-s)',
+                        border: 'none',
+                        background: 'none',
+                        color: 'var(--tx)',
+                        cursor: 'pointer',
+                        textAlign: 'left',
+                        width: '100%'
+                      }}
+                      onClick={() => void handleMoveFolderToDestination(moveFolderTarget, '')}
+                    >
+                      <FolderClosedIcon style={{ width: 14, height: 14, flexShrink: 0 }} />
+                      <span style={{ fontWeight: 600 }}>Notes (Root)</span>
+                    </button>
+                  )}
+
+                  {filtered.map((dest) => (
+                    <button
+                      key={dest.relPath}
+                      type="button"
+                      className="fr"
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 8,
+                        padding: '6px 10px',
+                        borderRadius: 'var(--r-s)',
+                        border: 'none',
+                        background: 'none',
+                        color: 'var(--tx)',
+                        cursor: 'pointer',
+                        textAlign: 'left',
+                        width: '100%'
+                      }}
+                      onClick={() => void handleMoveFolderToDestination(moveFolderTarget, dest.relPath)}
+                    >
+                      <FolderClosedIcon style={{ width: 14, height: 14, flexShrink: 0 }} />
+                      <span>{dest.relPath}</span>
+                    </button>
+                  ))}
+
+                  {!showRoot && filtered.length === 0 && (
+                    <div
+                      style={{
+                        padding: '12px 8px',
+                        color: 'var(--tx3)',
+                        fontSize: 'var(--fs-caption)',
+                        textAlign: 'center'
+                      }}
+                    >
+                      No eligible destination folders found
+                    </div>
+                  )}
+                </div>
+
+                <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 4 }}>
+                  <button
+                    type="button"
+                    className="fb"
+                    onClick={() => setMoveFolderTarget(null)}
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            </Dialog>
+          );
+        })()}
       </div>
     </>
   );

@@ -494,5 +494,19 @@ export const MoreDotsIcon = ThreeDotsHorizontalIcon;
 export const SearchIcon = SearchTileIcon;
 export const FileIcon = NewNoteIcon;
 
+// 59. Arrow Up
+export const ArrowUpIcon: React.FC<IconProps> = ({ className = 'ic m', style }) => (
+  <svg className={className} style={style} viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M12 19V5M5 12l7-7 7 7" />
+  </svg>
+);
+
+// 60. Arrow Down
+export const ArrowDownIcon: React.FC<IconProps> = ({ className = 'ic m', style }) => (
+  <svg className={className} style={style} viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M12 5v14M19 12l-7 7-7-7" />
+  </svg>
+);
+
 
 

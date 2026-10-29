@@ -131,6 +131,13 @@ export interface WrriterApi {
     importDroppedPath(args: import('./contracts').AttachmentImportDroppedPathArgs): Promise<Result<import('./contracts').AttachmentImportDroppedPathResult>>;
     downloadImage(args: import('./contracts').AttachmentDownloadImageArgs): Promise<Result<import('./contracts').AttachmentDownloadImageResult>>;
   };
+  readonly import?: {
+    start(args: import('./contracts').ImportStartArgs): Promise<Result<import('./contracts').ImportResultSummary | null>>;
+    cancel(args: import('./contracts').ImportCancelArgs): Promise<Result<boolean>>;
+    getStatus(args: import('./contracts').ImportGetStatusArgs): Promise<Result<import('./contracts').ImportProgressEvent | null>>;
+    onProgress?(callback: (data: import('./contracts').ImportProgressEvent) => void): () => void;
+    onCompleted?(callback: (data: import('./contracts').ImportResultSummary) => void): () => void;
+  };
   readonly getPathForFile?: (file: unknown) => string;
   readonly showItemInFolder?: (path: string) => Promise<Result<void>>;
   readonly invoke: <K extends IpcChannel>(

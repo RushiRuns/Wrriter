@@ -90,7 +90,7 @@ Each of these exists exactly once. A second copy is a bug.
 | `LinkService` | Backlinks, link updates on rename and move (as jobs) (`src/main/services/link-service.ts`) | M3 | Built |
 | `CaptureService` | Quick capture window, pop-outs, Inbox, last active vault (`src/main/services/capture-service.ts`) | M4 | Built |
 | `AttachmentService` | Copy in, reuse identical files, names, missing file state (`src/main/services/attachment-service.ts`) | M4 | Built |
-| `ImportService` | Import notes and folders (as a job with a cancel button) | M4 | Planned |
+| `ImportService` | Import notes and folders (as a job with a cancel button) (`src/main/services/import-service.ts`) | M4 | Built |
 | `SettingsService` | Read and write settings, apply them live | M2 | Planned |
 | `WindowService` | Create, restore and destroy windows, saved state for first paint (`src/main/services/window-service.ts`) | M1 | Built |
 

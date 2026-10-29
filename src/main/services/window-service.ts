@@ -18,6 +18,7 @@ import { IndexClient } from './index-client';
 import { AttachmentService } from './attachment-service';
 import { ImageDownloader } from './image-downloader';
 import { SafeWriter } from './safe-writer';
+import { ImportService } from './import-service';
 import { Result, ok, err } from '../../shared/result';
 import type { StartupState, AccentName, SetPaneWidthsArgs, SetOpenTabsArgs, AppSettingsContract } from '../../shared/ipc';
 
@@ -31,6 +32,7 @@ export interface WindowServiceOptions {
   linkService?: LinkService | undefined;
   searchService?: SearchService | undefined;
   attachmentService?: AttachmentService | undefined;
+  importService?: ImportService | undefined;
   indexClient?: IndexClient | undefined;
   vaultReader?: VaultReader | undefined;
   watcherAdapter?: { start(): Promise<void>; stop(): Promise<void> } | undefined;
@@ -51,6 +53,7 @@ export class WindowService {
   private readonly linkService: LinkService;
   private readonly searchService: SearchService;
   private readonly attachmentService: AttachmentService;
+  private readonly importService: ImportService;
   private readonly imageDownloader: ImageDownloader;
   private readonly indexClient?: IndexClient | undefined;
   private readonly vaultReader: VaultReader;
@@ -116,6 +119,24 @@ export class WindowService {
     this.imageDownloader = new ImageDownloader({
       attachmentService: this.attachmentService
     });
+    this.importService =
+      options.importService ??
+      new ImportService({
+        safeWriter: new SafeWriter()
+      });
+
+    this.importService.onProgress((progress) => {
+      if (this.mainWindow && !this.mainWindow.isDestroyed()) {
+        this.mainWindow.webContents.send('import:progress', progress);
+      }
+    });
+
+    this.importService.onCompleted((summary) => {
+      if (this.mainWindow && !this.mainWindow.isDestroyed()) {
+        this.mainWindow.webContents.send('import:completed', summary);
+      }
+    });
+
     if (options.watcherAdapter) {
       this.watcherAdapter = options.watcherAdapter;
     }
@@ -626,6 +647,23 @@ export class WindowService {
         ? this.imageDownloader.downloadAndSave(this.activeVault.path, args.notePath, args.url, args.altText)
         : err({ kind: 'vaultUnavailable' })
     );
+
+    // 10. Import channels (M4)
+    this.ipcRouter.register('import.start', async (args) => {
+      if (!this.activeVault) return err({ kind: 'vaultUnavailable' });
+      if (args.paths && args.paths.length > 0) {
+        return this.importService.importPaths(this.activeVault.path, args.targetFolder ?? '', args.paths);
+      }
+      return this.importService.pickAndImport(this.activeVault.path, args.targetFolder ?? '', args.pickerType ?? 'files');
+    });
+
+    this.ipcRouter.register('import.cancel', async (args) => {
+      return this.importService.cancel(args.jobId);
+    });
+
+    this.ipcRouter.register('import.getStatus', async (args) => {
+      return this.importService.getStatus(args.jobId);
+    });
   }
 
   /**

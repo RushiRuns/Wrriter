@@ -17,6 +17,7 @@ export interface FolderTreeProps {
   onSelectFolder: (folderRelPath: string | null) => void;
   totalVaultNotesCount: number;
   onRefresh: () => Promise<void>;
+  onImportNotes?: (folderRelPath: string | null) => void;
 }
 
 interface ContextMenuState {
@@ -63,7 +64,8 @@ export const FolderTree: React.FC<FolderTreeProps> = ({
   selectedFolder,
   onSelectFolder,
   totalVaultNotesCount,
-  onRefresh
+  onRefresh,
+  onImportNotes
 }) => {
   const [expandedPaths, setExpandedPaths] = useState<Set<string>>(new Set());
   const [renamingPath, setRenamingPath] = useState<string | null>(null);
@@ -420,19 +422,30 @@ export const FolderTree: React.FC<FolderTreeProps> = ({
 
     // 3. External files/folders from File Explorer
     const files = Array.from(e.dataTransfer.files || []);
-    if (files.length > 0 && (window as any).wrriter?.attachment?.importDroppedPath) {
+    if (files.length > 0) {
+      const sourcePaths: string[] = [];
       for (const file of files) {
         const sourcePath = (window as any).wrriter?.getPathForFile
           ? (window as any).wrriter.getPathForFile(file)
           : (file as any).path || '';
-        if (sourcePath) {
-          await (window as any).wrriter.attachment.importDroppedPath({
-            targetFolder: targetFolderRel,
-            sourcePath
-          });
-        }
+        if (sourcePath) sourcePaths.push(sourcePath);
       }
-      await onRefresh();
+      if (sourcePaths.length > 0) {
+        if ((window as any).wrriter?.import?.start) {
+          await (window as any).wrriter.import.start({
+            targetFolder: targetFolderRel,
+            paths: sourcePaths
+          });
+        } else if ((window as any).wrriter?.attachment?.importDroppedPath) {
+          for (const sp of sourcePaths) {
+            await (window as any).wrriter.attachment.importDroppedPath({
+              targetFolder: targetFolderRel,
+              sourcePath: sp
+            });
+          }
+        }
+        await onRefresh();
+      }
     }
   };
 
@@ -727,6 +740,14 @@ export const FolderTree: React.FC<FolderTreeProps> = ({
                   onClick: () => {
                     const parentPath = contextMenu.folder?.relPath ?? null;
                     startCreateFolder(parentPath);
+                  }
+                },
+                {
+                  id: 'import-notes',
+                  label: 'Import notes...',
+                  onClick: () => {
+                    const targetPath = contextMenu.folder?.relPath ?? null;
+                    onImportNotes?.(targetPath);
                   }
                 },
                 ...(contextMenu.folder

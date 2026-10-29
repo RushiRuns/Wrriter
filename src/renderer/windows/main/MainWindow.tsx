@@ -146,6 +146,13 @@ export const MainWindow: React.FC = () => {
   const [showNewFolderModal, setShowNewFolderModal] = useState(false);
   const [moveNoteModalTarget, setMoveNoteModalTarget] = useState<NoteListItem | null>(null);
   const [moveNoteSearch, setMoveNoteSearch] = useState('');
+  const [importProgress, setImportProgress] = useState<{
+    jobId: string;
+    completed: number;
+    total: number;
+    currentFile: string;
+    percent: number;
+  } | null>(null);
   const [newFolderNameInput, setNewFolderNameInput] = useState('');
   const [newFolderInputError, setNewFolderInputError] = useState<string | null>(null);
   const [noticeMessage, setNoticeMessage] = useState<string | null>(null);
@@ -526,6 +533,48 @@ export const MainWindow: React.FC = () => {
       clearInterval(interval);
     };
   }, [refreshFolders, refreshNotes]);
+
+  // Listen for background import progress and completion events
+  useEffect(() => {
+    if (!window.wrriter?.import) return;
+
+    const unsubProgress = window.wrriter.import.onProgress?.((data: any) => {
+      setImportProgress(data);
+    });
+
+    const unsubCompleted = window.wrriter.import.onCompleted?.((summary: any) => {
+      setImportProgress(null);
+      void refreshFolders();
+      void refreshNotes();
+      if (summary?.summary) {
+        setNoticeMessage(summary.summary);
+      }
+    });
+
+    return () => {
+      unsubProgress?.();
+      unsubCompleted?.();
+    };
+  }, [refreshFolders, refreshNotes]);
+
+  // Import notes or folders action (ImportService)
+  const handleImportNotes = useCallback(
+    async (pickerType: 'files' | 'folder' = 'files', targetFolder?: string | null) => {
+      const folder = targetFolder ?? selectedFolder ?? '';
+      if (window.wrriter?.import?.start) {
+        const res = await window.wrriter.import.start({
+          targetFolder: folder,
+          pickerType
+        });
+        if (res?.ok && res.value?.summary) {
+          await refreshFolders();
+          await refreshNotes();
+          setNoticeMessage(res.value.summary);
+        }
+      }
+    },
+    [selectedFolder, refreshFolders, refreshNotes]
+  );
 
   // When selected note changes, load note body
   useEffect(() => {
@@ -1466,6 +1515,20 @@ export const MainWindow: React.FC = () => {
         run: () => {
           window.dispatchEvent(new CustomEvent('wrriter:move-folder-dialog'));
         }
+      },
+      {
+        id: 'wrriter:import-notes',
+        title: 'Import notes...',
+        category: 'File',
+        keywords: ['import', 'notes', 'files', 'markdown', 'add', 'picker'],
+        run: () => void handleImportNotes('files')
+      },
+      {
+        id: 'wrriter:import-folder',
+        title: 'Import folder...',
+        category: 'File',
+        keywords: ['import', 'folder', 'directory', 'subfolders', 'tree'],
+        run: () => void handleImportNotes('folder')
       }
     ];
 
@@ -1483,6 +1546,7 @@ export const MainWindow: React.FC = () => {
     handleGoForward,
     handleMoveNoteUp,
     handleMoveNoteDown,
+    handleImportNotes,
     pinnedNotes,
     unpinnedNotes
   ]);
@@ -1525,31 +1589,38 @@ export const MainWindow: React.FC = () => {
     }
   };
 
-  // Drag and drop: external files dropped on note list pane
+  // Drag and drop: external files dropped on note list pane (ImportService)
   const handleNotesPaneDrop = async (e: React.DragEvent) => {
     const files = Array.from(e.dataTransfer.files || []);
-    if (files.length > 0 && window.wrriter?.attachment?.importDroppedPath) {
+    if (files.length > 0) {
       e.preventDefault();
       e.stopPropagation();
-      let lastImportedNotePath: string | undefined = undefined;
+      const sourcePaths: string[] = [];
       for (const file of files) {
         const sourcePath = window.wrriter?.getPathForFile
           ? window.wrriter.getPathForFile(file)
           : (file as any).path || '';
-        if (sourcePath) {
-          const res = await window.wrriter.attachment.importDroppedPath({
+        if (sourcePath) sourcePaths.push(sourcePath);
+      }
+      if (sourcePaths.length > 0) {
+        if (window.wrriter?.import?.start) {
+          const res = await window.wrriter.import.start({
             targetFolder: selectedFolder ?? '',
-            sourcePath
+            paths: sourcePaths
           });
-          if (res.ok && res.value.notePath) {
-            lastImportedNotePath = res.value.notePath;
+          if (res?.ok && res.value?.summary) {
+            setNoticeMessage(res.value.summary);
+          }
+        } else if (window.wrriter?.attachment?.importDroppedPath) {
+          for (const sp of sourcePaths) {
+            await window.wrriter.attachment.importDroppedPath({
+              targetFolder: selectedFolder ?? '',
+              sourcePath: sp
+            });
           }
         }
-      }
-      await refreshFolders();
-      await refreshNotes(selectedFolder, sortBy);
-      if (lastImportedNotePath) {
-        handleSelectNote(undefined, lastImportedNotePath);
+        await refreshFolders();
+        await refreshNotes(selectedFolder, sortBy);
       }
     }
   };
@@ -1717,6 +1788,7 @@ export const MainWindow: React.FC = () => {
                 await refreshFolders();
                 await refreshNotes(selectedFolder, sortBy, null);
               }}
+              onImportNotes={(folder) => void handleImportNotes('files', folder)}
             />
           )}
 
@@ -1906,6 +1978,8 @@ export const MainWindow: React.FC = () => {
                 void updateSettings({ noteList: { sortBy, showSortIcon, showPreviews, showDates, showImages: next } });
               }}
               onNewFolder={() => setShowNewFolderModal(true)}
+              onImportNotes={() => void handleImportNotes('files')}
+              onImportFolder={() => void handleImportNotes('folder')}
             />
           </div>
         </div>
@@ -2557,6 +2631,64 @@ export const MainWindow: React.FC = () => {
         </Suspense>
       )}
 
+
+      {/* Import Job Progress Banner with Cancel Button */}
+      {importProgress && (
+        <div
+          role="status"
+          aria-live="polite"
+          style={{
+            position: 'fixed',
+            bottom: 'calc(var(--tabs-h) + var(--s-4))',
+            right: 'var(--s-4)',
+            zIndex: 95,
+            width: 320,
+            padding: 'var(--s-3) var(--s-4)',
+            borderRadius: 'var(--r-s)',
+            border: '1px solid var(--line)',
+            background: 'var(--pop)',
+            boxShadow: 'var(--sh-card)',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 8
+          }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <span style={{ fontSize: 'var(--fs-caption)', fontWeight: 600, color: 'var(--tx)' }}>
+              Importing ({importProgress.completed}/{importProgress.total})...
+            </span>
+            <button
+              type="button"
+              className="fb"
+              onClick={() => void window.wrriter?.import?.cancel?.({ jobId: importProgress.jobId })}
+              style={{ fontSize: 'var(--fs-caption)', padding: '2px 8px' }}
+            >
+              Cancel
+            </button>
+          </div>
+          <div style={{ height: 4, background: 'var(--line)', borderRadius: 2, overflow: 'hidden' }}>
+            <div
+              style={{
+                height: '100%',
+                width: `${importProgress.percent}%`,
+                background: 'var(--accent)',
+                transition: 'width var(--t-fast) var(--ease-move)'
+              }}
+            />
+          </div>
+          <div
+            style={{
+              fontSize: 'var(--fs-caption)',
+              color: 'var(--tx3)',
+              whiteSpace: 'nowrap',
+              overflow: 'hidden',
+              textOverflow: 'ellipsis'
+            }}
+          >
+            {importProgress.currentFile}
+          </div>
+        </div>
+      )}
 
       {/* Temporary Notice Banner */}
       {noticeMessage && (

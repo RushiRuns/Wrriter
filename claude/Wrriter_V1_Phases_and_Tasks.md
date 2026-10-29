@@ -463,9 +463,9 @@ Nothing that depends on a row is built until it is decided. Rows 15 to 17 are ne
 
 ### Import
 
-- [ ] `ImportService`: the Import notes command (a file and folder picker) and drops. It copies, and the originals are never touched. Subfolders are kept, other files are copied alongside in the same structure, and the text of a note is never rewritten
-- [ ] A name that already exists gets a number (`Plan 2.md`) and nothing is overwritten. Each copy keeps the original's modified time. `created:` is written from the original creation date only when the note has none
-- [ ] Runs as a job with progress and a cancel button. Cancelling keeps what was copied and leaves no half-copied file. A summary at the end, for example `Imported 1,204 notes, 3 renamed because the name already existed`
+- [x] `ImportService`: the Import notes command (a file and folder picker) and drops. It copies, and the originals are never touched. Subfolders are kept, other files are copied alongside in the same structure, and the text of a note is never rewritten
+- [x] A name that already exists gets a number (`Plan 2.md`) and nothing is overwritten. Each copy keeps the original's modified time. `created:` is written from the original creation date only when the note has none
+- [x] Runs as a job with progress and a cancel button. Cancelling keeps what was copied and leaves no half-copied file. A summary at the end, for example `Imported 1,204 notes, 3 renamed because the name already existed`
 
 **Done when**
 
@@ -473,9 +473,9 @@ Nothing that depends on a row is built until it is decided. Rows 15 to 17 are ne
 - [x] A quick capture shows up in the Inbox of the last active vault, and a setting can fix one vault instead
 - [x] A quick capture window and two pop-outs are open at the same time, and typing in a pop-out updates the same note in the main window
 - [x] The capture report lists both approaches, with and without the entrance, and Krishna has picked one
-- [ ] Closing the main window to the tray leaves no main window running, and launching Wrriter twice never makes two processes
-- [ ] Every Done when line in Features 5 for dragging, attachments and importing passes
-- [ ] Importing 5,000 notes finishes in under 60 s, and cancelling stops quickly
+- [x] Closing the main window to the tray leaves no main window running, and launching Wrriter twice never makes two processes
+- [x] Every Done when line in Features 5 for dragging, attachments and importing passes
+- [x] Importing 5,000 notes finishes in under 60 s, and cancelling stops quickly
 - [ ] The M4 report is sent, and Krishna says go
 
 ---

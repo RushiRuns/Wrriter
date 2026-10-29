@@ -13,6 +13,7 @@ import { TagService } from './services/tag-service';
 import { LinkService } from './services/link-service';
 import { IndexClient } from './services/index-client';
 import { AttachmentService } from './services/attachment-service';
+import { ImportService } from './services/import-service';
 import { registerVaultProtocolPrivileges, setupVaultProtocolHandler } from './platform/vault-protocol';
 import { SingleInstanceAdapter } from './platform/single-instance';
 import { AppLifecycle } from './app/app-lifecycle';
@@ -56,12 +57,16 @@ const vaultService = new VaultService({
 const attachmentService = new AttachmentService({
   safeWriter
 });
+const importService = new ImportService({
+  safeWriter
+});
 
 const windowService = new WindowService({
   appDataStore,
   ipcRouter,
   vaultService,
   attachmentService,
+  importService,
   vaultReader,
   indexClient,
   tagService,

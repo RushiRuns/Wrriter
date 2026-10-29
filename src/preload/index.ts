@@ -121,6 +121,21 @@ const api: WrriterApi = {
     importDroppedPath: (args) => invoke('attachment.importDroppedPath', args),
     downloadImage: (args) => invoke('attachment.downloadImage', args)
   },
+  import: {
+    start: (args: any) => invoke('import.start', args),
+    cancel: (args: any) => invoke('import.cancel', args),
+    getStatus: (args: any) => invoke('import.getStatus', args),
+    onProgress: (callback: (data: any) => void) => {
+      const listener = (_e: any, data: any) => callback(data);
+      ipcRenderer.on('import:progress', listener);
+      return () => ipcRenderer.removeListener('import:progress', listener);
+    },
+    onCompleted: (callback: (data: any) => void) => {
+      const listener = (_e: any, data: any) => callback(data);
+      ipcRenderer.on('import:completed', listener);
+      return () => ipcRenderer.removeListener('import:completed', listener);
+    }
+  },
   getPathForFile: (file: any): string => {
     try {
       if (webUtils && typeof webUtils.getPathForFile === 'function') {

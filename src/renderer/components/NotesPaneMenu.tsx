@@ -15,6 +15,8 @@ export interface NotesPaneMenuProps {
   showImages: boolean;
   onToggleShowImages: () => void;
   onNewFolder: () => void;
+  onImportNotes?: () => void;
+  onImportFolder?: () => void;
 }
 
 export const NotesPaneMenu: React.FC<NotesPaneMenuProps> = ({
@@ -30,7 +32,9 @@ export const NotesPaneMenu: React.FC<NotesPaneMenuProps> = ({
   onToggleShowDates,
   showImages,
   onToggleShowImages,
-  onNewFolder
+  onNewFolder,
+  onImportNotes,
+  onImportFolder
 }) => {
   const [showSortSubmenu, setShowSortSubmenu] = useState(false);
   const menuRef = useRef<HTMLUListElement | null>(null);
@@ -314,6 +318,44 @@ export const NotesPaneMenu: React.FC<NotesPaneMenuProps> = ({
       >
         <span className="vn">New folder</span>
       </li>
+
+      {/* 7. Import notes */}
+      {onImportNotes && (
+        <li
+          className="vi"
+          style={{
+            cursor: 'pointer',
+            height: 32,
+            padding: '0 8px',
+            borderRadius: 8
+          }}
+          onClick={() => {
+            onClose();
+            onImportNotes();
+          }}
+        >
+          <span className="vn">Import notes...</span>
+        </li>
+      )}
+
+      {/* 8. Import folder */}
+      {onImportFolder && (
+        <li
+          className="vi"
+          style={{
+            cursor: 'pointer',
+            height: 32,
+            padding: '0 8px',
+            borderRadius: 8
+          }}
+          onClick={() => {
+            onClose();
+            onImportFolder();
+          }}
+        >
+          <span className="vn">Import folder...</span>
+        </li>
+      )}
     </ul>
   );
 };

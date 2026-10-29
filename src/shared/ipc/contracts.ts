@@ -458,6 +458,38 @@ export interface AttachmentDownloadImageResult {
   readonly error?: string | undefined;
 }
 
+// --- Import channels (M4) ---
+export interface ImportStartArgs {
+  readonly targetFolder?: string | undefined;
+  readonly paths?: readonly string[] | undefined;
+  readonly pickerType?: 'files' | 'folder' | undefined;
+}
+
+export interface ImportCancelArgs {
+  readonly jobId: string;
+}
+
+export interface ImportGetStatusArgs {
+  readonly jobId: string;
+}
+
+export interface ImportProgressEvent {
+  readonly jobId: string;
+  readonly completed: number;
+  readonly total: number;
+  readonly currentFile: string;
+  readonly percent: number;
+}
+
+export interface ImportResultSummary {
+  readonly jobId: string;
+  readonly summary: string;
+  readonly cancelled: boolean;
+  readonly notesCount: number;
+  readonly otherFilesCount: number;
+  readonly renamedCount: number;
+}
+
 // Fixed Channel Registry
 export interface IpcChannelTable {
   'window.minimize': { args: WindowMinimizeArgs; result: void };
@@ -525,6 +557,9 @@ export interface IpcChannelTable {
   'attachment.saveDroppedFile': { args: AttachmentSaveDroppedFileArgs; result: AttachmentSaveResult };
   'attachment.importDroppedPath': { args: AttachmentImportDroppedPathArgs; result: AttachmentImportDroppedPathResult };
   'attachment.downloadImage': { args: AttachmentDownloadImageArgs; result: AttachmentDownloadImageResult };
+  'import.start': { args: ImportStartArgs; result: ImportResultSummary | null };
+  'import.cancel': { args: ImportCancelArgs; result: boolean };
+  'import.getStatus': { args: ImportGetStatusArgs; result: ImportProgressEvent | null };
 }
 
 export type IpcChannel = keyof IpcChannelTable;
@@ -958,6 +993,39 @@ export const IPC_VALIDATORS: { readonly [K in IpcChannel]: Validator<IpcChannelT
     if (!url.ok) return url;
     const altText = typeof input['altText'] === 'string' ? input['altText'] : undefined;
     return ok({ notePath: notePath.value, url: url.value, altText });
+  },
+
+  'import.start': (input: unknown): Result<ImportStartArgs> => {
+    if (!isObject(input)) return ok({});
+    const targetFolder = input['targetFolder'] !== undefined ? validateString('targetFolder', input['targetFolder']) : ok(undefined);
+    if (!targetFolder.ok) return targetFolder;
+    let paths: string[] | undefined = undefined;
+    if (Array.isArray(input['paths'])) {
+      paths = [];
+      for (const p of input['paths']) {
+        if (typeof p === 'string' && p.trim()) paths.push(p);
+      }
+    }
+    const pickerType = input['pickerType'] === 'folder' ? 'folder' : (input['pickerType'] === 'files' ? 'files' : undefined);
+    return ok({
+      targetFolder: targetFolder.value,
+      paths,
+      pickerType
+    });
+  },
+
+  'import.cancel': (input: unknown): Result<ImportCancelArgs> => {
+    if (!isObject(input)) return err({ kind: 'validation', field: 'args', reason: 'expected object' });
+    const jobId = validateNonEmptyString('jobId', input['jobId']);
+    if (!jobId.ok) return jobId;
+    return ok({ jobId: jobId.value });
+  },
+
+  'import.getStatus': (input: unknown): Result<ImportGetStatusArgs> => {
+    if (!isObject(input)) return err({ kind: 'validation', field: 'args', reason: 'expected object' });
+    const jobId = validateNonEmptyString('jobId', input['jobId']);
+    if (!jobId.ok) return jobId;
+    return ok({ jobId: jobId.value });
   }
 };
 

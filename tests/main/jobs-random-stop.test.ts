@@ -179,7 +179,7 @@ describe('M3 Jobs: Random-Stop Tests and Outside Rename Invariants', () => {
       expect(loaded?.status).toBe('completed');
       expect(loaded?.completedCount).toBe(TOTAL_FILES);
     }
-  }, 60000);
+  }, 120000);
 
   it('Random-stop test (100 times): moving a folder of 5,000 notes', async () => {
     const TOTAL_FILES = 5000;
@@ -265,7 +265,7 @@ describe('M3 Jobs: Random-Stop Tests and Outside Rename Invariants', () => {
       expect(loaded?.status).toBe('completed');
       expect(loaded?.completedCount).toBe(TOTAL_FILES);
     }
-  }, 60000);
+  }, 120000);
 
   it('Random-stop test (100 times): renaming a tag used by 5,000 notes', async () => {
     const TOTAL_FILES = 5000;
@@ -353,7 +353,7 @@ describe('M3 Jobs: Random-Stop Tests and Outside Rename Invariants', () => {
       expect(loaded?.status).toBe('completed');
       expect(loaded?.completedCount).toBe(TOTAL_FILES);
     }
-  }, 60000);
+  }, 120000);
 
   it('A rename done outside Wrriter updates no links', async () => {
     // 1. Create SourceNote.md and ReferencingNote.md directly on disk

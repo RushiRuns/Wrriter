@@ -47,6 +47,7 @@ Code blocks use the fonts already on Windows (Cascadia Code, then Cascadia Mono,
 | ESLint with typescript-eslint | Lint (no sync I/O in main, no floating promises) | MIT (verified Oct 2026 releases, works offline) |
 | dependency-cruiser | Enforce layer import rules from ARCHITECTURE.md | MIT (verified 2026-10-23 release, works offline) |
 | Prettier | Code formatting | MIT (verified 2026-10-10 release, works offline) |
+| @electron/fuses | Flip Electron security fuses before packaging | MIT (verified, bundled with electron-builder, works offline) |
 
 ---
 

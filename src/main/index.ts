@@ -25,6 +25,9 @@ if (!singleInstance.requestLock()) {
   app.quit();
 }
 
+// Register Application User Model ID for Windows (M5 / Open item 18)
+app.setAppUserModelId('app.wrriter');
+
 // Register privileged schemes before app ready
 registerVaultProtocolPrivileges();
 

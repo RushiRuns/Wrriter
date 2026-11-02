@@ -1,8 +1,21 @@
 appId: app.wrriter
 productName: Wrriter
+npmRebuild: false
 asar: true
 asarUnpack:
   - '**/*.node'
+
+electronLanguages:
+  - en-US
+  - en
+
+electronFuses:
+  runAsNode: false
+  enableCookieEncryption: true
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  enableEmbeddedAsarIntegrityValidation: true
+  onlyLoadAppFromAsar: true
 
 directories:
   output: dist
@@ -25,3 +38,6 @@ nsis:
   allowElevation: false
   allowToChangeInstallationDirectory: true
   deleteAppDataOnUninstall: false
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  include: build/installer.nsh

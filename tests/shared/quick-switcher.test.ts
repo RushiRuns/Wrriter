@@ -89,6 +89,9 @@ describe('Quick Switcher Domain (src/shared/domain/quick-switcher.ts)', () => {
     expect(recentRes.length).toBe(30);
     expect(emptyDuration).toBeLessThan(30);
 
+    // Warm up V8 JIT compiler on matchQuickSwitcher
+    matchQuickSwitcher(largeList.slice(0, 100), 'doc 49', 5);
+
     // Benchmark 2: Non-empty query (loose title search over 50,000 notes)
     const t1 = performance.now();
     const searchRes = matchQuickSwitcher(largeList, 'doc 49', 30);

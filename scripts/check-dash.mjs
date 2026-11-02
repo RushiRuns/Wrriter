@@ -26,6 +26,12 @@ function getFiles(dir, exts = ['.ts', '.tsx', '.html']) {
 }
 
 const files = getFiles(srcDir);
+for (const rootDoc of ['README.md', 'LICENSE', 'RELEASE_NOTES.md']) {
+  const full = path.join(rootDir, rootDoc);
+  if (fs.existsSync(full)) {
+    files.push(full);
+  }
+}
 let violations = [];
 
 const LONG_DASH_REGEX = /[\u2013\u2014]/g;

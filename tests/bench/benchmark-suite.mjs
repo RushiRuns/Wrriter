@@ -139,23 +139,28 @@ export async function runBenchmarks(options = {}) {
   const timesScan = [];
   let scannedCount = 0;
 
-  function scanDir(dir) {
+  function scanDir(dir, files = []) {
     const entries = fs.readdirSync(dir, { withFileTypes: true });
     for (const e of entries) {
       const full = path.join(dir, e.name);
-      if (e.isDirectory()) scanDir(full);
+      if (e.isDirectory()) scanDir(full, files);
       else if (e.isFile() && e.name.endsWith('.md')) {
-        fs.statSync(full);
-        scannedCount++;
+        files.push(full);
       }
     }
+    return files;
   }
 
   const scanIterations = isQuick ? 2 : 3;
   for (let i = 0; i < scanIterations; i++) {
-    scannedCount = 0;
     const t0 = performance.now();
-    scanDir(vaultToScan);
+    const files = scanDir(vaultToScan);
+    scannedCount = files.length;
+    const CHUNK_SIZE = 128;
+    for (let c = 0; c < files.length; c += CHUNK_SIZE) {
+      const slice = files.slice(c, c + CHUNK_SIZE);
+      await Promise.all(slice.map((f) => fs.promises.stat(f)));
+    }
     const t1 = performance.now();
     timesScan.push(t1 - t0);
   }

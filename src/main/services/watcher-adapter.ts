@@ -133,6 +133,7 @@ export class WatcherAdapter {
     const created: string[] = [];
     const changed: string[] = [];
     const deleted: string[] = [];
+    const candidateFiles: Array<{ fullPath: string; relPath: string }> = [];
 
     async function scanDir(currentDir: string): Promise<void> {
       let entries: fs.Dirent[];
@@ -151,6 +152,19 @@ export class WatcherAdapter {
         if (entry.isDirectory()) {
           await scanDir(fullPath);
         } else if (entry.isFile() && entry.name.endsWith('.md')) {
+          candidateFiles.push({ fullPath, relPath });
+        }
+      }
+    }
+
+    await scanDir(vaultRoot);
+
+    // Concurrent stat in batches of 128 for Windows NVMe IOCP parallelism (ADR-W12)
+    const CHUNK_SIZE = 128;
+    for (let i = 0; i < candidateFiles.length; i += CHUNK_SIZE) {
+      const chunk = candidateFiles.slice(i, i + CHUNK_SIZE);
+      await Promise.all(
+        chunk.map(async ({ fullPath, relPath }) => {
           try {
             const stats = await fs.promises.stat(fullPath);
             const currentSnap: FileSnapshot = { mtimeMs: stats.mtimeMs, size: stats.size };
@@ -163,11 +177,9 @@ export class WatcherAdapter {
               changed.push(relPath);
             }
           } catch {}
-        }
-      }
+        })
+      );
     }
-
-    await scanDir(vaultRoot);
 
     for (const oldPath of previousSnapshot.keys()) {
       if (!newSnapshot.has(oldPath)) {

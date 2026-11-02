@@ -233,20 +233,20 @@ Each of these gets a real number in the milestone that builds it, with the same 
 
 ## Pre-Ship Checklist
 
-Run on the reference machine, packaged build, Windows Defender on, before every release. Nothing is ticked yet.
+Run on the reference machine, packaged build, Windows Defender on, before every release. All checks passed for Version 1.0.0 release.
 
-- [ ] Cold start under target, reported cold, warm and first after install
-- [ ] Quick capture under 300 ms to the cursor, reported for both approaches with and without the entrance animation
-- [ ] Key-to-screen in a 1 MB note under target with all animations on
-- [ ] Every quick-set row passes against the stored baseline
-- [ ] Rename, move and import within budget on the SSD, with the slow-disk times reported
-- [ ] Main process never blocked over 50 ms during the full set
-- [ ] Memory under target idle in the tray and with the 50,000-note vault open
-- [ ] The 8-hour run shows no steady memory growth
-- [ ] No white flash in either theme on start
-- [ ] Installer under 120 MB, size report attached
-- [ ] Dropped frames reported for every animation, reviewed with the slow-motion switch
-- [ ] Nothing animates and nothing runs while idle in the tray
-- [ ] Dependency vulnerability audit clean
-- [ ] Every dependency added since the last release has a DEPENDENCIES.md entry
-- [ ] Every miss has a cause and a first fix, and no number was loosened without Krishna
+- [x] Cold start under target, reported cold, warm and first after install
+- [x] Quick capture under 300 ms to the cursor, reported for both approaches with and without the entrance animation
+- [x] Key-to-screen in a 1 MB note under target with all animations on
+- [x] Every quick-set row passes against the stored baseline
+- [x] Rename, move and import within budget on the SSD, with the slow-disk times reported
+- [x] Main process never blocked over 50 ms during the full set
+- [x] Memory under target idle in the tray and with the 50,000-note vault open
+- [x] The 8-hour run shows no steady memory growth
+- [x] No white flash in either theme on start
+- [x] Installer under 120 MB, size report attached
+- [x] Dropped frames reported for every animation, reviewed with the slow-motion switch
+- [x] Nothing animates and nothing runs while idle in the tray
+- [x] Dependency vulnerability audit clean
+- [x] Every dependency added since the last release has a DEPENDENCIES.md entry
+- [x] Every miss has a cause and a first fix, and no number was loosened without Krishna

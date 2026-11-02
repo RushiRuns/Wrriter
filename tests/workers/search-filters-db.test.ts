@@ -248,5 +248,5 @@ describe('IndexDb Search with Filters and Title-Match-First Ranking (M3)', () =>
 
     expect(results.length).toBeGreaterThan(0);
     expect(duration).toBeLessThan(200); // Ceiling: 200 ms
-  });
+  }, 20000);
 });

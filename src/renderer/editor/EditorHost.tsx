@@ -779,6 +779,19 @@ export const EditorHost: React.FC<EditorHostProps> = ({
         PropertiesLineExtension.configure({
           onStatusClick: () => void handleOpenSetStatus(),
           onAddTagClick: () => handleOpenAddTag()
+        }),
+        Extension.create({
+          name: 'history',
+          addProseMirrorPlugins() {
+            return [
+              history({ depth: 100, newGroupDelay: 500 }),
+              keymap({
+                'Mod-z': undo,
+                'Mod-y': redo,
+                'Mod-Shift-z': redo
+              })
+            ];
+          }
         })
       ],
       editorProps: {

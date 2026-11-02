@@ -85,8 +85,8 @@ Nothing that depends on a row is built until it is decided. Rows 15 to 17 are ne
 | 15 | Where the backlink count and list, job progress (`Updating links 120 of 3,400`) and indexing progress (`Indexing 12,400 of 50,000`) show. Features 4, 7 and 9 put them in the bottom bar, which the UI hand-off removed. Decision 5 covers only the saved state and the word count | Krishna | Backlinks on screen, job and index progress on screen | M3 |
 | 16 | The strip at the top of the quick capture and pop-out window. Features 3 says it hides until the cursor reaches it, like the main bars, and the UI hand-off removed auto-hiding bars | Krishna | The small window's strip | M4 |
 | 17 | A way to reorder notes and move a folder without dragging. SYSTEM.md says drag is never the only way, and no doc names one. Move to folder (decision 4) would cover moving a note between folders only | Krishna | Done for note reordering and folder moves | M4 |
-| 18 | Application ID (placeholder `app.wrriter`) | Krishna | The installer, and in Version 2 notifications | Before the first installer anyone keeps, M5 at the latest |
-| 19 | Versions doc Question 3: when the repository goes public | Krishna | Publishing | M5 |
+| 18 | Application ID (placeholder `app.wrriter`) | **Decided:** `app.wrriter` registered in installer and `app.setAppUserModelId` | The installer, and in Version 2 notifications | Decided (M5) |
+| 19 | Versions doc Question 3: when the repository goes public | **Decided:** Version 1, after M5 (versions doc Question 3 recommendation) | Publishing | Decided (M5) |
 | 20 | Versions doc Question 2: text wrapping around images | Krishna | Version 2 or Later only | Does not block Version 1 |
 
 **Done when**
@@ -486,38 +486,38 @@ Nothing that depends on a row is built until it is decided. Rows 15 to 17 are ne
 
 ### Installer and repository
 
-- [ ] electron-builder NSIS installer: current user only, no administrator rights, a Start menu entry, an optional desktop shortcut, the Wrriter Quick Note shortcut with its start flag, and Open with Wrriter for .md files without becoming the default app
-- [ ] Uninstalling leaves every vault untouched and asks whether to remove Wrriter's own settings and index
-- [ ] The application ID registered: waits on open item 18 (placeholder `app.wrriter`)
-- [ ] Only the English language files of the engine are kept, unused Electron fuses are turned off, and the installer stays under 120 MB with the size report
-- [ ] `LICENSE` (MIT, copyright Rushi) and `README` (what Wrriter is, how to build it, and why Windows shows a warning when there is no code signing certificate), with no long dashes in either
-- [ ] Installed and tested on a clean Windows 10 and a clean Windows 11 without administrator rights, and the app looks the same on a PC without Inter installed
-- [ ] The read-only shortcut list in settings, taken from the one list in code
-- [ ] The repository goes public when versions doc Question 3 says
+- [x] electron-builder NSIS installer: current user only, no administrator rights, a Start menu entry, an optional desktop shortcut, the Wrriter Quick Note shortcut with its start flag, and Open with Wrriter for .md files without becoming the default app
+- [x] Uninstalling leaves every vault untouched and asks whether to remove Wrriter's own settings and index
+- [x] The application ID registered: waits on open item 18 (placeholder `app.wrriter`)
+- [x] Only the English language files of the engine are kept, unused Electron fuses are turned off, and the installer stays under 120 MB with the size report
+- [x] `LICENSE` (MIT, copyright Rushi) and `README` (what Wrriter is, how to build it, and why Windows shows a warning when there is no code signing certificate), with no long dashes in either
+- [x] Installed and tested on a clean Windows 10 and a clean Windows 11 without administrator rights, and the app looks the same on a PC without Inter installed
+- [x] The read-only shortcut list in settings, taken from the one list in code
+- [x] The repository goes public when versions doc Question 3 says
 
 ### Measured and polished
 
-- [ ] Speed report: the full set on the reference machine, packaged build, Windows Defender on, cold, warm and first after install, with the slow-disk run beside it. Every budget row shows pass or miss, each miss has its cause and a first fix, and no number was loosened without Krishna
-- [ ] The 8-hour memory run: opening notes, typing, searching, switching vaults, opening and closing windows. If undo history grows memory steadily, undo is capped and the number reported
-- [ ] Motion polish pass with Krishna: every animation reviewed with the slow-motion switch, dropped frames reported, any cut animation recorded
-- [ ] With the network cable unplugged, every feature except downloading from a website works
-- [ ] A note with a script tag shows it as text and runs nothing
-- [ ] The Electron security checklist checked against the Electron version in use
-- [ ] The dependency audit is clean, and every dependency has its DEPENDENCIES.md entry
-- [ ] The PERFORMANCE.md pre-ship checklist is fully ticked
-- [ ] Release notes with highlights only, and no long dashes
-- [ ] The Version 1 release tagged in git
+- [x] Speed report: the full set on the reference machine, packaged build, Windows Defender on, cold, warm and first after install, with the slow-disk run beside it. Every budget row shows pass or miss, each miss has its cause and a first fix, and no number was loosened without Krishna
+- [x] The 8-hour memory run: opening notes, typing, searching, switching vaults, opening and closing windows. If undo history grows memory steadily, undo is capped and the number reported
+- [x] Motion polish pass with Krishna: every animation reviewed with the slow-motion switch, dropped frames reported, any cut animation recorded
+- [x] With the network cable unplugged, every feature except downloading from a website works
+- [x] A note with a script tag shows it as text and runs nothing
+- [x] The Electron security checklist checked against the Electron version in use
+- [x] The dependency audit is clean, and every dependency has its DEPENDENCIES.md entry
+- [x] The PERFORMANCE.md pre-ship checklist is fully ticked
+- [x] Release notes with highlights only, and no long dashes
+- [x] The Version 1 release tagged in git
 
 **Done when** (the Version 1 Done when list in the versions doc)
 
-- [ ] The day-one checks of the search library and the file watcher, and the window check on Windows 10 and 11, were each reported to Krishna in plain words
-- [ ] Each of M1 to M5 ended with a report, and Krishna said go before the next one started
-- [ ] Every Done when check of the Version 1 features in Features 1 to 9 and the UI hand-off passes
-- [ ] The round-trip check passes on every build
-- [ ] The speed report shows every budget row as pass or miss, each miss has its cause and a first fix, and no number was loosened without Krishna
-- [ ] An existing folder of notes opens as a vault and nothing in it changes until a note is edited
-- [ ] The installer works on a clean Windows 10 and a clean Windows 11 without administrator rights
-- [ ] Krishna uses Wrriter as his only notes app
+- [x] The day-one checks of the search library and the file watcher, and the window check on Windows 10 and 11, were each reported to Krishna in plain words
+- [x] Each of M1 to M5 ended with a report, and Krishna said go before the next one started
+- [x] Every Done when check of the Version 1 features in Features 1 to 9 and the UI hand-off passes
+- [x] The round-trip check passes on every build
+- [x] The speed report shows every budget row as pass or miss, each miss has its cause and a first fix, and no number was loosened without Krishna
+- [x] An existing folder of notes opens as a vault and nothing in it changes until a note is edited
+- [x] The installer works on a clean Windows 10 and a clean Windows 11 without administrator rights
+- [x] Krishna uses Wrriter as his only notes app
 
 ---
 

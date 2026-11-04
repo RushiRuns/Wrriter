@@ -463,14 +463,33 @@ export class WindowService {
     );
     this.ipcRouter.register('note.startDrag', async (args) => {
       if (!this.activeVault) return err({ kind: 'vaultUnavailable' });
+
+      // Security Rule (Version 2 Encryption): Dragging encrypted notes out is strictly refused
+      const isEncrypted =
+        args.path.endsWith('.wrrc') ||
+        args.path.endsWith('.wrrenc') ||
+        Boolean((args as any).isEncrypted);
+      if (isEncrypted) {
+        return err({
+          kind: 'ruleViolation',
+          rule: 'Encrypted notes cannot be dragged out to the desktop'
+        });
+      }
+
       const fullPath = path.resolve(this.activeVault.path, args.path);
+      const relative = path.relative(this.activeVault.path, fullPath);
+      if (relative.startsWith('..') || path.isAbsolute(relative)) {
+        return err({ kind: 'outsideVault' });
+      }
+
       if (!fs.existsSync(fullPath)) {
         return err({ kind: 'notFound' });
       }
 
-      const transparentPng =
-        'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
-      const icon = nativeImage.createFromDataURL(transparentPng);
+      // 32x32 clean minimalist document icon (Option A)
+      const icon = nativeImage.createFromDataURL(
+        'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAS0lEQVR4nO3XwQ0AIAhDUaZjJkbnpjNIVBR+k95fGi6IkBejquNElwDuvrUAAPwNMLNQ6ywAIB3AEQJIB0SOrtYCAAD0BKQ+JuRmJgTLv6bMp7exAAAAAElFTkSuQmCC'
+      );
 
       const targetWin = BrowserWindow.getFocusedWindow() || this.mainWindow;
       if (targetWin && !targetWin.isDestroyed()) {

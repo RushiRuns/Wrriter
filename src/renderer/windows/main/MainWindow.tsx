@@ -2039,6 +2039,7 @@ export const MainWindow: React.FC = () => {
                           showImages={showImages}
                           onSelect={(e) => handleSelectNote(e, note.path)}
                           onReorder={handleReorderNotes}
+                          onNotice={(msg) => setNoticeMessage(msg)}
                           onContextMenu={(e, item) => {
                             e.preventDefault();
                             e.stopPropagation();
@@ -2069,6 +2070,7 @@ export const MainWindow: React.FC = () => {
                       showImages={showImages}
                       onSelect={(e) => handleSelectNote(e, note.path)}
                       onReorder={handleReorderNotes}
+                      onNotice={(msg) => setNoticeMessage(msg)}
                       onContextMenu={(e, item) => {
                         e.preventDefault();
                         e.stopPropagation();

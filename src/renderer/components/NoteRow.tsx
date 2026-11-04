@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import type { NoteListItem } from '../../shared/ipc/contracts';
+import { toMessage } from '../../shared/result';
 import { PinIcon } from './icons';
 
 export interface NoteRowProps {
@@ -11,6 +12,7 @@ export interface NoteRowProps {
   onSelect: (e?: React.MouseEvent) => void;
   onContextMenu: (e: React.MouseEvent, note: NoteListItem) => void;
   onReorder?: ((draggedPath: string, targetPath: string, position: 'before' | 'after') => void) | undefined;
+  onNotice?: ((message: string) => void) | undefined;
 }
 
 function resolveThumbnailSrc(src: string): string {
@@ -27,6 +29,35 @@ function resolveThumbnailSrc(src: string): string {
   return `wrriter-vault://${clean}`;
 }
 
+export function handleNoteDragStart(
+  e: { dataTransfer: { setData: (format: string, data: string) => void } },
+  note: { path: string; title: string },
+  onNotice?: ((message: string) => void) | undefined
+): void {
+  // 1. Flush dirty editor buffer if this note is open with unsaved changes
+  if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+    window.dispatchEvent(
+      new CustomEvent('wrriter:flush-note', { detail: { path: note.path } })
+    );
+  }
+
+  // 2. Set in-app drag payload for internal reordering, folder moves, and wikilink drops
+  e.dataTransfer.setData(
+    'application/x-wrriter-note',
+    JSON.stringify({ path: note.path, title: note.title })
+  );
+  e.dataTransfer.setData('text/plain', note.title);
+
+  // 3. Initiate native OS file drag for File Explorer / Desktop
+  if (typeof window !== 'undefined' && (window as any).wrriter?.note?.startDrag) {
+    void (window as any).wrriter.note.startDrag({ path: note.path }).then((res: any) => {
+      if (res && !res.ok && res.error) {
+        onNotice?.(toMessage(res.error));
+      }
+    });
+  }
+}
+
 export const NoteRow: React.FC<NoteRowProps> = ({
   note,
   isSelected,
@@ -35,7 +66,8 @@ export const NoteRow: React.FC<NoteRowProps> = ({
   showImages,
   onSelect,
   onContextMenu,
-  onReorder
+  onReorder,
+  onNotice
 }) => {
   const [dropIndicator, setDropIndicator] = useState<'top' | 'bottom' | null>(null);
 
@@ -53,14 +85,7 @@ export const NoteRow: React.FC<NoteRowProps> = ({
       className={`row ${isSelected ? 'sel' : ''}`}
       draggable={true}
       onDragStart={(e) => {
-        e.dataTransfer.setData(
-          'application/x-wrriter-note',
-          JSON.stringify({ path: note.path, title: note.title })
-        );
-        e.dataTransfer.setData('text/plain', note.title);
-        if ((window as any).wrriter?.note?.startDrag) {
-          void (window as any).wrriter.note.startDrag({ path: note.path });
-        }
+        handleNoteDragStart(e, note, onNotice);
       }}
       onDragOver={(e) => {
         if (e.dataTransfer.types.includes('application/x-wrriter-note')) {

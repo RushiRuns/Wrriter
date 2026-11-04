@@ -1062,8 +1062,21 @@ export const EditorHost: React.FC<EditorHostProps> = ({
     };
     window.addEventListener('beforeunload', handleBeforeUnload);
 
+    // Flush active or targeted note on demand (e.g. before drag-out to desktop)
+    const handleFlushNote = (e: Event) => {
+      const customEvent = e as CustomEvent<{ path?: string }>;
+      const targetPath = customEvent.detail?.path;
+      for (const tab of tabsRef.current.values()) {
+        if ((!targetPath || tab.path === targetPath) && tab.isDirty) {
+          void saveTabSession(tab);
+        }
+      }
+    };
+    window.addEventListener('wrriter:flush-note', handleFlushNote);
+
     return () => {
       window.removeEventListener('beforeunload', handleBeforeUnload);
+      window.removeEventListener('wrriter:flush-note', handleFlushNote);
       if (autosaveTimeoutRef.current) {
         clearTimeout(autosaveTimeoutRef.current);
       }

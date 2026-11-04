@@ -26,6 +26,13 @@ export class IpcRouter {
   }
 
   /**
+   * Gets a registered typed handler (useful for unit testing services).
+   */
+  getHandler<K extends IpcChannel>(channel: K): IpcHandler<K> | undefined {
+    return this.handlers.get(channel);
+  }
+
+  /**
    * Validates sender authenticity: must be a known, non-destroyed application window.
    */
   validateSender(sender: WebContents): Result<BrowserWindow> {

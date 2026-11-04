@@ -51,7 +51,31 @@ describe('Drag and Drop Components: NoteRow and FolderTree', () => {
       expect(html).toContain('Ideas Note');
     });
 
-    it('dispatches flush event and arms both internal and OS drag on dragstart', () => {
+    it('standard drag: sets in-app payload and never calls startDrag (prevents OLE crash)', () => {
+      const mockDataTransfer = {
+        setData: vi.fn(),
+        types: []
+      };
+      const preventDefault = vi.fn();
+
+      handleNoteDragStart(
+        { dataTransfer: mockDataTransfer, preventDefault, shiftKey: false } as any,
+        mockNote
+      );
+
+      // 1. Sets internal HTML5 payload for note list reorder, folder move, wikilink drop
+      expect(mockDataTransfer.setData).toHaveBeenCalledWith(
+        'application/x-wrriter-note',
+        JSON.stringify({ path: mockNote.path, title: mockNote.title })
+      );
+      expect(mockDataTransfer.setData).toHaveBeenCalledWith('text/plain', mockNote.title);
+
+      // 2. Critical regression check: must NOT call preventDefault or startDrag on regular drag
+      expect(preventDefault).not.toHaveBeenCalled();
+      expect((window as any).wrriter.note.startDrag).not.toHaveBeenCalled();
+    });
+
+    it('Shift+drag (Option A): calls preventDefault, flushes note, and starts OS drag to desktop', () => {
       const dispatchMock = vi.fn();
       (window as any).dispatchEvent = dispatchMock;
 
@@ -59,13 +83,17 @@ describe('Drag and Drop Components: NoteRow and FolderTree', () => {
         setData: vi.fn(),
         types: []
       };
+      const preventDefault = vi.fn();
 
       handleNoteDragStart(
-        { dataTransfer: mockDataTransfer } as any,
+        { dataTransfer: mockDataTransfer, preventDefault, shiftKey: true } as any,
         mockNote
       );
 
-      // 1. Dispatches flush-note event for dirty note flushing
+      // 1. Critical regression check: must prevent default browser drag when starting OS drag
+      expect(preventDefault).toHaveBeenCalled();
+
+      // 2. Dispatches flush-note event so dirty editor session is saved before OS copies
       expect(dispatchMock).toHaveBeenCalledWith(
         expect.objectContaining({
           type: 'wrriter:flush-note',
@@ -73,26 +101,49 @@ describe('Drag and Drop Components: NoteRow and FolderTree', () => {
         })
       );
 
-      // 2. Dual drag intent: sets in-app payload
-      expect(mockDataTransfer.setData).toHaveBeenCalledWith(
-        'application/x-wrriter-note',
-        JSON.stringify({ path: mockNote.path, title: mockNote.title })
-      );
-      expect(mockDataTransfer.setData).toHaveBeenCalledWith('text/plain', mockNote.title);
-
-      // 3. Dual drag intent: starts OS native drag
+      // 3. Initiates OS native drag via startDrag IPC
       expect((window as any).wrriter.note.startDrag).toHaveBeenCalledWith({ path: mockNote.path });
+
+      // 4. In-app dataTransfer is not populated to avoid dual drag conflict
+      expect(mockDataTransfer.setData).not.toHaveBeenCalled();
     });
 
-    it('emits onNotice if startDrag fails with rule violation (e.g. encrypted)', async () => {
+    it('Ctrl+drag (native Windows copy gesture): calls preventDefault, flushes note, and starts OS drag to desktop', () => {
+      const dispatchMock = vi.fn();
+      (window as any).dispatchEvent = dispatchMock;
+
+      const mockDataTransfer = {
+        setData: vi.fn(),
+        types: []
+      };
+      const preventDefault = vi.fn();
+
+      handleNoteDragStart(
+        { dataTransfer: mockDataTransfer, preventDefault, ctrlKey: true } as any,
+        mockNote
+      );
+
+      expect(preventDefault).toHaveBeenCalled();
+      expect(dispatchMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: 'wrriter:flush-note',
+          detail: { path: mockNote.path }
+        })
+      );
+      expect((window as any).wrriter.note.startDrag).toHaveBeenCalledWith({ path: mockNote.path });
+      expect(mockDataTransfer.setData).not.toHaveBeenCalled();
+    });
+
+    it('Shift+drag: emits onNotice if startDrag fails with rule violation (e.g. encrypted note)', async () => {
       const onNotice = vi.fn();
+      const preventDefault = vi.fn();
       ((window as any).wrriter.note.startDrag as any).mockResolvedValueOnce({
         ok: false,
-        error: { kind: 'ruleViolation', rule: 'Encrypted notes cannot be dragged out' }
+        error: { kind: 'ruleViolation', rule: 'Encrypted notes cannot be dragged out to the desktop' }
       });
 
       handleNoteDragStart(
-        { dataTransfer: { setData: vi.fn() } } as any,
+        { dataTransfer: { setData: vi.fn() }, preventDefault, shiftKey: true } as any,
         mockNote,
         onNotice
       );
@@ -100,7 +151,7 @@ describe('Drag and Drop Components: NoteRow and FolderTree', () => {
       // Wait a tick for promise resolution
       await new Promise((r) => setTimeout(r, 10));
 
-      expect(onNotice).toHaveBeenCalledWith('Action not permitted: Encrypted notes cannot be dragged out.');
+      expect(onNotice).toHaveBeenCalledWith('Action not permitted: Encrypted notes cannot be dragged out to the desktop.');
     });
   });
 

@@ -324,6 +324,32 @@ describe('VaultService & checkVaultContainment', () => {
       expect(openedPath).toBe(path.resolve(vaultPath));
     });
 
+    it('reveals note file in File Explorer using activeVaultId when vaultId is omitted', async () => {
+      let shownFile: string | null = null;
+      const testService = new VaultService({
+        appDataStore,
+        safeWriter,
+        shellShowItemInFolder: (p) => {
+          shownFile = p;
+        }
+      });
+
+      const vaultPath = path.join(tmpBase, 'ActiveVaultExplorer');
+      await fs.promises.mkdir(vaultPath, { recursive: true });
+      const openRes = await testService.openVault({ path: vaultPath });
+      expect(openRes.ok).toBe(true);
+
+      const noteRel = 'Subfolder/MyNote.md';
+      const noteAbs = path.join(vaultPath, noteRel);
+      await fs.promises.mkdir(path.dirname(noteAbs), { recursive: true });
+      await fs.promises.writeFile(noteAbs, '# Test Note Content');
+
+      // Call showInExplorer with path only (no vaultId), as sent by MainWindow context menu
+      const res = await testService.showInExplorer({ path: noteRel });
+      expect(res.ok).toBe(true);
+      expect(shownFile).toBe(path.resolve(noteAbs));
+    });
+
     it('delegates selectFolderDialog to dialogShowOpenDialog', async () => {
       const testService = new VaultService({
         appDataStore,

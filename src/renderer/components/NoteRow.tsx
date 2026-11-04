@@ -30,31 +30,57 @@ function resolveThumbnailSrc(src: string): string {
 }
 
 export function handleNoteDragStart(
-  e: { dataTransfer: { setData: (format: string, data: string) => void } },
+  e: {
+    shiftKey?: boolean;
+    ctrlKey?: boolean;
+    altKey?: boolean;
+    preventDefault?: () => void;
+    dataTransfer?: { setData: (format: string, data: string) => void };
+  },
   note: { path: string; title: string },
   onNotice?: ((message: string) => void) | undefined
 ): void {
-  // 1. Flush dirty editor buffer if this note is open with unsaved changes
-  if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
-    window.dispatchEvent(
-      new CustomEvent('wrriter:flush-note', { detail: { path: note.path } })
-    );
+  const isExportDrag = Boolean(e.shiftKey || e.ctrlKey || e.altKey);
+  console.log('[DEBUG-RENDERER][DRAG] handleNoteDragStart called. isExportDrag:', isExportDrag, 'shiftKey:', e.shiftKey, 'ctrlKey:', e.ctrlKey, 'note:', note.path);
+  // Option A: Shift/Ctrl/Alt + Drag explicitly initiates native OS file drag to Desktop / File Explorer
+  if (isExportDrag) {
+    console.log('[DEBUG-RENDERER][DRAG] Export modifier drag detected! Preventing default and flushing...');
+    if (typeof e.preventDefault === 'function') {
+      e.preventDefault();
+    }
+
+    // 1. Flush dirty editor buffer if this note is open with unsaved changes
+    if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+      window.dispatchEvent(
+        new CustomEvent('wrriter:flush-note', { detail: { path: note.path } })
+      );
+    }
+
+    // 2. Initiate native OS file drag for File Explorer / Desktop
+    if (typeof window !== 'undefined' && (window as any).wrriter?.note?.startDrag) {
+      console.log('[DEBUG-RENDERER][DRAG] calling window.wrriter.note.startDrag...');
+      void (window as any).wrriter.note.startDrag({ path: note.path }).then((res: any) => {
+        console.log('[DEBUG-RENDERER][DRAG] startDrag IPC returned response:', JSON.stringify(res));
+        if (res && !res.ok && res.error) {
+          onNotice?.(toMessage(res.error));
+        }
+      }).catch((err: any) => {
+        console.error('[DEBUG-RENDERER][DRAG] startDrag IPC rejected:', err);
+      });
+    } else {
+      console.warn('[DEBUG-RENDERER][DRAG] window.wrriter.note.startDrag is not available!');
+    }
+    return;
   }
 
-  // 2. Set in-app drag payload for internal reordering, folder moves, and wikilink drops
-  e.dataTransfer.setData(
-    'application/x-wrriter-note',
-    JSON.stringify({ path: note.path, title: note.title })
-  );
-  e.dataTransfer.setData('text/plain', note.title);
-
-  // 3. Initiate native OS file drag for File Explorer / Desktop
-  if (typeof window !== 'undefined' && (window as any).wrriter?.note?.startDrag) {
-    void (window as any).wrriter.note.startDrag({ path: note.path }).then((res: any) => {
-      if (res && !res.ok && res.error) {
-        onNotice?.(toMessage(res.error));
-      }
-    });
+  // Standard Click + Drag: purely internal HTML5 drag for reordering, folder moves, and wikilink drops
+  // (startDrag is intentionally NOT called here to prevent Windows COM/OLE collision crash)
+  if (e.dataTransfer) {
+    e.dataTransfer.setData(
+      'application/x-wrriter-note',
+      JSON.stringify({ path: note.path, title: note.title })
+    );
+    e.dataTransfer.setData('text/plain', note.title);
   }
 }
 
@@ -84,7 +110,11 @@ export const NoteRow: React.FC<NoteRowProps> = ({
     <div
       className={`row ${isSelected ? 'sel' : ''}`}
       draggable={true}
+      onMouseDown={(e) => {
+        console.log('[DEBUG-RENDERER][MOUSEDOWN] row mousedown: shiftKey=' + e.shiftKey + ', button=' + e.button + ', note=' + note.path);
+      }}
       onDragStart={(e) => {
+        console.log('[DEBUG-RENDERER][DRAGSTART] row onDragStart fired! shiftKey=' + e.shiftKey + ', note=' + note.path);
         handleNoteDragStart(e, note, onNotice);
       }}
       onDragOver={(e) => {
@@ -134,7 +164,7 @@ export const NoteRow: React.FC<NoteRowProps> = ({
       role="button"
       aria-selected={isSelected}
     >
-      <div className="rtx">
+      <div className="rtx" style={{ userSelect: 'none', WebkitUserSelect: 'none' }}>
         {/* Title line */}
         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
           {note.pinned && (

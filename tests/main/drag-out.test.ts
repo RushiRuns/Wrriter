@@ -15,6 +15,7 @@ vi.mock('electron', () => {
     send = vi.fn();
     setWindowOpenHandler = vi.fn();
     on = vi.fn();
+    isDestroyed = vi.fn(() => false);
   }
 
   class MockBrowserWindow {
@@ -34,6 +35,7 @@ vi.mock('electron', () => {
 
   const mockNativeImage = {
     createFromDataURL: vi.fn((dataUrl: string) => ({
+      isEmpty: () => false,
       getSize: () => ({ width: 32, height: 32 }),
       toDataURL: () => dataUrl
     }))
@@ -67,7 +69,7 @@ describe('Note DragOut (Desktop and File Explorer Export)', () => {
   let ipcRouter: IpcRouter;
   let windowService: WindowService;
   let mockWin: any;
-  const mockEvent = { sender: {} } as any;
+  let mockEvent: any;
 
   beforeEach(async () => {
     mockStartDrag.mockClear();
@@ -96,6 +98,7 @@ describe('Note DragOut (Desktop and File Explorer Export)', () => {
 
     mockWin = new BrowserWindow();
     (BrowserWindow.getFocusedWindow as any).mockReturnValue(mockWin);
+    mockEvent = { sender: mockWin.webContents };
   });
 
   afterEach(async () => {

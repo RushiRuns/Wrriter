@@ -28,6 +28,7 @@ export interface VaultServiceOptions {
   suggestedDocsDir?: string | undefined;
   dialogShowOpenDialog?: ((options: any) => Promise<{ canceled: boolean; filePaths: string[] }>) | undefined;
   shellOpenPath?: ((fullPath: string) => Promise<string>) | undefined;
+  shellShowItemInFolder?: ((fullPath: string) => void) | undefined;
   onActiveVaultChanged?: ((vault: KnownVault | null) => Promise<void> | void) | undefined;
 }
 
@@ -83,6 +84,7 @@ export class VaultService {
     | ((options: any) => Promise<{ canceled: boolean; filePaths: string[] }>)
     | undefined;
   private readonly shellOpenPath: ((fullPath: string) => Promise<string>) | undefined;
+  private readonly shellShowItemInFolder: ((fullPath: string) => void) | undefined;
   private readonly onActiveVaultChanged:
     | ((vault: KnownVault | null) => Promise<void> | void)
     | undefined;
@@ -95,6 +97,7 @@ export class VaultService {
     this.suggestedDocsDir = options.suggestedDocsDir;
     this.dialogShowOpenDialog = options.dialogShowOpenDialog;
     this.shellOpenPath = options.shellOpenPath;
+    this.shellShowItemInFolder = options.shellShowItemInFolder;
     this.onActiveVaultChanged = options.onActiveVaultChanged;
   }
 
@@ -426,10 +429,16 @@ export class VaultService {
    * Reveals the vault folder in Windows File Explorer.
    */
   async showInExplorer(args: ShowInExplorerArgs): Promise<Result<void>> {
+    const log = (msg: string) => {
+      try { fs.appendFileSync('c:\\Dev\\Wrriter\\app-debug.log', `[MAIN-EXPLORER] ${msg}\n`); } catch {}
+      console.log('[DEBUG-MAIN][EXPLORER]', msg);
+    };
+    log(`showInExplorer called. args: ${JSON.stringify(args)} activeVaultId: ${this.activeVaultId}`);
     let targetPath: string | null = null;
-    if (args.vaultId) {
+    const vaultId = args.vaultId || this.activeVaultId;
+    if (vaultId) {
       const vaults = await this.appDataStore.getVaults();
-      const vault = vaults.find((v) => v.id === args.vaultId);
+      const vault = vaults.find((v) => v.id === vaultId);
       if (vault) {
         targetPath = args.path
           ? (path.isAbsolute(args.path) ? args.path : path.join(vault.path, args.path))
@@ -439,22 +448,37 @@ export class VaultService {
     if (!targetPath && args.path) {
       targetPath = args.path;
     }
+    log(`resolved targetPath: ${targetPath}`);
     if (!targetPath) {
+      log('targetPath is null, returning notFound');
       return err({ kind: 'notFound' });
     }
 
-    if (!fs.existsSync(targetPath)) {
+    const exists = fs.existsSync(targetPath);
+    log(`targetPath exists on disk?: ${exists}`);
+    if (!exists) {
       return err({ kind: 'ruleViolation', rule: 'Path does not exist on disk' });
     }
 
     try {
-      if (this.shellOpenPath) {
-        await this.shellOpenPath(targetPath);
-      } else if (shell?.openPath) {
-        await shell.openPath(targetPath);
+      if (fs.statSync(targetPath).isDirectory()) {
+        log(`target is directory, opening via openPath: ${targetPath}`);
+        if (this.shellOpenPath) {
+          await this.shellOpenPath(targetPath);
+        } else if (shell?.openPath) {
+          await shell.openPath(targetPath);
+        }
+      } else {
+        log(`target is file, revealing via showItemInFolder: ${targetPath}`);
+        if (this.shellShowItemInFolder) {
+          this.shellShowItemInFolder(targetPath);
+        } else if (shell?.showItemInFolder) {
+          shell.showItemInFolder(targetPath);
+        }
       }
       return ok(undefined);
     } catch (error: any) {
+      log(`failed to show in explorer: ${error}`);
       return err({ kind: 'unexpected', message: error?.message || String(error) });
     }
   }

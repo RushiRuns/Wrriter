@@ -401,6 +401,9 @@ Nothing that depends on a row is built until it is decided. Rows 7, 8 and 12 car
 ### Attachments of encrypted notes
 
 - [ ] Attachments added to an encrypted note are stored encrypted and shown only after unlocking
+- [ ] Dropping images onto an encrypted note encrypts the image file with AES-256-GCM and the 36-byte header (WRRENC01), failing closed if locked/key unavailable
+- [ ] Removing encryption from a note decrypts the images that note uses, leaving an image encrypted if another note that is still encrypted also uses it
+- [ ] References from locked encrypted notes are preserved in the attachment index so that deleting a plain note never wrongly recycles an image referenced by a locked encrypted note
 - [ ] Encrypting a note that already has attachments makes encrypted copies. The plain originals are removed only when no other note uses them, and the user is told first. This is the one case where Wrriter deletes an attachment
 - [ ] An encrypted note never shares an attachment with a plain note. The reuse of identical files does not cross the two
 - [ ] Previews of these attachments decrypt in memory only

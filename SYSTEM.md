@@ -324,7 +324,7 @@ The test tools are not chosen yet (DEPENDENCIES.md). These rules hold whichever 
 - Never change text that Wrriter keeps word for word (comments, block IDs, embeds, raw HTML, Dataview and Templater blocks, maths, Mermaid, custom task states).
 - Never undo a half-finished job. Finish it.
 - Never delete a note or folder except to the Windows Recycle Bin. (Version 2 has one written exception for encryption.)
-- Never delete an attachment by itself. (Version 2 has one written exception for encryption, after telling the user.)
+- Never delete an attachment except to the Windows Recycle Bin when a note using it is deleted and no other surviving note references that image (image attachments only; non-image attachments are never deleted). (Version 2 also has one written exception for encryption, after telling the user.)
 - Never store a path on this PC inside a note.
 - Never put anything in a vault that SCHEMA.md does not list.
 - Never read, change or show a folder whose name starts with a dot, except Wrriter's own `.wrriter`.

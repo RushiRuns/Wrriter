@@ -164,7 +164,7 @@ export const NoteRow: React.FC<NoteRowProps> = ({
       role="button"
       aria-selected={isSelected}
     >
-      <div className="rtx" style={{ userSelect: 'none', WebkitUserSelect: 'none' }}>
+      <div className="rtx" style={{ userSelect: 'none', WebkitUserSelect: 'none', pointerEvents: 'none' }}>
         {/* Title line */}
         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
           {note.pinned && (
@@ -199,7 +199,7 @@ export const NoteRow: React.FC<NoteRowProps> = ({
 
       {/* 48px square thumbnail on right if image present */}
       {hasImageThumbnail && (
-        <div className="thumb">
+        <div className="thumb" style={{ pointerEvents: 'none' }}>
           {note.imageSrc ? (
             <img
               src={resolveThumbnailSrc(note.imageSrc)}

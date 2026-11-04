@@ -239,11 +239,17 @@ export const EditorHost: React.FC<EditorHostProps> = ({
   const [dragHintShown, setDragHintShown] = useState(false);
   const dragHintShownRef = useRef(false);
 
-  // Drag and drop states (500 MB confirmation and background copy progress)
+  // Drag and drop states (500 MB confirmation, image failure modal, and background copy progress)
   const [confirmLargeFile, setConfirmLargeFile] = useState<{
     fileName: string;
     sizeMb: number;
     onConfirm: () => void;
+    onCancel: () => void;
+  } | null>(null);
+  const [imageFailureModal, setImageFailureModal] = useState<{
+    reason: string;
+    url: string;
+    onInsertLink: () => void;
     onCancel: () => void;
   } | null>(null);
   const [copyProgress, setCopyProgress] = useState<{
@@ -710,6 +716,20 @@ export const EditorHost: React.FC<EditorHostProps> = ({
               },
               onCancel: () => {
                 setConfirmLargeFile(null);
+                onCancel();
+              }
+            });
+          },
+          onRequestImageFailureModal: (reason, url, onInsertLink, onCancel) => {
+            setImageFailureModal({
+              reason,
+              url,
+              onInsertLink: () => {
+                setImageFailureModal(null);
+                onInsertLink();
+              },
+              onCancel: () => {
+                setImageFailureModal(null);
                 onCancel();
               }
             });
@@ -2298,6 +2318,39 @@ export const EditorHost: React.FC<EditorHostProps> = ({
                 onClick={confirmLargeFile.onConfirm}
               >
                 Copy to attachments
+              </button>
+            </div>
+          </div>
+        </Dialog>
+      )}
+
+      {/* Couldn't save this image failure modal */}
+      {imageFailureModal && (
+        <Dialog
+          isOpen={true}
+          onClose={imageFailureModal.onCancel}
+          title="Couldn't save this image"
+          width={440}
+        >
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--s-3)' }}>
+            <p style={{ color: 'var(--tx)', fontSize: 'var(--fs-body)', lineHeight: 1.5, margin: 0 }}>
+              {imageFailureModal.reason} Insert the web link instead? The image will only show while you are online.
+            </p>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 'var(--s-2)', marginTop: 'var(--s-2)' }}>
+              <button
+                type="button"
+                className="fb"
+                onClick={imageFailureModal.onCancel}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="fb"
+                style={{ background: 'var(--accent)', color: 'var(--accent-fg)', fontWeight: 500 }}
+                onClick={imageFailureModal.onInsertLink}
+              >
+                Insert link
               </button>
             </div>
           </div>

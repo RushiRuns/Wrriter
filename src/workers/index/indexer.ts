@@ -160,6 +160,7 @@ export class Indexer {
         tags: readonly string[];
         links: readonly (string | { target: string; lineText: string })[];
         bodyForSearch: string;
+        attachments: readonly string[];
       };
 
       let pendingTransactionItems: PreparedItem[] = [];
@@ -170,7 +171,7 @@ export class Indexer {
         pendingTransactionItems = [];
         this.db.runInTransaction(() => {
           for (const item of items) {
-            this.db.upsertNote(item.note, item.tags, item.links, item.bodyForSearch);
+            this.db.upsertNote(item.note, item.tags, item.links, item.bodyForSearch, item.attachments);
             this.titleList.set({
               path: item.note.path,
               title: item.note.title,
@@ -206,7 +207,8 @@ export class Indexer {
                 note: noteRecord,
                 tags: parsed.tags,
                 links: parsed.linkItems,
-                bodyForSearch: parsed.bodyForSearch
+                bodyForSearch: parsed.bodyForSearch,
+                attachments: parsed.imageAttachments
               };
             } catch {
               return null;
@@ -259,6 +261,7 @@ export class Indexer {
       tags: readonly string[];
       links: readonly (string | { target: string; lineText: string })[];
       bodyForSearch: string;
+      attachments: readonly string[];
     };
 
     let pendingItems: PreparedItem[] = [];
@@ -269,7 +272,7 @@ export class Indexer {
       pendingItems = [];
       this.db.runInTransaction(() => {
         for (const item of items) {
-          this.db.upsertNote(item.note, item.tags, item.links, item.bodyForSearch);
+          this.db.upsertNote(item.note, item.tags, item.links, item.bodyForSearch, item.attachments);
           this.titleList.set({
             path: item.note.path,
             title: item.note.title,
@@ -309,7 +312,8 @@ export class Indexer {
               },
               tags: parsed.tags,
               links: parsed.linkItems,
-              bodyForSearch: parsed.bodyForSearch
+              bodyForSearch: parsed.bodyForSearch,
+              attachments: parsed.imageAttachments
             };
           } catch {
             return null;

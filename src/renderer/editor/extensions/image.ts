@@ -82,7 +82,7 @@ export const ImageNode = Node.create({
     const src = (node.attrs['src'] as string) || '';
 
     const alignClass = alignment === 'right' ? 'r' : alignment === 'left' ? 'l' : 'c';
-    const isPlaceholder = !src || src === 'attachments/image.png';
+    const isPlaceholder = !src || src === 'attachments/image.png' || src === '__wr_placeholder__' || src.startsWith('__placeholder__');
 
     let displaySrc = src;
     if (
@@ -123,7 +123,7 @@ export const ImageNode = Node.create({
                 ['circle', { cx: '8.5', cy: '8.5', r: '1.5' }],
                 ['polyline', { points: '21 15 16 10 5 21' }]
               ],
-              ['span', { class: 'ph-label' }, alt || 'Add an image']
+              ['span', { class: 'ph-label' }, alt || 'Saving image...']
             ]
           : [
               'img',
@@ -132,15 +132,25 @@ export const ImageNode = Node.create({
                 alt,
                 loading: 'lazy',
                 decoding: 'async',
-                width: width ? String(width) : undefined
+                width: width ? String(width) : undefined,
+                onerror: "this.style.display='none'; var n=this.nextElementSibling; if(n) n.style.display='flex';"
               }
-            ]
+            ],
+        // Error placeholder fallback (rendered when img fails to load or decryption fails)
+        [
+          'div',
+          { class: 'ph-placeholder ph-error', style: 'display: none;', contenteditable: 'false' },
+          [
+            'svg',
+            { class: 'ic xl', viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': '2' },
+            ['rect', { x: '3', y: '3', width: '18', height: '18', rx: '2', ry: '2' }],
+            ['circle', { cx: '8.5', cy: '8.5', r: '1.5' }],
+            ['polyline', { points: '21 15 16 10 5 21' }],
+            ['line', { x1: '2', y1: '2', x2: '22', y2: '22' }]
+          ],
+          ['span', { class: 'ph-label' }, "Can't open this image"]
+        ]
       ],
-      // Corner resize handles
-      ['span', { class: 'phh tl', contenteditable: 'false' }],
-      ['span', { class: 'phh tr', contenteditable: 'false' }],
-      ['span', { class: 'phh bl', contenteditable: 'false' }],
-      ['span', { class: 'phh br', contenteditable: 'false' }],
       // Floating toolbar bar above selected image
       [
         'div',

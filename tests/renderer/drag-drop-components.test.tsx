@@ -49,6 +49,7 @@ describe('Drag and Drop Components: NoteRow and FolderTree', () => {
 
       expect(html).toContain('draggable="true"');
       expect(html).toContain('Ideas Note');
+      expect(html).toContain('pointer-events:none');
     });
 
     it('standard drag: sets in-app payload and never calls startDrag (prevents OLE crash)', () => {

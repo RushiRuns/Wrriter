@@ -42,6 +42,8 @@ export type IndexWorkerIncomingMessage =
   | { id: string; type: 'query.getNotePathsWithTag'; payload: { tag: string } }
   | { id: string; type: 'query.getTagNotesCount'; payload: { tag: string } }
   | { id: string; type: 'query.getBacklinks'; payload: { target: string; altTarget?: string } }
+  | { id: string; type: 'query.getUnreferencedAttachments'; payload: { notePaths: string[] } }
+  | { id: string; type: 'query.getNotePathsInFolder'; payload: { folderRelPath: string } }
   | { id: string; type: 'close'; payload?: Record<string, never> };
 
 export type IndexWorkerOutgoingMessage =
@@ -239,6 +241,26 @@ export class IndexWorkerCore {
           }
           const backlinks = this.db.getBacklinks(msg.payload.target, msg.payload.altTarget);
           this.postMessage({ id, ok: true, data: backlinks });
+          return;
+        }
+
+        case 'query.getUnreferencedAttachments': {
+          if (!this.db) {
+            this.postMessage({ id, ok: false, error: 'Index worker not initialized' });
+            return;
+          }
+          const unreferenced = this.db.getUnreferencedAttachments(msg.payload.notePaths);
+          this.postMessage({ id, ok: true, data: unreferenced });
+          return;
+        }
+
+        case 'query.getNotePathsInFolder': {
+          if (!this.db) {
+            this.postMessage({ id, ok: false, error: 'Index worker not initialized' });
+            return;
+          }
+          const paths = this.db.getNotePathsInFolder(msg.payload.folderRelPath);
+          this.postMessage({ id, ok: true, data: paths });
           return;
         }
 

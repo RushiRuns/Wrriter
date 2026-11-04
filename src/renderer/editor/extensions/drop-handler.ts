@@ -1,6 +1,7 @@
 import { Extension } from '@tiptap/core';
 import { Plugin, PluginKey } from '@tiptap/pm/state';
 import type { EditorView } from '@tiptap/pm/view';
+import type { Node as PMNode } from '@tiptap/pm/model';
 import { markdownToTipTapDoc } from '../markdown-converter';
 import { htmlToCleanMarkdown } from './paste-handler';
 import { parseBrowserImageDrop, parseBrowserLinkDrop } from '../../../shared/domain/drag-drop';
@@ -16,12 +17,132 @@ export interface DropHandlerOptions {
     onConfirm: () => void,
     onCancel: () => void
   ) => void) | undefined;
+  onRequestImageFailureModal?: ((
+    reason: string,
+    url: string,
+    onInsertLink: () => void,
+    onCancel: () => void
+  ) => void) | undefined;
   onProgressChange?: ((
     progress: { fileName: string; percent: number; onCancel: () => void } | null
   ) => void) | undefined;
 }
 
 export const dropHandlerPluginKey = new PluginKey('dropHandler');
+
+/**
+ * Calculates the exact placement position for dropping an image block:
+ * - Between blocks: goes there.
+ * - Mid-paragraph: splits paragraph at drop point, image between halves.
+ * - Empty paragraph: takes that line (replaces empty paragraph).
+ * - Inside code block, table, list, quote, callout, or toggle: right after top-level block.
+ */
+export function calculateImageDropPlacement(doc: PMNode, dropPos: number): {
+  action: 'replaceParagraph' | 'splitParagraph' | 'insertAt';
+  pos: number;
+  splitPos?: number;
+  paragraphPos?: { from: number; to: number };
+} {
+  const $pos = doc.resolve(dropPos);
+
+  // 1. Check if inside code block, table, list, quote, callout or toggle
+  const containerTypeRegex = /^(codeBlock|code_block|table|tableRow|tableCell|tableHeader|bulletList|orderedList|taskList|listItem|taskItem|blockquote|callout|details)$/i;
+
+  let insideContainer = false;
+  for (let d = $pos.depth; d >= 1; d--) {
+    const node = $pos.node(d);
+    if (containerTypeRegex.test(node.type.name)) {
+      insideContainer = true;
+      break;
+    }
+  }
+
+  if (insideContainer) {
+    // Put the image right after the top-level block that contains the drop point
+    const targetPos = $pos.after(1);
+    return { action: 'insertAt', pos: targetPos };
+  }
+
+  // 2. Depth 1 is a paragraph
+  if ($pos.depth >= 1 && $pos.node(1).type.name === 'paragraph') {
+    const pNode = $pos.node(1);
+    const pFrom = $pos.before(1);
+    const pTo = $pos.after(1);
+
+    // Empty paragraph: takes that line
+    if (pNode.content.size === 0) {
+      return {
+        action: 'replaceParagraph',
+        pos: pFrom,
+        paragraphPos: { from: pFrom, to: pTo }
+      };
+    }
+
+    // Mid-paragraph: split the paragraph at the drop point
+    if ($pos.parent.isTextblock && $pos.parentOffset > 0 && $pos.parentOffset < $pos.parent.content.size) {
+      return {
+        action: 'splitParagraph',
+        pos: $pos.pos,
+        splitPos: $pos.pos,
+        paragraphPos: { from: pFrom, to: pTo }
+      };
+    }
+
+    if ($pos.parentOffset === 0) {
+      return { action: 'insertAt', pos: pFrom };
+    }
+
+    return { action: 'insertAt', pos: pTo };
+  }
+
+  // 3. Between blocks
+  return { action: 'insertAt', pos: dropPos };
+}
+
+/**
+ * Applies block image insertion to a ProseMirror transaction based on calculated placement.
+ */
+export function applyImageBlockInsertion(
+  tr: any,
+  schema: any,
+  placement: ReturnType<typeof calculateImageDropPlacement>,
+  imageNode: PMNode,
+  doc: PMNode
+): { tr: any; insertedPos: number } {
+  if (placement.action === 'replaceParagraph' && placement.paragraphPos) {
+    tr = tr.replaceWith(placement.paragraphPos.from, placement.paragraphPos.to, imageNode);
+    return { tr, insertedPos: placement.paragraphPos.from };
+  }
+
+  if (placement.action === 'splitParagraph' && placement.paragraphPos && placement.splitPos !== undefined) {
+    const $pos = doc.resolve(placement.splitPos);
+    const pNode = doc.nodeAt(placement.paragraphPos.from);
+    if (pNode && pNode.isTextblock) {
+      const offset = $pos.parentOffset;
+      const text = pNode.textContent;
+      const beforeText = text.slice(0, offset);
+      const afterText = text.slice(offset);
+
+      const pType = schema.nodes['paragraph'];
+      const nodesToInsert: PMNode[] = [];
+      if (beforeText) {
+        nodesToInsert.push(pType.create(null, schema.text(beforeText)));
+      }
+      nodesToInsert.push(imageNode);
+      if (afterText) {
+        nodesToInsert.push(pType.create(null, schema.text(afterText)));
+      }
+
+      tr = tr.replaceWith(placement.paragraphPos.from, placement.paragraphPos.to, nodesToInsert);
+      const insertedPos = placement.paragraphPos.from + (beforeText && nodesToInsert[0] ? nodesToInsert[0].nodeSize : 0);
+      return { tr, insertedPos };
+    }
+  }
+
+  // Default: insertAt
+  tr = tr.insert(placement.pos, imageNode);
+  return { tr, insertedPos: placement.pos };
+}
 
 export const DropHandlerExtension = Extension.create<DropHandlerOptions>({
   name: 'dropHandler',
@@ -31,6 +152,7 @@ export const DropHandlerExtension = Extension.create<DropHandlerOptions>({
       getActiveNotePath: () => null,
       onNotice: undefined,
       onRequestLargeFileConfirm: undefined,
+      onRequestImageFailureModal: undefined,
       onProgressChange: undefined
     };
   },
@@ -61,9 +183,13 @@ export const DropHandlerExtension = Extension.create<DropHandlerOptions>({
       }
 
       try {
-        const domCoords = view.coordsAtPos(coords.pos);
+        const placement = calculateImageDropPlacement(view.state.doc, coords.pos);
+        const targetPos = placement.action === 'splitParagraph' && placement.splitPos !== undefined
+          ? placement.splitPos
+          : placement.pos;
+        const domCoords = view.coordsAtPos(targetPos);
         const containerRect = (editorDom.parentElement ?? editorDom).getBoundingClientRect();
-        const top = domCoords.bottom - containerRect.top;
+        const top = domCoords.top - containerRect.top;
         dropIndicatorEl.style.top = `${Math.max(0, top)}px`;
         dropIndicatorEl.style.display = 'block';
       } catch {
@@ -78,7 +204,7 @@ export const DropHandlerExtension = Extension.create<DropHandlerOptions>({
         props: {
           handleDOMEvents: {
             dragover(view, event) {
-              // Show drop line indicator during dragover
+              // Show accent-colour drop line indicator during dragover
               updateDropIndicator(view, event.clientX, event.clientY);
               return false;
             },
@@ -135,8 +261,213 @@ export const DropHandlerExtension = Extension.create<DropHandlerOptions>({
               return true;
             }
 
-            // 3. Files dropped from File Explorer
+            const html = dataTransfer.getData('text/html');
+            const plain = dataTransfer.getData('text/plain');
+            const mozUrl = dataTransfer.getData('text/x-moz-url');
+            const uriList = dataTransfer.getData('text/uri-list');
+
+            // 3. Remote image dropped from browser (Chrome, Edge, Firefox)
+            const browserImg = parseBrowserImageDrop(html, plain, uriList, mozUrl);
             const files = Array.from(dataTransfer.files || []);
+            const firstFile = files[0];
+
+            // Check if dropped item is a browser drag (no local OS file path) or remote image URL
+            const isBrowserImage = Boolean(browserImg && browserImg.imageUrl);
+            const isBrowserFile = Boolean(
+              files.length === 1 &&
+              firstFile &&
+              !(window as any).wrriter?.getPathForFile?.(firstFile) &&
+              !(firstFile as any).path
+            );
+
+            if (isBrowserImage || (isBrowserFile && firstFile && firstFile.type.startsWith('image/'))) {
+              event.preventDefault();
+              const coords = view.posAtCoords({ left: event.clientX, top: event.clientY });
+              const dropPos = coords ? coords.pos : view.state.selection.from;
+
+              const imageType = view.state.schema.nodes['image'];
+              if (!imageType) return true;
+
+              // Placement rule
+              const placement = calculateImageDropPlacement(view.state.doc, dropPos);
+
+              // Live feedback: show soft placeholder block while file saves
+              const placeholderNode = imageType.create({
+                src: '__wr_placeholder__',
+                alt: 'Saving image...',
+                alignment: 'center'
+              });
+
+              // Initial transaction: inserted into history so Ctrl+Z removes image in one step
+              const insertRes = applyImageBlockInsertion(
+                view.state.tr,
+                view.state.schema,
+                placement,
+                placeholderNode,
+                view.state.doc
+              );
+              view.dispatch(insertRes.tr.scrollIntoView());
+
+              void (async () => {
+                let dlRes: any = null;
+
+                if (isBrowserFile && firstFile && firstFile.size > 0) {
+                  // Real file payload present in dataTransfer
+                  try {
+                    const buf = await firstFile.arrayBuffer();
+                    const bytes = new Uint8Array(buf);
+                    const saveRes = await (window as any).wrriter?.attachment?.save?.({
+                      notePath,
+                      fileName: firstFile.name || 'image.png',
+                      bytes
+                    });
+                    if (saveRes?.ok) {
+                      dlRes = {
+                        ok: true,
+                        value: {
+                          downloaded: true,
+                          fileName: saveRes.value.fileName,
+                          relativePath: saveRes.value.relativePath,
+                          encodedPath: saveRes.value.encodedPath,
+                          isImage: true,
+                          markdown: saveRes.value.markdown
+                        }
+                      };
+                    } else {
+                      dlRes = {
+                        ok: true,
+                        value: {
+                          downloaded: false,
+                          error: saveRes?.error?.message || 'Failed to save dropped file',
+                          reason: saveRes?.error?.message || 'Failed to save dropped file',
+                          hasWebLink: false,
+                          isNonImage: false
+                        }
+                      };
+                    }
+                  } catch (e: any) {
+                    dlRes = {
+                      ok: true,
+                      value: {
+                        downloaded: false,
+                        error: e?.message || 'Failed to read file payload',
+                        reason: e?.message || 'Failed to read file payload',
+                        hasWebLink: false
+                      }
+                    };
+                  }
+                } else if (browserImg?.imageUrl) {
+                  // Download in main process
+                  dlRes = await (window as any).wrriter?.attachment?.downloadImage?.({
+                    notePath,
+                    url: browserImg.imageUrl,
+                    altText: browserImg.altText
+                  });
+                }
+
+                // Locate the placeholder in the document
+                let placeholderPos: number | null = null;
+                view.state.doc.descendants((node, pos) => {
+                  if (node.type.name === 'image' && node.attrs['src'] === '__wr_placeholder__') {
+                    placeholderPos = pos;
+                    return false;
+                  }
+                  return true;
+                });
+
+                if (dlRes?.ok && dlRes.value.downloaded) {
+                  if (placeholderPos !== null) {
+                    const realImageNode = imageType.create({
+                      src: dlRes.value.relativePath,
+                      alt: dlRes.value.fileName || browserImg?.altText || 'image',
+                      alignment: 'center'
+                    });
+
+                    // Swap in image with no layout jump & addToHistory: false so Ctrl+Z is one step!
+                    let tr = view.state.tr.replaceWith(placeholderPos, placeholderPos + 1, realImageNode);
+                    tr.setMeta('addToHistory', false);
+                    view.dispatch(tr);
+                  }
+                  return;
+                }
+
+                // Failure handling
+                const outcome = dlRes?.value;
+                const hasWebLink = Boolean(outcome?.hasWebLink && browserImg?.imageUrl && /^https?:\/\//i.test(browserImg.imageUrl));
+
+                if (hasWebLink && browserImg) {
+                  // Show Failure Modal
+                  const reason = outcome?.reason || outcome?.error || 'The website blocked the download.';
+                  if (options.onRequestImageFailureModal) {
+                    options.onRequestImageFailureModal(
+                      reason,
+                      browserImg.imageUrl,
+                      // onInsertLink
+                      () => {
+                        let currentPos: number | null = null;
+                        view.state.doc.descendants((node, pos) => {
+                          if (node.type.name === 'image' && node.attrs['src'] === '__wr_placeholder__') {
+                            currentPos = pos;
+                            return false;
+                          }
+                          return true;
+                        });
+                        if (currentPos !== null) {
+                          const linkNode = imageType.create({
+                            src: browserImg.imageUrl,
+                            alt: browserImg.altText || 'image',
+                            alignment: 'center'
+                          });
+                          let tr = view.state.tr.replaceWith(currentPos, currentPos + 1, linkNode);
+                          tr.setMeta('addToHistory', false);
+                          view.dispatch(tr);
+                        }
+                      },
+                      // onCancel
+                      () => {
+                        let currentPos: number | null = null;
+                        view.state.doc.descendants((node, pos) => {
+                          if (node.type.name === 'image' && node.attrs['src'] === '__wr_placeholder__') {
+                            currentPos = pos;
+                            return false;
+                          }
+                          return true;
+                        });
+                        if (currentPos !== null) {
+                          let tr = view.state.tr.delete(currentPos, currentPos + 1);
+                          tr.setMeta('addToHistory', false);
+                          view.dispatch(tr);
+                        }
+                      }
+                    );
+                  } else {
+                    // Fallback if modal callback not attached: remove placeholder and insert web link
+                    if (placeholderPos !== null) {
+                      const linkNode = imageType.create({
+                        src: browserImg.imageUrl,
+                        alt: browserImg.altText || 'image',
+                        alignment: 'center'
+                      });
+                      let tr = view.state.tr.replaceWith(placeholderPos, placeholderPos + 1, linkNode);
+                      tr.setMeta('addToHistory', false);
+                      view.dispatch(tr);
+                    }
+                  }
+                } else {
+                  // No web link (non-image or unreadable data URL): remove placeholder & plain notice only
+                  if (placeholderPos !== null) {
+                    let tr = view.state.tr.delete(placeholderPos, placeholderPos + 1);
+                    tr.setMeta('addToHistory', false);
+                    view.dispatch(tr);
+                  }
+                  options.onNotice?.(outcome?.reason || outcome?.error || 'This file is not an image.');
+                }
+              })();
+
+              return true;
+            }
+
+            // 4. Files dropped from File Explorer
             if (files.length > 0) {
               event.preventDefault();
 
@@ -266,7 +597,6 @@ export const DropHandlerExtension = Extension.create<DropHandlerOptions>({
                   options.onProgressChange?.(null);
 
                   if (nodesToInsert.length > 0 && !isAborted) {
-                    // Single history transaction: Ctrl+Z removes inserted nodes and keeps file in attachments/
                     let tr = view.state.tr;
                     let currentPos = dropPos;
 
@@ -289,7 +619,6 @@ export const DropHandlerExtension = Extension.create<DropHandlerOptions>({
                       void processFiles(nonDirItems);
                     },
                     () => {
-                      // Filter out the large item or cancel
                       const remaining = nonDirItems.filter((i) => i !== largeItem);
                       if (remaining.length > 0) {
                         void processFiles(remaining);
@@ -304,54 +633,7 @@ export const DropHandlerExtension = Extension.create<DropHandlerOptions>({
               return true;
             }
 
-            const html = dataTransfer.getData('text/html');
-            const plain = dataTransfer.getData('text/plain');
-
-            // 4. Remote image dropped from browser
-            const browserImg = parseBrowserImageDrop(html, plain);
-            if (browserImg && browserImg.imageUrl) {
-              event.preventDefault();
-              const coords = view.posAtCoords({ left: event.clientX, top: event.clientY });
-              const dropPos = coords ? coords.pos : view.state.selection.from;
-
-              void (async () => {
-                const dlRes = await (window as any).wrriter?.attachment?.downloadImage?.({
-                  notePath,
-                  url: browserImg.imageUrl,
-                  altText: browserImg.altText
-                });
-
-                if (dlRes?.ok && dlRes.value.downloaded) {
-                  const imageType = view.state.schema.nodes['image'];
-                  if (imageType) {
-                    const imgNode = imageType.create({
-                      src: dlRes.value.relativePath,
-                      alt: dlRes.value.fileName || browserImg.altText || 'image',
-                      alignment: 'center'
-                    });
-                    view.dispatch(view.state.tr.insert(dropPos, imgNode).scrollIntoView());
-                    return;
-                  }
-                }
-
-                // Fallback link if download fails or times out
-                const fallbackLabel = browserImg.altText || 'image';
-                const fallbackMd = `![${fallbackLabel}](${browserImg.imageUrl})`;
-                const fallbackDoc = markdownToTipTapDoc(fallbackMd);
-                if (fallbackDoc?.content) {
-                  const nodes = fallbackDoc.content.map((n) => view.state.schema.nodeFromJSON(n));
-                  view.dispatch(view.state.tr.replaceWith(dropPos, dropPos, nodes).scrollIntoView());
-                } else {
-                  view.dispatch(view.state.tr.insertText(fallbackMd, dropPos).scrollIntoView());
-                }
-              })();
-
-              return true;
-            }
-
             // 5. Link dropped from browser
-            const mozUrl = dataTransfer.getData('text/x-moz-url');
-            const uriList = dataTransfer.getData('text/uri-list');
             const browserLink = parseBrowserLinkDrop(html, plain, uriList, mozUrl);
             if (browserLink && browserLink.url) {
               event.preventDefault();

@@ -4,7 +4,7 @@ import * as path from 'path';
 import { parseSearchQuery } from '../../shared/domain/search-filters';
 import { ftsEscape } from './fts';
 
-export const INDEX_SCHEMA_VERSION = '2';
+export const INDEX_SCHEMA_VERSION = '3';
 
 export interface NoteRecord {
   readonly path: string;
@@ -79,6 +79,10 @@ export class IndexDb {
   private stmtInsertLink!: Statement;
   private stmtDeleteLinks!: Statement;
   private stmtGetBacklinks!: Statement;
+
+  private stmtInsertAttachment!: Statement;
+  private stmtDeleteAttachments!: Statement;
+  private stmtGetNoteAttachments!: Statement;
 
   private stmtGetStatuses!: Statement;
   private stmtGetTags!: Statement;
@@ -245,6 +249,15 @@ export class IndexDb {
 
       CREATE INDEX IF NOT EXISTS idx_links_target ON note_links(target_name COLLATE NOCASE);
 
+      CREATE TABLE IF NOT EXISTS note_attachments (
+        note_path TEXT NOT NULL,
+        attachment_path TEXT NOT NULL,
+        PRIMARY KEY (note_path, attachment_path),
+        FOREIGN KEY (note_path) REFERENCES notes(path) ON DELETE CASCADE
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_attachments_path ON note_attachments(attachment_path COLLATE NOCASE);
+
       CREATE VIRTUAL TABLE IF NOT EXISTS fts_notes USING fts5(
         path UNINDEXED,
         title,
@@ -280,6 +293,9 @@ export class IndexDb {
 
     this.stmtInsertLink = db.prepare(`INSERT OR REPLACE INTO note_links (source_path, target_name, line_text) VALUES (?, ?, ?)`);
     this.stmtDeleteLinks = db.prepare(`DELETE FROM note_links WHERE source_path = ?`);
+    this.stmtInsertAttachment = db.prepare(`INSERT OR REPLACE INTO note_attachments (note_path, attachment_path) VALUES (?, ?)`);
+    this.stmtDeleteAttachments = db.prepare(`DELETE FROM note_attachments WHERE note_path = ?`);
+    this.stmtGetNoteAttachments = db.prepare(`SELECT attachment_path FROM note_attachments WHERE note_path = ?`);
     this.stmtGetBacklinks = db.prepare(`
       SELECT
         nl.source_path as sourcePath,
@@ -418,13 +434,14 @@ export class IndexDb {
   }
 
   /**
-   * Upserts a note with its tags, links, and searchable FTS body.
+   * Upserts a note with its tags, links, image attachments, and searchable FTS body.
    */
   upsertNote(
     note: NoteRecord,
     tags: readonly string[],
     links: readonly (string | { target: string; lineText?: string })[],
-    bodyForSearch: string
+    bodyForSearch: string,
+    attachments?: readonly string[]
   ): void {
     // 1. Upsert core note
     this.stmtInsertNote.run(
@@ -456,19 +473,69 @@ export class IndexDb {
       }
     }
 
-    // 4. Update FTS
+    // 4. Update image attachments
+    this.stmtDeleteAttachments.run(note.path);
+    if (attachments && attachments.length > 0) {
+      for (const att of attachments) {
+        this.stmtInsertAttachment.run(note.path, att);
+      }
+    }
+
+    // 5. Update FTS
     this.stmtDeleteFts.run(note.path);
     this.stmtInsertFts.run(note.path, note.title, bodyForSearch);
   }
 
   /**
-   * Deletes a note and its corresponding tags, links, and FTS records.
+   * Deletes a note and its corresponding tags, links, attachments, and FTS records.
    */
   deleteNote(path: string): void {
     this.stmtDeleteNote.run(path);
     this.stmtDeleteTags.run(path);
     this.stmtDeleteLinks.run(path);
+    this.stmtDeleteAttachments.run(path);
     this.stmtDeleteFts.run(path);
+  }
+
+  /**
+   * Returns all image attachments referenced by the given deleted note paths that are NOT
+   * referenced by any other surviving note in the index.
+   */
+  getUnreferencedAttachments(deletedNotePaths: readonly string[]): string[] {
+    if (deletedNotePaths.length === 0) return [];
+
+    const placeholders = deletedNotePaths.map(() => '?').join(',');
+    const stmtAtts = this.db.prepare(
+      `SELECT DISTINCT attachment_path FROM note_attachments WHERE note_path IN (${placeholders})`
+    );
+    const candidateRows = stmtAtts.all(...deletedNotePaths) as { attachment_path: string }[];
+    if (candidateRows.length === 0) return [];
+
+    const stmtCheck = this.db.prepare(
+      `SELECT 1 FROM note_attachments WHERE attachment_path = ? COLLATE NOCASE AND note_path NOT IN (${placeholders}) LIMIT 1`
+    );
+
+    const unreferenced: string[] = [];
+    for (const row of candidateRows) {
+      const surviving = stmtCheck.get(row.attachment_path, ...deletedNotePaths);
+      if (!surviving) {
+        unreferenced.push(row.attachment_path);
+      }
+    }
+
+    return unreferenced;
+  }
+
+  /**
+   * Returns all note paths belonging to a folder or any of its subfolders.
+   */
+  getNotePathsInFolder(folderRelPath: string): string[] {
+    const norm = folderRelPath.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+    const stmt = this.db.prepare(
+      `SELECT path FROM notes WHERE folder = ? OR folder LIKE ?`
+    );
+    const rows = stmt.all(norm, `${norm}/%`) as { path: string }[];
+    return rows.map((r) => r.path);
   }
 
   /**

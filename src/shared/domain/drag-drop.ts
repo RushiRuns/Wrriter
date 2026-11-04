@@ -66,28 +66,60 @@ export function parseBrowserLinkDrop(
 }
 
 /**
- * Parses browser dropped image data (HTML <img src="..."> or image URL).
+ * Parses browser dropped image data (HTML <img src="...">, data URL, or image link).
+ * Compatible with Chrome, Edge, and Firefox on Windows.
  */
 export function parseBrowserImageDrop(
   html = '',
-  plainText = ''
+  plainText = '',
+  uriList = '',
+  mozUrl = ''
 ): BrowserImagePayload | null {
+  // 1. HTML drop containing <img src="..."> (handles http, https, and data: URLs)
   if (html && html.trim()) {
-    const imgMatch = html.match(/<img\b[^>]*\bsrc=["'](https?:\/\/[^"']+)["'][^>]*>/i);
-    if (imgMatch && imgMatch[1] !== undefined) {
+    const imgMatch = html.match(/<img\b[^>]*\bsrc=["']([^"']+)["'][^>]*>/i);
+    if (imgMatch && imgMatch[1]) {
       const imageUrl = imgMatch[1].trim();
-      const altMatch = imgMatch[0].match(/\balt=["']([^"']*)["']/i);
-      const altText = altMatch?.[1]?.trim() || '';
-      return { imageUrl, altText };
+      if (/^(https?:\/\/|data:image\/)/i.test(imageUrl)) {
+        const altMatch = imgMatch[0].match(/\balt=["']([^"']*)["']/i);
+        const altText = altMatch?.[1]?.trim() || '';
+        return { imageUrl, altText };
+      }
     }
   }
 
-  const trimmedText = plainText.trim();
-  if (/^https?:\/\/[^\s]+$/i.test(trimmedText)) {
-    const pathname = trimmedText.split('?')[0]?.split('#')[0] || '';
-    if (isInlineImageExtension(pathname)) {
-      return { imageUrl: trimmedText, altText: '' };
+  // 2. Firefox specific text/x-moz-url: "URL\nTitle"
+  if (mozUrl && mozUrl.trim()) {
+    const firstLine = mozUrl.split(/\r?\n/)[0]?.trim();
+    if (firstLine && /^https?:\/\//i.test(firstLine)) {
+      const pathname = firstLine.split('?')[0]?.split('#')[0] || '';
+      if (isInlineImageExtension(pathname)) {
+        return { imageUrl: firstLine, altText: '' };
+      }
     }
+  }
+
+  // 3. text/uri-list
+  if (uriList && uriList.trim()) {
+    const lines = uriList.split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith('#'));
+    const first = lines[0];
+    if (first && /^https?:\/\//i.test(first)) {
+      const pathname = first.split('?')[0]?.split('#')[0] || '';
+      if (isInlineImageExtension(pathname)) {
+        return { imageUrl: first, altText: '' };
+      }
+    }
+  }
+
+  // 4. Plain text URL fallback
+  const trimmed = plainText.trim();
+  if (/^https?:\/\/[^\s]+$/i.test(trimmed)) {
+    const pathname = trimmed.split('?')[0]?.split('#')[0] || '';
+    if (isInlineImageExtension(pathname)) {
+      return { imageUrl: trimmed, altText: '' };
+    }
+  } else if (/^data:image\/[a-zA-Z0-9+.-]+;base64,/i.test(trimmed)) {
+    return { imageUrl: trimmed, altText: '' };
   }
 
   return null;

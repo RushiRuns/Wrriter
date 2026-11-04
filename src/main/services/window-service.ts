@@ -225,12 +225,6 @@ export class WindowService {
 
     this.mainWindow = win;
 
-    win.webContents.on('console-message', (_event, _level, message) => {
-      try {
-        fs.appendFileSync('c:\\Dev\\Wrriter\\app-debug.log', `[RENDERER] ${message}\n`);
-      } catch {}
-    });
-
     // 5. Restore maximized state on show
     win.once('ready-to-show', () => {
       if (windowState.isMaximized) {
@@ -468,13 +462,7 @@ export class WindowService {
         : err({ kind: 'vaultUnavailable' })
     );
     this.ipcRouter.register('note.startDrag', async (args, event) => {
-      const log = (msg: string) => {
-        try { fs.appendFileSync('c:\\Dev\\Wrriter\\app-debug.log', `[MAIN-DRAG] ${msg}\n`); } catch {}
-        console.log('[DEBUG-MAIN][DRAG]', msg);
-      };
-      log(`note.startDrag IPC received with args: ${JSON.stringify(args)}`);
       if (!this.activeVault) {
-        log('activeVault is null, returning vaultUnavailable');
         return err({ kind: 'vaultUnavailable' });
       }
 
@@ -484,7 +472,6 @@ export class WindowService {
         args.path.endsWith('.wrrenc') ||
         Boolean((args as any).isEncrypted);
       if (isEncrypted) {
-        log('encrypted note refused');
         return err({
           kind: 'ruleViolation',
           rule: 'Encrypted notes cannot be dragged out to the desktop'
@@ -493,14 +480,11 @@ export class WindowService {
 
       const fullPath = path.resolve(this.activeVault.path, args.path);
       const relative = path.relative(this.activeVault.path, fullPath);
-      log(`fullPath: ${fullPath}, relative: ${relative}`);
       if (relative.startsWith('..') || path.isAbsolute(relative)) {
-        log('outsideVault error');
         return err({ kind: 'outsideVault' });
       }
 
       const exists = fs.existsSync(fullPath);
-      log(`fullPath exists on disk?: ${exists}`);
       if (!exists) {
         return err({ kind: 'notFound' });
       }
@@ -509,23 +493,17 @@ export class WindowService {
       const icon = nativeImage.createFromDataURL(
         'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAS0lEQVR4nO3XwQ0AIAhDUaZjJkbnpjNIVBR+k95fGi6IkBejquNElwDuvrUAAPwNMLNQ6ywAIB3AEQJIB0SOrtYCAAD0BKQ+JuRmJgTLv6bMp7exAAAAAElFTkSuQmCC'
       );
-      log(`icon isEmpty?: ${icon.isEmpty()}, size: ${JSON.stringify(icon.getSize())}`);
 
       const targetWebContents = event?.sender ?? BrowserWindow.getFocusedWindow()?.webContents ?? this.mainWindow?.webContents;
-      log(`targetWebContents found?: ${Boolean(targetWebContents)}`);
       if (targetWebContents && !targetWebContents.isDestroyed()) {
         try {
-          log('calling targetWebContents.startDrag({ file, icon })...');
           targetWebContents.startDrag({
             file: fullPath,
             icon
           });
-          log('targetWebContents.startDrag call finished without throwing.');
-        } catch (err: any) {
-          log(`targetWebContents.startDrag THREW: ${err}`);
+        } catch {
+          // Ignore startDrag errors
         }
-      } else {
-        log('targetWebContents was null or destroyed!');
       }
       return ok(undefined);
     });

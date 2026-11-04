@@ -174,7 +174,7 @@ The editor shows these formatted. On disk they are standard markdown. Only edite
 - One `attachments/` folder at the vault root, whatever note or folder a file was added from.
 - The file keeps its original name. A clash adds a number: `report 2.pdf`. Characters Windows does not allow become a hyphen.
 - A file with exactly the same content already in the folder is reused, never copied twice. In Version 2, an encrypted note never shares an attachment with a plain note.
-- Deleting or duplicating a note never deletes or copies its attachments.
+- Duplicating a note never copies its attachments. Deleting a note sends image attachments it references to the Windows Recycle Bin if and only if no other surviving note in the vault references them (queried via the SQLite index, never by full note scans). Non-image attachments (PDFs, audio, video) are never deleted.
 - A pasted image is named `Pasted image YYYYMMDD-HHmmss.png`, for example `Pasted image 20261015-143210.png`.
 - Shown inline: PNG, JPEG, GIF, WebP, SVG, BMP, plus any other type Antigravity confirms the built-in engine shows. Everything else, HEIC included, is a file chip.
 - A missing file shows `File not found: name`. The link in the note is left as it is.

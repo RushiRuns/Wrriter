@@ -2,6 +2,7 @@ import { parseFrontmatter } from '../domain/frontmatter';
 import { extractNotePreviewAndImage, extractTitleFromFirstLine } from '../domain/titles';
 import { cleanTag, isValidTag, normalizeTag } from '../domain/tags';
 import { extractWikilinksWithLines } from '../domain/wikilinks';
+import { extractImageAttachments } from '../domain/attachments';
 
 export interface LightIndexResult {
   readonly title: string;
@@ -9,6 +10,7 @@ export interface LightIndexResult {
   readonly tags: readonly string[];
   readonly wikilinks: readonly string[];
   readonly linkItems: readonly { target: string; lineText: string }[];
+  readonly imageAttachments: readonly string[];
   readonly preview: string;
   readonly coverPath: string | null;
   readonly created: string | null;
@@ -108,12 +110,16 @@ export function lightIndexNote(relPath: string, text: string): LightIndexResult 
   }
   const wikilinks = Array.from(linkSet);
 
+  // 5. Image attachments extraction
+  const imageAttachments = extractImageAttachments(normalizedRelPath, text);
+
   return {
     title,
     folder,
     tags,
     wikilinks,
     linkItems,
+    imageAttachments,
     preview,
     coverPath,
     created,

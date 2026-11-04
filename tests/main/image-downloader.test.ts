@@ -30,7 +30,10 @@ describe('Main: ImageDownloader', () => {
   });
 
   it('downloads image from website, saves to attachments/, and returns markdown', async () => {
-    const fakeImageBytes = Buffer.from('fake png image binary stream', 'utf8');
+    const fakeImageBytes = Buffer.concat([
+      Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+      Buffer.from('fake png image binary stream', 'utf8')
+    ]);
     const slicedArrayBuffer = fakeImageBytes.buffer.slice(
       fakeImageBytes.byteOffset,
       fakeImageBytes.byteOffset + fakeImageBytes.byteLength
@@ -68,7 +71,7 @@ describe('Main: ImageDownloader', () => {
     // Verify file exists on disk in attachments folder
     const diskFile = path.join(vaultRoot, 'attachments', 'nature-photo.png');
     expect(fs.existsSync(diskFile)).toBe(true);
-    expect(fs.readFileSync(diskFile, 'utf8')).toBe('fake png image binary stream');
+    expect(fs.readFileSync(diskFile)).toEqual(fakeImageBytes);
   });
 
   it('returns fallback markdown link when remote server returns 404', async () => {
@@ -95,7 +98,8 @@ describe('Main: ImageDownloader', () => {
 
     expect(res.value.downloaded).toBe(false);
     expect(res.value.markdown).toBe('![Missing Pic](https://example.com/missing.png)');
-    expect(res.value.error).toContain('404');
+    expect(res.value.reason).toBe('The website blocked the download.');
+    expect(res.value.hasWebLink).toBe(true);
   });
 
   it('returns fallback markdown link when network fetch times out or throws', async () => {
@@ -118,7 +122,8 @@ describe('Main: ImageDownloader', () => {
 
     expect(res.value.downloaded).toBe(false);
     expect(res.value.markdown).toBe('![Offline Photo](https://offline.example.com/photo.jpg)');
-    expect(res.value.error).toContain('Network connection failed');
+    expect(res.value.reason).toBe('No internet connection.');
+    expect(res.value.hasWebLink).toBe(true);
   });
 
   it('rejects invalid or non-HTTP protocols cleanly with fallback markdown', async () => {

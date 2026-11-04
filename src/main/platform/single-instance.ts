@@ -16,6 +16,9 @@ export class SingleInstanceAdapter {
    * Attempts to acquire the primary single-instance lock.
    */
   requestLock(): boolean {
+    if (this.hasLockAcquired) {
+      return true;
+    }
     this.hasLockAcquired = app.requestSingleInstanceLock();
     return this.hasLockAcquired;
   }

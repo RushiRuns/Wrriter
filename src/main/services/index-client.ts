@@ -242,6 +242,21 @@ export class IndexClient {
     return this.sendRequest<readonly BacklinkRecord[]>('query.getBacklinks', { target, altTarget });
   }
 
+  async getUnreferencedAttachments(notePaths: string[]): Promise<Result<readonly string[]>> {
+    if (!this.isStarted || this.currentStatus.isIndexing) {
+      // Fail safe: index not started or actively rebuilding/indexing -> refuse to mark anything unreferenced
+      return ok([]);
+    }
+    return this.sendRequest<readonly string[]>('query.getUnreferencedAttachments', { notePaths });
+  }
+
+  async getNotePathsInFolder(folderRelPath: string): Promise<Result<readonly string[]>> {
+    if (!this.isStarted) {
+      return ok([]);
+    }
+    return this.sendRequest<readonly string[]>('query.getNotePathsInFolder', { folderRelPath });
+  }
+
   async close(): Promise<void> {
     if (!this.transport) return;
     try {

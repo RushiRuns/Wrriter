@@ -429,11 +429,6 @@ export class VaultService {
    * Reveals the vault folder in Windows File Explorer.
    */
   async showInExplorer(args: ShowInExplorerArgs): Promise<Result<void>> {
-    const log = (msg: string) => {
-      try { fs.appendFileSync('c:\\Dev\\Wrriter\\app-debug.log', `[MAIN-EXPLORER] ${msg}\n`); } catch {}
-      console.log('[DEBUG-MAIN][EXPLORER]', msg);
-    };
-    log(`showInExplorer called. args: ${JSON.stringify(args)} activeVaultId: ${this.activeVaultId}`);
     let targetPath: string | null = null;
     const vaultId = args.vaultId || this.activeVaultId;
     if (vaultId) {
@@ -448,28 +443,23 @@ export class VaultService {
     if (!targetPath && args.path) {
       targetPath = args.path;
     }
-    log(`resolved targetPath: ${targetPath}`);
     if (!targetPath) {
-      log('targetPath is null, returning notFound');
       return err({ kind: 'notFound' });
     }
 
-    const exists = fs.existsSync(targetPath);
-    log(`targetPath exists on disk?: ${exists}`);
-    if (!exists) {
+    if (!fs.existsSync(targetPath)) {
       return err({ kind: 'ruleViolation', rule: 'Path does not exist on disk' });
     }
 
     try {
-      if (fs.statSync(targetPath).isDirectory()) {
-        log(`target is directory, opening via openPath: ${targetPath}`);
+      const stat = await fs.promises.stat(targetPath);
+      if (stat.isDirectory()) {
         if (this.shellOpenPath) {
           await this.shellOpenPath(targetPath);
         } else if (shell?.openPath) {
           await shell.openPath(targetPath);
         }
       } else {
-        log(`target is file, revealing via showItemInFolder: ${targetPath}`);
         if (this.shellShowItemInFolder) {
           this.shellShowItemInFolder(targetPath);
         } else if (shell?.showItemInFolder) {
@@ -478,7 +468,6 @@ export class VaultService {
       }
       return ok(undefined);
     } catch (error: any) {
-      log(`failed to show in explorer: ${error}`);
       return err({ kind: 'unexpected', message: error?.message || String(error) });
     }
   }

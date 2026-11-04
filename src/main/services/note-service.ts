@@ -78,6 +78,27 @@ export class NoteService {
     // Remove pin if pinned
     await this.orderService.setPin(vaultRoot, noteRelPath, false);
 
+    // Recycle unreferenced image attachments used only by this note (fail-safe)
+    if (this.indexClient) {
+      try {
+        const unrefRes = await this.indexClient.getUnreferencedAttachments([noteRelPath]);
+        if (unrefRes.ok && unrefRes.value.length > 0) {
+          for (const attPath of unrefRes.value) {
+            const attResolved = resolveInsideVault(vaultRoot, attPath);
+            if (attResolved.ok && fs.existsSync(attResolved.value)) {
+              try {
+                await sendToRecycleBin(attResolved.value);
+              } catch (trashErr) {
+                console.warn(`[NoteService] Failed to trash image attachment ${attPath}:`, trashErr);
+              }
+            }
+          }
+        }
+      } catch (attErr) {
+        console.warn(`[NoteService] Fail-safe: could not query unreferenced attachments:`, attErr);
+      }
+    }
+
     const res = await sendToRecycleBin(resolved.value);
     if (res.ok) {
       void this.indexClient?.noteDeleted(noteRelPath);

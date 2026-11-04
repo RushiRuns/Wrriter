@@ -225,3 +225,228 @@ export function formatVaultAssetUrl(vaultRelPath: string): string {
   const clean = normalizeSlashes(vaultRelPath);
   return `wrriter-vault:///${clean}`;
 }
+
+/**
+ * Resolves an attachment reference inside a note to a canonical vault-relative path.
+ * 1. Decodes percent-encoded characters (e.g. %20 -> space).
+ * 2. Normalizes slashes to forward slashes.
+ * 3. Strips any wrriter-vault:/// protocol prefix.
+ * 4. Resolves relative "../" segments from the note's folder directory.
+ * 5. Returns canonical path lowercased (for case-insensitive Windows matching).
+ */
+export function canonicalizeAttachmentPath(noteRelPath: string, rawRef: string): string | null {
+  if (!rawRef || typeof rawRef !== 'string') return null;
+  const trimmed = rawRef.trim();
+  if (!trimmed) return null;
+
+  // Reject external protocols and data URIs
+  if (/^(https?:\/\/|data:|file:\/\/)/i.test(trimmed)) {
+    return null;
+  }
+
+  // Strip wrriter-vault protocol if present
+  let cleanRef = trimmed.replace(/^wrriter-vault:\/\/\/?/i, '');
+
+  // Strip query string and hashes
+  cleanRef = cleanRef.split('?')[0]?.split('#')[0] || cleanRef;
+
+  // Percent-decode path components (e.g. %20 -> space)
+  cleanRef = decodeAttachmentPath(cleanRef);
+
+  // Normalize slashes
+  cleanRef = normalizeSlashes(cleanRef);
+
+  // Resolve against note directory
+  const noteDir = getParentDir(noteRelPath);
+  const resolved = resolvePosix(noteDir, cleanRef);
+
+  // Strip leading slashes
+  const canonical = resolved.replace(/^\/+/, '').toLowerCase();
+  return canonical || null;
+}
+
+/**
+ * Extracts all canonical image attachment paths referenced inside a note:
+ * - Standard markdown images: ![alt](src) or ![alt|400|center](src)
+ * - Wikilink image embeds: ![[attachments/photo.png]] or ![[attachments/photo.png|400]]
+ * - HTML img tags: <img src="...">
+ * - Frontmatter cover image: cover: attachments/cover.png
+ * Filters strictly to inline image types (PNG, JPG, WebP, SVG, AVIF, GIF, BMP).
+ */
+export function extractImageAttachments(noteRelPath: string, text: string): string[] {
+  if (!text || typeof text !== 'string') return [];
+
+  const foundCanonical = new Set<string>();
+
+  const checkAndAdd = (rawSrc: string) => {
+    if (!rawSrc) return;
+    const cleanSrc = rawSrc.trim();
+    if (!cleanSrc) return;
+    const canonical = canonicalizeAttachmentPath(noteRelPath, cleanSrc);
+    if (canonical && isInlineImageExtension(canonical)) {
+      foundCanonical.add(canonical);
+    }
+  };
+
+  // 1. Markdown image syntax: ![alt](src)
+  const mdImgRegex = /!\[[^\]]*\]\(([^)\s]+)(?:\s+["'][^"']*["'])?\)/g;
+  let mdMatch: RegExpExecArray | null;
+  while ((mdMatch = mdImgRegex.exec(text)) !== null) {
+    if (mdMatch[1]) checkAndAdd(mdMatch[1]);
+  }
+
+  // 2. Wikilink embeds: ![[attachments/pic.png]] or ![[attachments/pic.png|400]]
+  const wikiImgRegex = /!\[\[([^\]|]+)(?:\|[^\]]+)?\]\]/g;
+  let wikiMatch: RegExpExecArray | null;
+  while ((wikiMatch = wikiImgRegex.exec(text)) !== null) {
+    if (wikiMatch[1]) checkAndAdd(wikiMatch[1]);
+  }
+
+  // 3. HTML img: <img ... src="..." ...>
+  const htmlImgRegex = /<img\s+[^>]*src=["']([^"']+)["'][^>]*>/gi;
+  let htmlMatch: RegExpExecArray | null;
+  while ((htmlMatch = htmlImgRegex.exec(text)) !== null) {
+    if (htmlMatch[1]) checkAndAdd(htmlMatch[1]);
+  }
+
+  // 4. Frontmatter cover image: cover: attachments/cover.png
+  const coverMatch = text.match(/^cover:\s*([^\r\n]+)/m);
+  if (coverMatch && coverMatch[1]) {
+    checkAndAdd(coverMatch[1].trim());
+  }
+
+  return Array.from(foundCanonical);
+}
+
+/**
+ * Supported dropped image types.
+ */
+export type DetectedImageType = 'png' | 'jpg' | 'webp' | 'svg' | 'avif' | 'gif' | 'bmp' | 'unknown';
+
+/**
+ * Inspects real magic bytes to decide image type, ignoring URL extensions or HTTP headers.
+ */
+export function detectImageTypeFromBytes(bytes: Uint8Array): DetectedImageType {
+  if (!bytes || bytes.length < 3) return 'unknown';
+
+  // 1. JPEG: FF D8 FF
+  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
+    return 'jpg';
+  }
+
+  // 2. PNG: 89 50 4E 47 0D 0A 1A 0A
+  if (
+    bytes.length >= 8 &&
+    bytes[0] === 0x89 &&
+    bytes[1] === 0x50 &&
+    bytes[2] === 0x4e &&
+    bytes[3] === 0x47 &&
+    bytes[4] === 0x0d &&
+    bytes[5] === 0x0a &&
+    bytes[6] === 0x1a &&
+    bytes[7] === 0x0a
+  ) {
+    return 'png';
+  }
+
+  // 3. GIF: 47 49 46 38 37 61 or 47 49 46 38 39 61
+  if (
+    bytes.length >= 6 &&
+    bytes[0] === 0x47 &&
+    bytes[1] === 0x49 &&
+    bytes[2] === 0x46 &&
+    bytes[3] === 0x38 &&
+    (bytes[4] === 0x37 || bytes[4] === 0x39) &&
+    bytes[5] === 0x61
+  ) {
+    return 'gif';
+  }
+
+  // 4. WebP: 52 49 46 46 .... 57 45 42 50 (RIFF....WEBP)
+  if (
+    bytes.length >= 12 &&
+    bytes[0] === 0x52 &&
+    bytes[1] === 0x49 &&
+    bytes[2] === 0x46 &&
+    bytes[3] === 0x46 &&
+    bytes[8] === 0x57 &&
+    bytes[9] === 0x45 &&
+    bytes[10] === 0x42 &&
+    bytes[11] === 0x50
+  ) {
+    return 'webp';
+  }
+
+  // 5. BMP: 42 4D
+  if (bytes.length >= 2 && bytes[0] === 0x42 && bytes[1] === 0x4d) {
+    return 'bmp';
+  }
+
+  // 6. AVIF: offset 4 'ftyp' followed by avif/avis/mif1/miaf
+  if (bytes.length >= 12) {
+    const ftyp = String.fromCharCode(bytes[4]!, bytes[5]!, bytes[6]!, bytes[7]!);
+    if (ftyp === 'ftyp') {
+      const brand = String.fromCharCode(bytes[8]!, bytes[9]!, bytes[10]!, bytes[11]!);
+      if (['avif', 'avis', 'mif1', 'miaf'].includes(brand)) {
+        return 'avif';
+      }
+    }
+  }
+
+  // 7. SVG: XML or text starting with <svg or containing xmlns="http://www.w3.org/2000/svg"
+  const headLen = Math.min(bytes.length, 1024);
+  let text = '';
+  for (let i = 0; i < headLen; i++) {
+    text += String.fromCharCode(bytes[i]!);
+  }
+  const trimmed = text.trim();
+  if (
+    trimmed.startsWith('<svg') ||
+    (trimmed.startsWith('<?xml') && trimmed.includes('<svg')) ||
+    (trimmed.includes('<svg') && trimmed.includes('xmlns="http://www.w3.org/2000/svg"'))
+  ) {
+    return 'svg';
+  }
+
+  return 'unknown';
+}
+
+/**
+ * Checks if a detected image type is in the accepted whitelist (PNG, JPG, WebP, SVG, AVIF).
+ */
+export function isAcceptedDroppedImageType(type: DetectedImageType): boolean {
+  return type === 'png' || type === 'jpg' || type === 'webp' || type === 'svg' || type === 'avif';
+}
+
+/**
+ * Returns the default file extension including the dot for a detected image type.
+ */
+export function getExtensionForImageType(type: DetectedImageType): string {
+  switch (type) {
+    case 'png': return '.png';
+    case 'jpg': return '.jpg';
+    case 'webp': return '.webp';
+    case 'svg': return '.svg';
+    case 'avif': return '.avif';
+    case 'gif': return '.gif';
+    case 'bmp': return '.bmp';
+    default: return '.png';
+  }
+}
+
+/**
+ * Returns the MIME content type for an image buffer based on its detected magic bytes.
+ */
+export function detectImageMimeType(bytes: Uint8Array): string {
+  const type = detectImageTypeFromBytes(bytes);
+  switch (type) {
+    case 'png': return 'image/png';
+    case 'jpg': return 'image/jpeg';
+    case 'webp': return 'image/webp';
+    case 'svg': return 'image/svg+xml';
+    case 'avif': return 'image/avif';
+    case 'gif': return 'image/gif';
+    case 'bmp': return 'image/bmp';
+    default: return 'application/octet-stream';
+  }
+}

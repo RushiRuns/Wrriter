@@ -247,6 +247,8 @@ export function markdownToTipTapDoc(source: string): TipTapDocJSON {
         }
         const bodyText = bodyLines.join('\n').trim();
 
+        const paragraphs = bodyText ? bodyText.split(/\n\s*\n/) : [''];
+
         content.push({
           type: 'callout',
           attrs: {
@@ -255,12 +257,10 @@ export function markdownToTipTapDoc(source: string): TipTapDocJSON {
             marker,
             folded: isFolded
           },
-          content: [
-            {
-              type: 'paragraph',
-              content: parseInlineMarkdown(bodyText)
-            }
-          ]
+          content: paragraphs.map((p) => ({
+            type: 'paragraph',
+            content: parseInlineMarkdown(p)
+          }))
         });
         continue;
       }
@@ -581,21 +581,8 @@ export function tipTapDocToMarkdown(doc: TipTapDocJSON): string {
     }
 
     if (node.type === 'callout') {
-      const type = (node.attrs?.['type'] as string) || 'info';
-      const marker = (node.attrs?.['marker'] as string) || (node.attrs?.['folded'] ? '-' : '');
-      const title = (node.attrs?.['title'] as string) || '';
-      const headerLine = `> [!${type}]${marker}${title ? ` ${title}` : ''}`;
-
-      const bodyText = serializeInlineNodes(node.content);
-      if (bodyText) {
-        const bodyLines = bodyText
-          .split('\n')
-          .map((l) => `> ${l}`)
-          .join('\n');
-        blocks.push(`${headerLine}\n${bodyLines}`);
-      } else {
-        blocks.push(headerLine);
-      }
+      const quoted = serializeCallout(node);
+      blocks.push(quoted);
       continue;
     }
 
@@ -728,6 +715,54 @@ function serializeBlockquote(node: TipTapNodeJSON): string {
     .join('\n');
 }
 
+function serializeCallout(node: TipTapNodeJSON): string {
+  const type = (node.attrs?.['type'] as string) || 'info';
+  const marker = (node.attrs?.['marker'] as string) || (node.attrs?.['folded'] ? '-' : '');
+  const title = (node.attrs?.['title'] as string) || '';
+  const headerLine = `> [!${type}]${marker}${title ? ` ${title}` : ''}`;
+
+  const children = node.content ?? [];
+  if (children.length === 0) {
+    return headerLine;
+  }
+
+  const hasBlockChildren = children.some((c) =>
+    [
+      'paragraph',
+      'heading',
+      'codeBlock',
+      'bulletList',
+      'orderedList',
+      'taskList',
+      'blockquote',
+      'table',
+      'callout',
+      'horizontalRule',
+      'image',
+      'fileChip'
+    ].includes(c.type)
+  );
+
+  let innerText = '';
+  if (hasBlockChildren) {
+    const childBlocks = children.map((c) => serializeBlockNode(c));
+    innerText = childBlocks.join('\n\n');
+  } else {
+    innerText = serializeInlineNodes(children);
+  }
+
+  if (!innerText.trim()) {
+    return headerLine;
+  }
+
+  const bodyLines = innerText
+    .split('\n')
+    .map((l) => (l ? `> ${l}` : '>'))
+    .join('\n');
+
+  return `${headerLine}\n${bodyLines}`;
+}
+
 function serializeBlockNode(node: TipTapNodeJSON): string {
   if (node.type === 'heading') {
     const level = (node.attrs?.['level'] as number) || 1;
@@ -754,21 +789,7 @@ function serializeBlockNode(node: TipTapNodeJSON): string {
   }
 
   if (node.type === 'callout') {
-    const type = (node.attrs?.['type'] as string) || 'info';
-    const marker = (node.attrs?.['marker'] as string) || (node.attrs?.['folded'] ? '-' : '');
-    const title = (node.attrs?.['title'] as string) || '';
-    const headerLine = `> [!${type}]${marker}${title ? ` ${title}` : ''}`;
-
-    const bodyText = serializeInlineNodes(node.content);
-    if (bodyText) {
-      const bodyLines = bodyText
-        .split('\n')
-        .map((l) => `> ${l}`)
-        .join('\n');
-      return `${headerLine}\n${bodyLines}`;
-    } else {
-      return headerLine;
-    }
+    return serializeCallout(node);
   }
 
   if (node.type === 'table') {

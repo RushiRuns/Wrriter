@@ -271,14 +271,14 @@ export function markdownToTipTapDoc(source: string): TipTapDocJSON {
         .join('\n')
         .trim();
 
+      const paragraphs = quoteText ? quoteText.split(/\n\s*\n/) : [''];
+
       content.push({
         type: 'blockquote',
-        content: [
-          {
-            type: 'paragraph',
-            content: parseInlineMarkdown(quoteText)
-          }
-        ]
+        content: paragraphs.map((p) => ({
+          type: 'paragraph',
+          content: parseInlineMarkdown(p)
+        }))
       });
       continue;
     }
@@ -575,11 +575,7 @@ export function tipTapDocToMarkdown(doc: TipTapDocJSON): string {
     }
 
     if (node.type === 'blockquote') {
-      const text = serializeInlineNodes(node.content);
-      const quoted = text
-        .split('\n')
-        .map((l) => `> ${l}`)
-        .join('\n');
+      const quoted = serializeBlockquote(node);
       blocks.push(quoted);
       continue;
     }
@@ -693,6 +689,171 @@ export function tipTapDocToMarkdown(doc: TipTapDocJSON): string {
   }
 
   return blocks.join('\n\n') + '\n';
+}
+
+function serializeBlockquote(node: TipTapNodeJSON): string {
+  const children = node.content ?? [];
+  if (children.length === 0) {
+    return '>';
+  }
+
+  const hasBlockChildren = children.some((c) =>
+    [
+      'paragraph',
+      'heading',
+      'codeBlock',
+      'bulletList',
+      'orderedList',
+      'taskList',
+      'blockquote',
+      'table',
+      'callout',
+      'horizontalRule',
+      'image',
+      'fileChip'
+    ].includes(c.type)
+  );
+
+  let innerText = '';
+  if (hasBlockChildren) {
+    const childBlocks = children.map((c) => serializeBlockNode(c));
+    innerText = childBlocks.join('\n\n');
+  } else {
+    innerText = serializeInlineNodes(children);
+  }
+
+  return innerText
+    .split('\n')
+    .map((l) => (l ? `> ${l}` : '>'))
+    .join('\n');
+}
+
+function serializeBlockNode(node: TipTapNodeJSON): string {
+  if (node.type === 'heading') {
+    const level = (node.attrs?.['level'] as number) || 1;
+    const text = serializeInlineNodes(node.content);
+    return `${'#'.repeat(level)} ${text}`;
+  }
+
+  if (node.type === 'paragraph') {
+    return serializeInlineNodes(node.content);
+  }
+
+  if (node.type === 'codeBlock') {
+    const lang = (node.attrs?.['language'] as string) || '';
+    const text = getNodeRawText(node);
+    return `\`\`\`${lang}\n${text}\n\`\`\``;
+  }
+
+  if (node.type === 'horizontalRule') {
+    return '---';
+  }
+
+  if (node.type === 'blockquote') {
+    return serializeBlockquote(node);
+  }
+
+  if (node.type === 'callout') {
+    const type = (node.attrs?.['type'] as string) || 'info';
+    const marker = (node.attrs?.['marker'] as string) || (node.attrs?.['folded'] ? '-' : '');
+    const title = (node.attrs?.['title'] as string) || '';
+    const headerLine = `> [!${type}]${marker}${title ? ` ${title}` : ''}`;
+
+    const bodyText = serializeInlineNodes(node.content);
+    if (bodyText) {
+      const bodyLines = bodyText
+        .split('\n')
+        .map((l) => `> ${l}`)
+        .join('\n');
+      return `${headerLine}\n${bodyLines}`;
+    } else {
+      return headerLine;
+    }
+  }
+
+  if (node.type === 'table') {
+    const rows = node.content ?? [];
+    if (rows.length > 0) {
+      const tableLines: string[] = [];
+      const headerRow = rows[0];
+      const headerCells = headerRow?.content ?? [];
+      const headers = headerCells.map((c) => serializeInlineNodes(c.content).trim());
+      tableLines.push(`| ${headers.join(' | ')} |`);
+
+      // Delimiter line
+      const delimiters = headerCells.map((c) => {
+        const align = c.attrs?.['align'];
+        if (align === 'center') return ':---:';
+        if (align === 'right') return '---:';
+        return '---';
+      });
+      tableLines.push(`| ${delimiters.join(' | ')} |`);
+
+      // Data rows
+      for (let r = 1; r < rows.length; r++) {
+        const dCells = rows[r]?.content ?? [];
+        const values = dCells.map((c) => serializeInlineNodes(c.content).trim());
+        tableLines.push(`| ${values.join(' | ')} |`);
+      }
+      return tableLines.join('\n');
+    }
+    return '';
+  }
+
+  if (node.type === 'image') {
+    const src = (node.attrs?.['src'] as string) || '';
+    const alt = (node.attrs?.['alt'] as string) || '';
+    const width = node.attrs?.['width'] as number | null;
+    const alignment = (node.attrs?.['alignment'] as string) || 'center';
+
+    let descriptor = alt;
+    if (width) descriptor += `|${width}`;
+    if (alignment && alignment !== 'center') descriptor += `|${alignment}`;
+    return `![${descriptor}](${src})`;
+  }
+
+  if (node.type === 'fileChip') {
+    const name = (node.attrs?.['name'] as string) || 'Attachment';
+    const path = (node.attrs?.['path'] as string) || '';
+    return `[${name}](${path})`;
+  }
+
+  if (node.type === 'taskList') {
+    const items: string[] = [];
+    for (const item of node.content ?? []) {
+      const checked = Boolean(item.attrs?.['checked']);
+      const mark = checked ? 'x' : ' ';
+      const text = serializeInlineNodes(item.content);
+      items.push(`- [${mark}] ${text}`);
+    }
+    return items.join('\n');
+  }
+
+  if (node.type === 'bulletList') {
+    const items: string[] = [];
+    for (const item of node.content ?? []) {
+      const text = serializeInlineNodes(item.content);
+      items.push(`- ${text}`);
+    }
+    return items.join('\n');
+  }
+
+  if (node.type === 'orderedList') {
+    const items: string[] = [];
+    let idx = (node.attrs?.['start'] as number) || 1;
+    for (const item of node.content ?? []) {
+      const text = serializeInlineNodes(item.content);
+      items.push(`${idx++}. ${text}`);
+    }
+    return items.join('\n');
+  }
+
+  if (node.type === 'text') {
+    return serializeInlineNodes([node]);
+  }
+
+  // Fallback
+  return serializeInlineNodes(node.content) || getNodeRawText(node);
 }
 
 function getNodeRawText(node: TipTapNodeJSON): string {

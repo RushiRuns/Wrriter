@@ -1,0 +1,219 @@
+import { describe, it, expect } from 'vitest';
+import {
+  tipTapDocToMarkdown,
+  type TipTapDocJSON
+} from '../../src/renderer/editor/markdown-converter';
+
+describe('List Items with Complex Content Serialization Regression', () => {
+  it('serializes bullet lists with nested bullet lists preserving structure and bullets', () => {
+    const doc: TipTapDocJSON = {
+      type: 'doc',
+      content: [
+        {
+          type: 'bulletList',
+          content: [
+            {
+              type: 'listItem',
+              content: [
+                {
+                  type: 'paragraph',
+                  content: [{ type: 'text', text: 'Parent bullet' }]
+                },
+                {
+                  type: 'bulletList',
+                  content: [
+                    {
+                      type: 'listItem',
+                      content: [
+                        {
+                          type: 'paragraph',
+                          content: [{ type: 'text', text: 'Nested bullet 1' }]
+                        }
+                      ]
+                    },
+                    {
+                      type: 'listItem',
+                      content: [
+                        {
+                          type: 'paragraph',
+                          content: [{ type: 'text', text: 'Nested bullet 2' }]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              type: 'listItem',
+              content: [
+                {
+                  type: 'paragraph',
+                  content: [{ type: 'text', text: 'Second parent bullet' }]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    };
+
+    const serialized = tipTapDocToMarkdown(doc);
+
+    expect(serialized).not.toContain('Parent bulletNested bullet 1Nested bullet 2');
+    expect(serialized).toBe(
+      '- Parent bullet\n' +
+        '  - Nested bullet 1\n' +
+        '  - Nested bullet 2\n' +
+        '- Second parent bullet\n'
+    );
+  });
+
+  it('serializes checklist items with nested subtasks and preserves custom state markers', () => {
+    const doc: TipTapDocJSON = {
+      type: 'doc',
+      content: [
+        {
+          type: 'taskList',
+          content: [
+            {
+              type: 'taskItem',
+              attrs: { checked: false, stateChar: ' ' },
+              content: [
+                {
+                  type: 'paragraph',
+                  content: [{ type: 'text', text: 'Parent task' }]
+                },
+                {
+                  type: 'taskList',
+                  content: [
+                    {
+                      type: 'taskItem',
+                      attrs: { checked: true, stateChar: 'x' },
+                      content: [
+                        {
+                          type: 'paragraph',
+                          content: [{ type: 'text', text: 'Completed subtask' }]
+                        }
+                      ]
+                    },
+                    {
+                      type: 'taskItem',
+                      attrs: { checked: false, stateChar: '/' },
+                      content: [
+                        {
+                          type: 'paragraph',
+                          content: [{ type: 'text', text: 'In-progress subtask' }]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    };
+
+    const serialized = tipTapDocToMarkdown(doc);
+
+    expect(serialized).not.toContain('Parent taskCompleted subtask');
+    expect(serialized).toBe(
+      '- [ ] Parent task\n' +
+        '  - [x] Completed subtask\n' +
+        '  - [/] In-progress subtask\n'
+    );
+  });
+
+  it('serializes numbered lists with continuation lines and nested elements', () => {
+    const doc: TipTapDocJSON = {
+      type: 'doc',
+      content: [
+        {
+          type: 'orderedList',
+          attrs: { start: 1 },
+          content: [
+            {
+              type: 'listItem',
+              content: [
+                {
+                  type: 'paragraph',
+                  content: [{ type: 'text', text: 'Step 1: First line\nStep 1: Second line' }]
+                },
+                {
+                  type: 'orderedList',
+                  attrs: { start: 1 },
+                  content: [
+                    {
+                      type: 'listItem',
+                      content: [
+                        {
+                          type: 'paragraph',
+                          content: [{ type: 'text', text: 'Substep A' }]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              type: 'listItem',
+              content: [
+                {
+                  type: 'paragraph',
+                  content: [{ type: 'text', text: 'Step 2' }]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    };
+
+    const serialized = tipTapDocToMarkdown(doc);
+
+    expect(serialized).toBe(
+      '1. Step 1: First line\n' +
+        '  Step 1: Second line\n' +
+        '  1. Substep A\n' +
+        '2. Step 2\n'
+    );
+  });
+
+  it('serializes list items with multiple paragraphs without gluing text together', () => {
+    const doc: TipTapDocJSON = {
+      type: 'doc',
+      content: [
+        {
+          type: 'bulletList',
+          content: [
+            {
+              type: 'listItem',
+              content: [
+                {
+                  type: 'paragraph',
+                  content: [{ type: 'text', text: 'First paragraph of item' }]
+                },
+                {
+                  type: 'paragraph',
+                  content: [{ type: 'text', text: 'Second paragraph of item' }]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    };
+
+    const serialized = tipTapDocToMarkdown(doc);
+
+    expect(serialized).not.toContain('First paragraph of itemSecond paragraph of item');
+    expect(serialized).toBe(
+      '- First paragraph of item\n' +
+        '  Second paragraph of item\n'
+    );
+  });
+});
+

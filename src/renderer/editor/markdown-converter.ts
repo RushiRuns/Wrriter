@@ -636,35 +636,17 @@ export function tipTapDocToMarkdown(doc: TipTapDocJSON): string {
     }
 
     if (node.type === 'taskList') {
-      const items: string[] = [];
-      for (const item of node.content ?? []) {
-        const checked = Boolean(item.attrs?.['checked']);
-        const mark = checked ? 'x' : ' ';
-        const text = serializeInlineNodes(item.content);
-        items.push(`- [${mark}] ${text}`);
-      }
-      blocks.push(items.join('\n'));
+      blocks.push(serializeTaskList(node));
       continue;
     }
 
     if (node.type === 'bulletList') {
-      const items: string[] = [];
-      for (const item of node.content ?? []) {
-        const text = serializeInlineNodes(item.content);
-        items.push(`- ${text}`);
-      }
-      blocks.push(items.join('\n'));
+      blocks.push(serializeBulletList(node));
       continue;
     }
 
     if (node.type === 'orderedList') {
-      const items: string[] = [];
-      let idx = (node.attrs?.['start'] as number) || 1;
-      for (const item of node.content ?? []) {
-        const text = serializeInlineNodes(item.content);
-        items.push(`${idx++}. ${text}`);
-      }
-      blocks.push(items.join('\n'));
+      blocks.push(serializeOrderedList(node));
       continue;
     }
 
@@ -840,33 +822,15 @@ function serializeBlockNode(node: TipTapNodeJSON): string {
   }
 
   if (node.type === 'taskList') {
-    const items: string[] = [];
-    for (const item of node.content ?? []) {
-      const checked = Boolean(item.attrs?.['checked']);
-      const mark = checked ? 'x' : ' ';
-      const text = serializeInlineNodes(item.content);
-      items.push(`- [${mark}] ${text}`);
-    }
-    return items.join('\n');
+    return serializeTaskList(node);
   }
 
   if (node.type === 'bulletList') {
-    const items: string[] = [];
-    for (const item of node.content ?? []) {
-      const text = serializeInlineNodes(item.content);
-      items.push(`- ${text}`);
-    }
-    return items.join('\n');
+    return serializeBulletList(node);
   }
 
   if (node.type === 'orderedList') {
-    const items: string[] = [];
-    let idx = (node.attrs?.['start'] as number) || 1;
-    for (const item of node.content ?? []) {
-      const text = serializeInlineNodes(item.content);
-      items.push(`${idx++}. ${text}`);
-    }
-    return items.join('\n');
+    return serializeOrderedList(node);
   }
 
   if (node.type === 'text') {
@@ -875,6 +839,96 @@ function serializeBlockNode(node: TipTapNodeJSON): string {
 
   // Fallback
   return serializeInlineNodes(node.content) || getNodeRawText(node);
+}
+
+function serializeListItem(item: TipTapNodeJSON, prefix: string): string {
+  const children = item.content ?? [];
+  if (children.length === 0) {
+    return prefix.trimEnd();
+  }
+
+  const hasBlockChildren = children.some((c) =>
+    [
+      'paragraph',
+      'heading',
+      'codeBlock',
+      'bulletList',
+      'orderedList',
+      'taskList',
+      'blockquote',
+      'table',
+      'callout',
+      'horizontalRule',
+      'image',
+      'fileChip'
+    ].includes(c.type)
+  );
+
+  if (!hasBlockChildren) {
+    const text = serializeInlineNodes(children);
+    const lines = text.split('\n');
+    const resultLines: string[] = [];
+    resultLines.push(`${prefix}${lines[0] ?? ''}`);
+    for (let i = 1; i < lines.length; i++) {
+      resultLines.push(lines[i] ? `  ${lines[i]}` : '');
+    }
+    return resultLines.join('\n');
+  }
+
+  const resultLines: string[] = [];
+  const firstChild = children[0]!;
+  let firstBlockText = '';
+  if (firstChild.type === 'paragraph') {
+    firstBlockText = serializeInlineNodes(firstChild.content);
+  } else {
+    firstBlockText = serializeBlockNode(firstChild);
+  }
+
+  const firstLines = firstBlockText.split('\n');
+  resultLines.push(`${prefix}${firstLines[0] ?? ''}`);
+  for (let i = 1; i < firstLines.length; i++) {
+    resultLines.push(firstLines[i] ? `  ${firstLines[i]}` : '');
+  }
+
+  for (let cIdx = 1; cIdx < children.length; cIdx++) {
+    const child = children[cIdx]!;
+    const childText = serializeBlockNode(child);
+    if (!childText) continue;
+    const childLines = childText.split('\n');
+    for (const line of childLines) {
+      resultLines.push(line ? `  ${line}` : '');
+    }
+  }
+
+  return resultLines.join('\n');
+}
+
+function serializeTaskList(node: TipTapNodeJSON): string {
+  const items: string[] = [];
+  for (const item of node.content ?? []) {
+    const stateChar = (item.attrs?.['stateChar'] as string) || '';
+    const checked = Boolean(item.attrs?.['checked']);
+    const mark = stateChar && stateChar !== ' ' ? stateChar : checked ? 'x' : ' ';
+    items.push(serializeListItem(item, `- [${mark}] `));
+  }
+  return items.join('\n');
+}
+
+function serializeBulletList(node: TipTapNodeJSON): string {
+  const items: string[] = [];
+  for (const item of node.content ?? []) {
+    items.push(serializeListItem(item, '- '));
+  }
+  return items.join('\n');
+}
+
+function serializeOrderedList(node: TipTapNodeJSON): string {
+  const items: string[] = [];
+  let idx = (node.attrs?.['start'] as number) || 1;
+  for (const item of node.content ?? []) {
+    items.push(serializeListItem(item, `${idx++}. `));
+  }
+  return items.join('\n');
 }
 
 function getNodeRawText(node: TipTapNodeJSON): string {

@@ -134,6 +134,23 @@ export function toggleCalloutFoldTransaction(
     .setMeta('addToHistory', false);
 }
 
+/**
+ * Determines the next active tab when an active tab is closed (matching Chrome / VS Code behavior):
+ * - If there is a tab to the right (now at closedIndex), switch to that tab.
+ * - If the closed tab was the last tab on the right, switch to the tab to its left.
+ * - If no tabs remain, returns null.
+ */
+export function getNextActiveTabAfterClose(
+  closedIndex: number,
+  remainingTabPaths: readonly string[]
+): string | null {
+  if (remainingTabPaths.length === 0) {
+    return null;
+  }
+  const nextIndex = Math.min(Math.max(0, closedIndex), remainingTabPaths.length - 1);
+  return remainingTabPaths[nextIndex] ?? null;
+}
+
 export interface TabSession {
   readonly path: string;
   title: string;
@@ -1462,11 +1479,13 @@ export const EditorHost: React.FC<EditorHostProps> = ({
         await saveTabSession(tab);
       }
       await checkRenameOnLeave(tab);
+      const allKeys = Array.from(tabsRef.current.keys());
+      const closedIndex = allKeys.indexOf(path);
       tabsRef.current.delete(path);
 
       if (activeTabPath === path) {
         const remaining = Array.from(tabsRef.current.keys());
-        const next = remaining[remaining.length - 1] ?? null;
+        const next = getNextActiveTabAfterClose(closedIndex, remaining);
         setActiveTabPath(next);
         activePathRef.current = next;
         onSelectTabRef.current?.(next);

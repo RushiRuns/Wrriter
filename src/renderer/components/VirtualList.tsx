@@ -1,5 +1,7 @@
-import React, { useRef, useState, useEffect, useCallback } from 'react';
+import React, { useRef, useState, useEffect, useLayoutEffect, useCallback } from 'react';
 import { flipGlide } from '../motion';
+
+const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect;
 
 export interface VirtualListProps<T> {
   items: readonly T[];
@@ -10,6 +12,58 @@ export interface VirtualListProps<T> {
   className?: string;
   style?: React.CSSProperties;
   enableGlideAnimation?: boolean;
+}
+
+/**
+ * Resolves the scrolling ancestor element (such as .notes-scroll in MainWindow).
+ * When nested inside a scroll container, VirtualList tracks the ancestor's scroll
+ * position and viewport dimensions rather than creating an unconstrained nested container.
+ */
+export function getScrollParent(node: HTMLElement | null): HTMLElement | null {
+  if (!node) return null;
+  let parent = node.parentElement;
+  const docBody = typeof document !== 'undefined' ? document.body : null;
+  const docEl = typeof document !== 'undefined' ? document.documentElement : null;
+  while (parent && parent !== docBody && parent !== docEl) {
+    const inlineOverflow = parent.style?.overflowY || parent.style?.overflow;
+    if (inlineOverflow === 'auto' || inlineOverflow === 'scroll') {
+      return parent;
+    }
+    if (parent.classList?.contains?.('notes-scroll') || (typeof parent.className === 'string' && parent.className.includes('notes-scroll'))) {
+      return parent;
+    }
+    try {
+      if (typeof window !== 'undefined' && window.getComputedStyle) {
+        const computed = window.getComputedStyle(parent);
+        if (computed && (computed.overflowY === 'auto' || computed.overflowY === 'scroll')) {
+          return parent;
+        }
+      }
+    } catch {
+      // Fallback
+    }
+    parent = parent.parentElement;
+  }
+  return null;
+}
+
+/**
+ * Calculates windowed virtual scroll slice and vertical translation offset.
+ * When total items exceed viewport height, restricts rendered slice to the visible window plus overscan.
+ */
+export function computeVirtualWindow(
+  totalCount: number,
+  itemHeight: number,
+  viewportHeight: number,
+  scrollTop: number,
+  overscan: number = 5
+): { isVirtual: boolean; startIndex: number; endIndex: number; offsetY: number } {
+  const totalHeight = totalCount * itemHeight;
+  const isVirtual = totalHeight > viewportHeight;
+  const startIndex = isVirtual ? Math.max(0, Math.floor(scrollTop / itemHeight) - overscan) : 0;
+  const endIndex = isVirtual ? Math.min(totalCount, Math.ceil((scrollTop + viewportHeight) / itemHeight) + overscan) : totalCount;
+  const offsetY = startIndex * itemHeight;
+  return { isVirtual, startIndex, endIndex, offsetY };
 }
 
 /**
@@ -37,45 +91,88 @@ export function VirtualList<T>({
   enableGlideAnimation = true
 }: VirtualListProps<T>): React.ReactElement {
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const rafIdRef = useRef<number | null>(null);
   const [scrollTop, setScrollTop] = useState(0);
   const [viewportHeight, setViewportHeight] = useState(600);
+  const [hasScrollParent, setHasScrollParent] = useState(false);
 
   // Position tracking for FLIP glide animations
   const prevRectsRef = useRef<Map<string, DOMRect>>(new Map());
   const itemRefsRef = useRef<Map<string, HTMLElement>>(new Map());
   const prevKeysRef = useRef<string[]>([]);
 
-  // Update viewport dimensions
+  // Update viewport dimensions and attach to scroll container
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
 
+    const scrollParent = getScrollParent(el);
+    const targetEl = scrollParent || el;
+    setHasScrollParent(Boolean(scrollParent));
+
     const updateHeight = () => {
-      setViewportHeight(el.clientHeight || 600);
+      setViewportHeight(targetEl.clientHeight || 600);
+    };
+
+    const updateScroll = () => {
+      if (scrollParent) {
+        const relativeScroll = Math.max(0, scrollParent.scrollTop - el.offsetTop);
+        setScrollTop(relativeScroll);
+      } else {
+        setScrollTop(el.scrollTop);
+      }
     };
 
     updateHeight();
+    updateScroll();
 
-    const resizeObserver = new ResizeObserver(() => updateHeight());
-    resizeObserver.observe(el);
+    const onScroll = () => {
+      if (rafIdRef.current !== null) return;
+      rafIdRef.current = requestAnimationFrame(() => {
+        rafIdRef.current = null;
+        updateScroll();
+      });
+    };
 
-    return () => resizeObserver.disconnect();
+    targetEl.addEventListener('scroll', onScroll, { passive: true });
+
+    let resizeObserver: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined') {
+      resizeObserver = new ResizeObserver(() => updateHeight());
+      resizeObserver.observe(targetEl);
+    }
+
+    return () => {
+      targetEl.removeEventListener('scroll', onScroll);
+      if (resizeObserver) {
+        resizeObserver.disconnect();
+      }
+      if (rafIdRef.current !== null) {
+        cancelAnimationFrame(rafIdRef.current);
+        rafIdRef.current = null;
+      }
+    };
   }, []);
 
-  // Handle scroll events with RAF
+  // Handle scroll events with RAF (for direct container scroll in standalone mode)
   const handleScroll = useCallback(() => {
-    const el = containerRef.current;
-    if (!el) return;
-
-    requestAnimationFrame(() => {
-      if (el) {
+    if (rafIdRef.current !== null) return;
+    rafIdRef.current = requestAnimationFrame(() => {
+      rafIdRef.current = null;
+      const el = containerRef.current;
+      if (!el) return;
+      const scrollParent = getScrollParent(el);
+      if (scrollParent) {
+        setScrollTop(Math.max(0, scrollParent.scrollTop - el.offsetTop));
+      } else {
         setScrollTop(el.scrollTop);
       }
     });
   }, []);
 
   // FLIP glide animation on reordering (for lists <= 50 items)
-  useEffect(() => {
+  // Executes synchronously before paint so the inverted transform is applied before the user sees the new position
+  useIsomorphicLayoutEffect(() => {
     if (!enableGlideAnimation || items.length > 50) return;
 
     const prevRects = prevRectsRef.current;
@@ -114,12 +211,15 @@ export function VirtualList<T>({
 
   // When all items fit comfortably in the viewport without scrolling, bypass virtualization
   // to eliminate phantom offsetY jumps from ephemeral scroll/layout recalculations.
-  const isVirtual = totalHeight > viewportHeight;
-  const startIndex = isVirtual ? Math.max(0, Math.floor(scrollTop / itemHeight) - overscan) : 0;
-  const endIndex = isVirtual ? Math.min(totalCount, Math.ceil((scrollTop + viewportHeight) / itemHeight) + overscan) : totalCount;
+  const { isVirtual, startIndex, endIndex, offsetY } = computeVirtualWindow(
+    totalCount,
+    itemHeight,
+    viewportHeight,
+    scrollTop,
+    overscan
+  );
 
   const visibleItems = items.slice(startIndex, endIndex);
-  const offsetY = startIndex * itemHeight;
 
   return (
     <div
@@ -127,7 +227,7 @@ export function VirtualList<T>({
       className={className}
       onScroll={handleScroll}
       style={{
-        overflowY: 'auto',
+        overflowY: hasScrollParent ? 'visible' : 'auto',
         position: 'relative',
         ...style
       }}

@@ -54,6 +54,8 @@ import type {
 
 const SettingsWindow = React.lazy(() => import('../../components/SettingsWindow'));
 
+const getNotePathKey = (note: NoteListItem): string => note.path;
+
 function getNoteFolderRelPath(filePath: string): string {
   const norm = filePath.replace(/\\/g, '/');
   const lastSlash = norm.lastIndexOf('/');
@@ -2055,7 +2057,7 @@ export const MainWindow: React.FC = () => {
                     </div>
                     <VirtualList
                       items={pinnedNotes}
-                      getKey={(n) => n.path}
+                      getKey={getNotePathKey}
                       renderItem={(note) => (
                         <NoteRow
                           note={note}
@@ -2086,7 +2088,7 @@ export const MainWindow: React.FC = () => {
                 </div>
                 <VirtualList
                   items={unpinnedNotes}
-                  getKey={(n) => n.path}
+                  getKey={getNotePathKey}
                   renderItem={(note) => (
                     <NoteRow
                       note={note}

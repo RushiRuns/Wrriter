@@ -25,6 +25,104 @@ function sanitizeSnippetHtml(raw: string): string {
     .replace(/&lt;\/b&gt;/g, '</b>');
 }
 
+/**
+ * Coordinates asynchronous search request sequencing to eliminate race conditions
+ * where earlier slow search queries finish after later fast queries and overwrite fresher results.
+ */
+export class SearchCoordinator {
+  private seq = 0;
+  private pendingTimer: ReturnType<typeof setTimeout> | null = null;
+
+  /**
+   * Generates a new monotonically increasing request sequence ID and cancels any pending debounce.
+   */
+  startNewSearch(): number {
+    this.cancelPendingDebounce();
+    return ++this.seq;
+  }
+
+  /**
+   * Determines whether the given sequence ID is still the most recent active search.
+   */
+  isLatest(seq: number): boolean {
+    return seq === this.seq;
+  }
+
+  /**
+   * Cancels any pending debounce timer and invalidates all current in-flight searches.
+   */
+  cancel(): void {
+    this.cancelPendingDebounce();
+    this.seq++;
+  }
+
+  /**
+   * Schedules a debounced search execution, cancelling any previous scheduled timer.
+   */
+  scheduleDebounced(fn: () => void, delayMs = 40): void {
+    this.cancelPendingDebounce();
+    this.pendingTimer = setTimeout(() => {
+      this.pendingTimer = null;
+      fn();
+    }, delayMs);
+  }
+
+  private cancelPendingDebounce(): void {
+    if (this.pendingTimer) {
+      clearTimeout(this.pendingTimer);
+      this.pendingTimer = null;
+    }
+  }
+
+  getCurrentSeq(): number {
+    return this.seq;
+  }
+}
+
+/**
+ * Executes a search query while verifying sequence freshness upon resolution to prevent stale overwrites.
+ */
+export async function executeSearchQuery(
+  searchQuery: string,
+  coordinator: SearchCoordinator,
+  searchApi: (args: { query: string; limit: number }) => Promise<{ ok: boolean; value?: readonly IndexSearchResultItem[] }>,
+  onResults: (results: readonly IndexSearchResultItem[]) => void,
+  onSearchingChange: (isSearching: boolean) => void
+): Promise<boolean> {
+  const seq = coordinator.startNewSearch();
+
+  if (!searchQuery.trim()) {
+    onResults([]);
+    onSearchingChange(false);
+    return false;
+  }
+
+  onSearchingChange(true);
+  try {
+    const res = await searchApi({ query: searchQuery, limit: 100 });
+    // If a newer search was dispatched while this query was in flight, ignore this stale response
+    if (!coordinator.isLatest(seq)) {
+      return false;
+    }
+    if (res.ok && res.value) {
+      onResults(res.value);
+    } else {
+      onResults([]);
+    }
+    return true;
+  } catch {
+    if (coordinator.isLatest(seq)) {
+      onResults([]);
+    }
+    return false;
+  } finally {
+    // Only clear isSearching if this request is still the latest active one
+    if (coordinator.isLatest(seq)) {
+      onSearchingChange(false);
+    }
+  }
+}
+
 export const SearchView: React.FC<SearchViewProps> = ({
   selectedNotePath,
   onSelectNote,
@@ -34,7 +132,7 @@ export const SearchView: React.FC<SearchViewProps> = ({
   const [results, setResults] = useState<readonly IndexSearchResultItem[]>([]);
   const [isSearching, setIsSearching] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
-  const searchTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const coordinatorRef = useRef<SearchCoordinator>(new SearchCoordinator());
 
   // Focus search input on mount and on wrriter:focus-search event
   useEffect(() => {
@@ -49,49 +147,49 @@ export const SearchView: React.FC<SearchViewProps> = ({
     window.addEventListener('wrriter:focus-search', handleFocusSearch);
     return () => {
       window.removeEventListener('wrriter:focus-search', handleFocusSearch);
-      if (searchTimeoutRef.current) {
-        clearTimeout(searchTimeoutRef.current);
-      }
+      coordinatorRef.current.cancel();
     };
   }, []);
 
   const executeSearch = useCallback(async (searchQuery: string) => {
-    if (!searchQuery.trim()) {
+    const coordinator = coordinatorRef.current;
+    const searchApi = window.wrriter?.index?.search;
+    if (!searchApi) {
+      if (!searchQuery.trim()) {
+        setResults([]);
+        setIsSearching(false);
+      }
+      return;
+    }
+
+    await executeSearchQuery(
+      searchQuery,
+      coordinator,
+      searchApi,
+      (newResults) => setResults(newResults),
+      (searching) => setIsSearching(searching)
+    );
+  }, []);
+
+  const handleQueryChange = (val: string) => {
+    setQuery(val);
+    const coordinator = coordinatorRef.current;
+
+    if (!val.trim()) {
+      coordinator.cancel();
       setResults([]);
       setIsSearching(false);
       return;
     }
 
-    setIsSearching(true);
-    try {
-      if (window.wrriter?.index?.search) {
-        const res = await window.wrriter.index.search({ query: searchQuery, limit: 100 });
-        if (res.ok) {
-          setResults(res.value);
-        } else {
-          setResults([]);
-        }
-      }
-    } catch {
-      setResults([]);
-    } finally {
-      setIsSearching(false);
-    }
-  }, []);
-
-  const handleQueryChange = (val: string) => {
-    setQuery(val);
-    if (searchTimeoutRef.current) {
-      clearTimeout(searchTimeoutRef.current);
-    }
-
     // Debounce live search typing by 40ms for fast, buttery smooth responsiveness
-    searchTimeoutRef.current = setTimeout(() => {
+    coordinator.scheduleDebounced(() => {
       void executeSearch(val);
     }, 40);
   };
 
   const handleAppendFilter = (filterPrefix: string) => {
+    coordinatorRef.current.cancel();
     const updated = query ? `${query.trim()} ${filterPrefix}` : filterPrefix;
     setQuery(updated);
     inputRef.current?.focus();
@@ -99,8 +197,10 @@ export const SearchView: React.FC<SearchViewProps> = ({
   };
 
   const handleClear = () => {
+    coordinatorRef.current.cancel();
     setQuery('');
     setResults([]);
+    setIsSearching(false);
     inputRef.current?.focus();
   };
 

@@ -1118,7 +1118,13 @@ export const EditorHost: React.FC<EditorHostProps> = ({
   // Handle activeNotePath changes (load, switch tabs, save previous)
   useEffect(() => {
     const editor = editorRef.current;
-    if (!editor || !activeNotePath || isQuickCapture) return;
+    if (!editor || isQuickCapture) return;
+    if (!activeNotePath) {
+      setActiveTabPath(null);
+      activePathRef.current = null;
+      editor.commands.clearContent();
+      return;
+    }
 
     const switchNote = async () => {
       const prevPath = activeTabPath;
@@ -1899,11 +1905,8 @@ export const EditorHost: React.FC<EditorHostProps> = ({
       if (tab) {
         tabsRef.current.delete(deletedPath);
         if (activePathRef.current === deletedPath) {
-          const remaining = Array.from(tabsRef.current.keys());
-          const next = remaining[remaining.length - 1] ?? null;
-          setActiveTabPath(next);
-          activePathRef.current = next;
-          onSelectTabRef.current?.(next);
+          setActiveTabPath(null);
+          activePathRef.current = null;
         }
         notifyTabs();
       }

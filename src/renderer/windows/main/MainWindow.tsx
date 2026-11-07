@@ -663,11 +663,12 @@ export const MainWindow: React.FC = () => {
   const handleDeleteNote = async (note: NoteListItem) => {
     setNoteContextMenu(null);
 
+    const noteIdx = notes.findIndex((n) => n.path === note.path);
     const remaining = notes.filter((n) => n.path !== note.path);
     setNotes(remaining);
 
     if (selectedNotePath === note.path) {
-      const nextNote = remaining[0] ?? null;
+      const nextNote = remaining[noteIdx] ?? remaining[noteIdx - 1] ?? null;
       setSelectedNotePath(nextNote?.path ?? null);
       selectedNotePathRef.current = nextNote?.path ?? null;
       setNoteTitle(nextNote?.title ?? (remaining.length === 0 ? 'Welcome to Wrriter' : 'Untitled'));

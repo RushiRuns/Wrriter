@@ -56,7 +56,7 @@ describe('Tag Filtering Background Refresh Regression Test', () => {
     let selectedFolder: string | null = null;
     let sortBy: 'manual' | 'modified' | 'title' = 'modified';
     let selectedTag: string | null = null;
-    const selectedTagRef = { current: selectedTag };
+    const selectedTagRef: { current: string | null } = { current: selectedTag };
 
     // --- AFTER FIX (Using selectedTagRef.current as default parameter) ---
     const createFixedRefreshNotes = () => async (

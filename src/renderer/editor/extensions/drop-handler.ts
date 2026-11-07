@@ -119,22 +119,21 @@ export function applyImageBlockInsertion(
     const pNode = doc.nodeAt(placement.paragraphPos.from);
     if (pNode && pNode.isTextblock) {
       const offset = $pos.parentOffset;
-      const text = pNode.textContent;
-      const beforeText = text.slice(0, offset);
-      const afterText = text.slice(offset);
+      const beforeContent = pNode.content.cut(0, offset);
+      const afterContent = pNode.content.cut(offset);
 
-      const pType = schema.nodes['paragraph'];
+      const pType = schema.nodes['paragraph'] || pNode.type;
       const nodesToInsert: PMNode[] = [];
-      if (beforeText) {
-        nodesToInsert.push(pType.create(null, schema.text(beforeText)));
+      if (beforeContent.size > 0) {
+        nodesToInsert.push(pType.create(pNode.attrs, beforeContent));
       }
       nodesToInsert.push(imageNode);
-      if (afterText) {
-        nodesToInsert.push(pType.create(null, schema.text(afterText)));
+      if (afterContent.size > 0) {
+        nodesToInsert.push(pType.create(pNode.attrs, afterContent));
       }
 
       tr = tr.replaceWith(placement.paragraphPos.from, placement.paragraphPos.to, nodesToInsert);
-      const insertedPos = placement.paragraphPos.from + (beforeText && nodesToInsert[0] ? nodesToInsert[0].nodeSize : 0);
+      const insertedPos = placement.paragraphPos.from + (beforeContent.size > 0 && nodesToInsert[0] ? nodesToInsert[0].nodeSize : 0);
       return { tr, insertedPos };
     }
   }

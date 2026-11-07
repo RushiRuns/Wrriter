@@ -20,7 +20,8 @@ export const FloatingToolbar: React.FC<FloatingToolbarProps> = ({
   onClose
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const [activeDropdown, setActiveDropdown] = useState<'block' | 'list' | 'more' | null>(null);
+  const [activeDropdown, setActiveDropdown] = useState<'block' | 'list' | 'link' | 'more' | null>(null);
+  const [linkInput, setLinkInput] = useState('');
 
   useEffect(() => {
     const handleOutsideClick = (e: MouseEvent) => {
@@ -107,14 +108,32 @@ export const FloatingToolbar: React.FC<FloatingToolbarProps> = ({
   };
 
   const handleToggleLink = () => {
-    if (isLink) {
-      (editor.chain().focus() as any).unsetLink().run();
+    if (activeDropdown === 'link') {
+      setActiveDropdown(null);
     } else {
-      const url = window.prompt('Enter link URL:');
+      const currentHref = editor ? (editor.getAttributes('webLink')?.href || '') : '';
+      setLinkInput(currentHref);
+      setActiveDropdown('link');
+    }
+  };
+
+  const handleApplyLink = () => {
+    const url = linkInput.trim();
+    if (editor) {
       if (url) {
         (editor.chain().focus() as any).setLink({ href: url }).run();
+      } else if (isLink) {
+        (editor.chain().focus() as any).unsetLink().run();
       }
     }
+    setActiveDropdown(null);
+  };
+
+  const handleRemoveLink = () => {
+    if (editor) {
+      (editor.chain().focus() as any).unsetLink().run();
+    }
+    setActiveDropdown(null);
   };
 
   const handleToggleCode = () => {
@@ -243,14 +262,86 @@ export const FloatingToolbar: React.FC<FloatingToolbarProps> = ({
       </button>
 
       {/* 7. Link */}
-      <button
-        type="button"
-        className={`ftb-btn ${isLink ? 'active' : ''}`}
-        onClick={handleToggleLink}
-        title="Link (Ctrl+K)"
-      >
-        <LinkIcon />
-      </button>
+      <div style={{ position: 'relative' }}>
+        <button
+          type="button"
+          className={`ftb-btn ${isLink ? 'active' : ''}`}
+          onClick={handleToggleLink}
+          title="Link (Ctrl+K)"
+        >
+          <LinkIcon />
+        </button>
+
+        {activeDropdown === 'link' && (
+          <div
+            className="ftb-dropdown"
+            style={{ minWidth: 260, right: 0, left: 'auto', padding: '6px 8px' }}
+            onClick={(e) => e.stopPropagation()}
+            onMouseDown={(e) => e.stopPropagation()}
+          >
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                handleApplyLink();
+              }}
+              style={{ display: 'flex', gap: 6, alignItems: 'center' }}
+            >
+              <input
+                autoFocus
+                type="text"
+                className="find-input"
+                style={{
+                  flex: 1,
+                  height: 28,
+                  padding: '0 8px',
+                  borderRadius: 'var(--r-s)',
+                  border: '1px solid var(--line)',
+                  background: 'var(--bg)',
+                  color: 'var(--tx)',
+                  fontSize: 'var(--fs-small)'
+                }}
+                placeholder="Enter link URL..."
+                value={linkInput}
+                onChange={(e) => setLinkInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') {
+                    setActiveDropdown(null);
+                  }
+                }}
+              />
+              <button
+                type="submit"
+                className="fb"
+                style={{
+                  height: 28,
+                  padding: '0 10px',
+                  background: 'var(--accent)',
+                  color: 'var(--accent-fg)',
+                  fontSize: 'var(--fs-small)',
+                  fontWeight: 500
+                }}
+              >
+                {isLink ? 'Update' : 'Link'}
+              </button>
+              {isLink && (
+                <button
+                  type="button"
+                  className="fb"
+                  style={{
+                    height: 28,
+                    padding: '0 8px',
+                    color: 'var(--dgr)',
+                    fontSize: 'var(--fs-small)'
+                  }}
+                  onClick={handleRemoveLink}
+                >
+                  Unlink
+                </button>
+              )}
+            </form>
+          </div>
+        )}
+      </div>
 
       <div className="ftb-div" />
 

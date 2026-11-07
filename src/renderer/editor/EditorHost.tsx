@@ -211,6 +211,10 @@ export const EditorHost: React.FC<EditorHostProps> = ({
   const [newStatusInput, setNewStatusInput] = useState('');
   const [suggestedStatuses, setSuggestedStatuses] = useState<readonly string[]>([]);
 
+  // Insert link dialog state
+  const [isLinkDialogOpen, setIsLinkDialogOpen] = useState(false);
+  const [linkDialogUrl, setLinkDialogUrl] = useState('');
+
   // UI Slice 4: Slash menu and Floating toolbar state
   const [slashMenuState, setSlashMenuState] = useState<SlashMenuState | null>(null);
   const [floatingToolbarState, setFloatingToolbarState] = useState<FloatingToolbarState | null>(null);
@@ -1759,6 +1763,13 @@ export const EditorHost: React.FC<EditorHostProps> = ({
       } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'h' && !e.shiftKey && !e.altKey) {
         e.preventDefault();
         handleOpenFind(true);
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k' && !e.shiftKey && !e.altKey) {
+        e.preventDefault();
+        if (editorRef.current) {
+          const currentHref = editorRef.current.getAttributes('webLink')?.href || '';
+          setLinkDialogUrl(currentHref);
+          setIsLinkDialogOpen(true);
+        }
       } else if (e.key === 'F3') {
         e.preventDefault();
         if (e.shiftKey) {
@@ -1815,8 +1826,9 @@ export const EditorHost: React.FC<EditorHostProps> = ({
       ['wrriter:format-code', () => (editorRef.current?.chain().focus() as any)?.toggleCode().run()],
       ['wrriter:format-link', () => {
         if (editorRef.current) {
-          const url = window.prompt('Enter link URL:');
-          if (url) (editorRef.current.chain().focus() as any).setLink({ href: url }).run();
+          const currentHref = editorRef.current.getAttributes('webLink')?.href || '';
+          setLinkDialogUrl(currentHref);
+          setIsLinkDialogOpen(true);
         }
       }],
       ['wrriter:format-clear', () => editorRef.current?.chain().focus().unsetAllMarks().clearNodes().run()],
@@ -2287,6 +2299,64 @@ export const EditorHost: React.FC<EditorHostProps> = ({
                 Save
               </button>
             </div>
+          </div>
+        </form>
+      </Dialog>
+
+      {/* Insert Link Dialog */}
+      <Dialog
+        isOpen={isLinkDialogOpen}
+        onClose={() => setIsLinkDialogOpen(false)}
+        title={linkDialogUrl ? 'Edit link' : 'Insert link'}
+        width={400}
+      >
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            const url = linkDialogUrl.trim();
+            if (editorRef.current) {
+              if (url) {
+                (editorRef.current.chain().focus() as any).setLink({ href: url }).run();
+              } else {
+                (editorRef.current.chain().focus() as any).unsetLink().run();
+              }
+            }
+            setIsLinkDialogOpen(false);
+          }}
+          style={{ display: 'flex', flexDirection: 'column', gap: 'var(--s-3)' }}
+        >
+          <input
+            autoFocus
+            type="text"
+            className="find-input"
+            style={{
+              width: '100%',
+              height: 'var(--wc-d)',
+              padding: '0 var(--s-2)',
+              borderRadius: 'var(--r-s)',
+              border: '1px solid var(--line)',
+              background: 'var(--bg)',
+              color: 'var(--tx)'
+            }}
+            placeholder="Enter URL (e.g. https://example.com)..."
+            value={linkDialogUrl}
+            onChange={(e) => setLinkDialogUrl(e.target.value)}
+          />
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 'var(--s-2)', marginTop: 'var(--s-2)' }}>
+            <button
+              type="button"
+              className="fb"
+              onClick={() => setIsLinkDialogOpen(false)}
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className="fb"
+              style={{ background: 'var(--accent)', color: 'var(--accent-fg)' }}
+            >
+              {linkDialogUrl ? 'Save link' : 'Insert link'}
+            </button>
           </div>
         </form>
       </Dialog>

@@ -1538,6 +1538,16 @@ export const MainWindow: React.FC = () => {
         category: 'File',
         keywords: ['import', 'folder', 'directory', 'subfolders', 'tree'],
         run: () => void handleImportNotes('folder')
+      },
+      {
+        id: 'wrriter:format-link',
+        title: 'Insert link',
+        category: 'Format',
+        shortcut: 'Ctrl+K',
+        keywords: ['link', 'url', 'hyperlink', 'web link'],
+        run: () => {
+          window.dispatchEvent(new CustomEvent('wrriter:format-link'));
+        }
       }
     ];
 

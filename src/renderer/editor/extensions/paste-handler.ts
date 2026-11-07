@@ -96,6 +96,47 @@ export function htmlToCleanMarkdown(html: string): string {
   return rawMd.replace(/\n{3,}/g, '\n\n').trim();
 }
 
+/**
+ * Extracts plain text from an HTML string without applying any Markdown syntax conversions.
+ * Preserves block element line breaks while discarding HTML formatting tags.
+ */
+export function extractPlainTextFromHtml(html: string): string {
+  if (!html) return '';
+
+  if (typeof DOMParser === 'undefined') {
+    return html
+      .replace(/<br\s*\/?>/gi, '\n')
+      .replace(/<\/p>/gi, '\n')
+      .replace(/<\/div>/gi, '\n')
+      .replace(/<\/li>/gi, '\n')
+      .replace(/<[^>]+>/g, '')
+      .replace(/\r\n/g, '\n')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim();
+  }
+
+  const parser = new DOMParser();
+  const doc = parser.parseFromString(html, 'text/html');
+
+  // Remove scripts and styles
+  doc.querySelectorAll('script, style, iframe, object, embed').forEach((el) => el.remove());
+
+  // Replace <br> with newlines
+  doc.querySelectorAll('br').forEach((br) => {
+    br.replaceWith(doc.createTextNode('\n'));
+  });
+
+  // Ensure block containers produce newlines
+  doc.querySelectorAll('p, div, li, tr').forEach((block) => {
+    block.append(doc.createTextNode('\n'));
+  });
+
+  return (doc.body.textContent ?? '')
+    .replace(/\r\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
 export interface PasteHandlerOptions {
   getActiveNotePath?: () => string | null;
 }
@@ -177,11 +218,27 @@ export const PasteHandlerExtension = Extension.create<PasteHandlerOptions>({
             }
 
             // 2. Code block: preserve literal code text without parsing markdown
-            const { $from } = view.state.selection;
-            if ($from.parent.type.name === 'codeBlock') {
-              const codeText = plainText || (htmlText ? htmlToCleanMarkdown(htmlText) : '');
+            const selection = view.state.selection;
+            const { $from } = selection;
+            const isInsideCodeBlock = $from.parent.type.name === 'codeBlock';
+            const isCodeBlockNodeSelected = (selection as any).node?.type?.name === 'codeBlock';
+
+            if (isInsideCodeBlock || isCodeBlockNodeSelected) {
+              const codeText = plainText || (htmlText ? extractPlainTextFromHtml(htmlText) : '');
               if (codeText) {
-                view.dispatch(view.state.tr.replaceSelectionWith(view.state.schema.text(codeText)));
+                if (isInsideCodeBlock) {
+                  view.dispatch(view.state.tr.replaceSelectionWith(view.state.schema.text(codeText)));
+                } else if (isCodeBlockNodeSelected) {
+                  const node = (selection as any).node;
+                  const codeBlockType = view.state.schema.nodes['codeBlock'];
+                  if (codeBlockType) {
+                    const newCodeBlock = codeBlockType.create(
+                      node.attrs,
+                      view.state.schema.text(codeText)
+                    );
+                    view.dispatch(view.state.tr.replaceSelectionWith(newCodeBlock));
+                  }
+                }
                 return true;
               }
               return false;

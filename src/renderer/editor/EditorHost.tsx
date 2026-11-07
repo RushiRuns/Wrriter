@@ -884,9 +884,13 @@ export const EditorHost: React.FC<EditorHostProps> = ({
             const rawHref = linkEl.getAttribute('href') || linkEl.href;
             const isNewTab = Boolean(event.ctrlKey || event.metaKey || event.button === 1);
             try {
-              const parsed = new URL(linkEl.href);
+              let urlToOpen = rawHref;
+              if (!/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(urlToOpen) && !urlToOpen.endsWith('.md')) {
+                urlToOpen = `https://${urlToOpen}`;
+              }
+              const parsed = new URL(urlToOpen);
               if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
-                window.open(linkEl.href, '_blank', 'noopener,noreferrer');
+                window.open(urlToOpen, '_blank', 'noopener,noreferrer');
                 return true;
               }
             } catch {
@@ -2313,9 +2317,12 @@ export const EditorHost: React.FC<EditorHostProps> = ({
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            const url = linkDialogUrl.trim();
+            let url = linkDialogUrl.trim();
             if (editorRef.current) {
               if (url) {
+                if (!/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(url) && !url.startsWith('#') && !url.endsWith('.md')) {
+                  url = `https://${url}`;
+                }
                 (editorRef.current.chain().focus() as any).setLink({ href: url }).run();
               } else {
                 (editorRef.current.chain().focus() as any).unsetLink().run();

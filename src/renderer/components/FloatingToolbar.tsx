@@ -118,9 +118,12 @@ export const FloatingToolbar: React.FC<FloatingToolbarProps> = ({
   };
 
   const handleApplyLink = () => {
-    const url = linkInput.trim();
+    let url = linkInput.trim();
     if (editor) {
       if (url) {
+        if (!/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(url) && !url.startsWith('#') && !url.endsWith('.md')) {
+          url = `https://${url}`;
+        }
         (editor.chain().focus() as any).setLink({ href: url }).run();
       } else if (isLink) {
         (editor.chain().focus() as any).unsetLink().run();

@@ -1,4 +1,4 @@
-import { BrowserWindow, type BrowserWindowConstructorOptions, session } from 'electron';
+import { BrowserWindow, type BrowserWindowConstructorOptions, session, shell } from 'electron';
 import { join } from 'path';
 
 export interface WindowFactoryOptions {
@@ -79,10 +79,28 @@ export function createSecureWindow(options: WindowFactoryOptions): BrowserWindow
 
   const window = new BrowserWindow(windowOptions);
 
-  // Deny new windows and navigation
-  window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-  window.webContents.on('will-navigate', (event) => {
+  // Deny new in-app windows and navigation; delegate external http(s) links to default browser
+  window.webContents.setWindowOpenHandler((details) => {
+    try {
+      const parsed = new URL(details.url);
+      if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+        void shell.openExternal(details.url);
+      }
+    } catch {
+      // Ignore invalid URL
+    }
+    return { action: 'deny' };
+  });
+  window.webContents.on('will-navigate', (event, navigationUrl) => {
     event.preventDefault();
+    try {
+      const parsed = new URL(navigationUrl);
+      if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+        void shell.openExternal(navigationUrl);
+      }
+    } catch {
+      // Ignore invalid URL
+    }
   });
   window.webContents.on('will-redirect', (event) => {
     event.preventDefault();

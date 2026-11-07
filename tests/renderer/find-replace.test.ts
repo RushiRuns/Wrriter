@@ -21,6 +21,7 @@ const testSchema = new Schema({
   marks: {
     bold: {},
     italic: {},
+    strike: {},
     code: {}
   }
 });
@@ -32,6 +33,15 @@ function createDoc(blocks: Array<{ type: 'paragraph' | 'heading' | 'codeBlock'; 
     return testSchema.node(b.type, null, textNode ? [textNode] : []);
   });
   return testSchema.node('doc', null, nodes);
+}
+
+function createDocWithInlineSpans(spans: Array<{ text: string; marks?: string[] }>) {
+  const inlineNodes = spans.map((s) => {
+    const marks = s.marks ? s.marks.map((m) => testSchema.mark(m)) : [];
+    return testSchema.text(s.text, marks);
+  });
+  const paragraph = testSchema.node('paragraph', null, inlineNodes);
+  return testSchema.node('doc', null, [paragraph]);
 }
 
 describe('Find and Replace in Note', () => {
@@ -83,6 +93,77 @@ describe('Find and Replace in Note', () => {
 
       const whole = findMatchesInDoc(doc, 'cat', { matchCase: false, wholeWord: true });
       expect(whole.totalMatches).toBe(2); // only standalone "cat"
+    });
+
+    it('finds phrases that cross normal, bold, italic, and strikeout text boundaries', () => {
+      const doc = createDocWithInlineSpans([
+        { text: 'Start ' },
+        { text: 'bolded text', marks: ['bold'] },
+        { text: ' and ' },
+        { text: 'italicized text', marks: ['italic'] },
+        { text: ' and ' },
+        { text: 'strikethrough text', marks: ['strike'] },
+        { text: ' end.' }
+      ]);
+
+      // 1. Phrase crossing normal into bold
+      const res1 = findMatchesInDoc(doc, 'Start bolded', defaultOptions);
+      expect(res1.totalMatches).toBe(1);
+      expect(res1.matches[0]?.text).toBe('Start bolded');
+
+      // 2. Phrase crossing bold into normal into italic
+      const res2 = findMatchesInDoc(doc, 'bolded text and italicized', defaultOptions);
+      expect(res2.totalMatches).toBe(1);
+      expect(res2.matches[0]?.text).toBe('bolded text and italicized');
+
+      // 3. Phrase crossing italic into strikeout
+      const res3 = findMatchesInDoc(doc, 'italicized text and strikethrough text', defaultOptions);
+      expect(res3.totalMatches).toBe(1);
+      expect(res3.matches[0]?.text).toBe('italicized text and strikethrough text');
+
+      // 4. Phrase crossing strikeout into normal end
+      const res4 = findMatchesInDoc(doc, 'strikethrough text end', defaultOptions);
+      expect(res4.totalMatches).toBe(1);
+      expect(res4.matches[0]?.text).toBe('strikethrough text end');
+    });
+
+    it('replaces a phrase that crosses bold and normal text preserving first character marks', () => {
+      const doc = createDocWithInlineSpans([
+        { text: 'prefix ' },
+        { text: 'bold word', marks: ['bold'] },
+        { text: ' normal suffix' }
+      ]);
+
+      const state = EditorState.create({ schema: testSchema, doc });
+      const findRes = findMatchesInDoc(state.doc, 'bold word normal', defaultOptions);
+      expect(findRes.totalMatches).toBe(1);
+
+      const tr = state.tr;
+      const ok = replaceOneMatch(tr, testSchema, findRes.matches[0]!, 'REPLACED');
+      expect(ok).toBe(true);
+
+      const newDoc = tr.doc;
+      expect(newDoc.textContent).toBe('prefix REPLACED suffix');
+    });
+
+    it('replaces all matches that cross formatting boundaries', () => {
+      const doc = createDocWithInlineSpans([
+        { text: 'first ' },
+        { text: 'target', marks: ['bold'] },
+        { text: ' phrase then second ' },
+        { text: 'target', marks: ['italic'] },
+        { text: ' phrase done' }
+      ]);
+
+      const state = EditorState.create({ schema: testSchema, doc });
+      const findRes = findMatchesInDoc(state.doc, 'target phrase', defaultOptions);
+      expect(findRes.totalMatches).toBe(2);
+
+      const tr = state.tr;
+      const res = replaceAllMatches(tr, testSchema, findRes.matches, 'matched item');
+      expect(res.replacedCount).toBe(2);
+      expect(res.changed).toBe(true);
+      expect(tr.doc.textContent).toBe('first matched item then second matched item done');
     });
   });
 

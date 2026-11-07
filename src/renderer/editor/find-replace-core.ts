@@ -146,52 +146,103 @@ export function findMatchesInDoc(
 
     const protectedSpans = getProtectedSpansInText(blockText);
 
-    // Scan each text child within this textblock
-    let currentOffsetInBlock = 0;
-    node.forEach((child, _offset, _index) => {
-      if (!child.isText || !child.text) {
-        currentOffsetInBlock += child.nodeSize;
-        return;
-      }
+    // Fast path: single text child with no mark boundaries
+    const isSingleTextChild = node.childCount === 1 && Boolean(node.firstChild?.isText);
 
-      const text = child.text;
-      regex.lastIndex = 0;
-      let match: RegExpExecArray | null;
+    // For multi-child blocks (or blocks with mixed marks/nodes), precompute child boundaries
+    let childEntries: Array<{
+      textStart: number;
+      textEnd: number;
+      posStart: number;
+      marks: readonly any[];
+    }> | null = null;
 
-      while ((match = regex.exec(text)) !== null) {
-        const matchLen = match[0].length;
-        if (matchLen === 0) {
-          regex.lastIndex++;
-          continue;
-        }
-
-        const matchStartInChild = match.index;
-        const matchEndInChild = match.index + matchLen;
-        const matchStartInBlock = currentOffsetInBlock + matchStartInChild;
-        const matchEndInBlock = currentOffsetInBlock + matchEndInChild;
-
-        const isProtected = isRangeProtected(protectedSpans, matchStartInBlock, matchEndInBlock);
-        if (isProtected) {
-          skippedMatches++;
-        }
-
-        // pos + 1 accounts for entering the block node
-        const absoluteFrom = pos + 1 + currentOffsetInBlock + matchStartInChild;
-        const absoluteTo = absoluteFrom + matchLen;
-
-        matches.push({
-          from: absoluteFrom,
-          to: absoluteTo,
-          text: match[0],
-          isProtected,
+    if (!isSingleTextChild) {
+      childEntries = [];
+      let currTextOffset = 0;
+      let currPosOffset = 0;
+      for (let i = 0; i < node.childCount; i++) {
+        const child = node.child(i);
+        const textLen = child.isText ? (child.text?.length ?? 0) : child.textContent.length;
+        childEntries.push({
+          textStart: currTextOffset,
+          textEnd: currTextOffset + textLen,
+          posStart: currPosOffset,
           marks: child.marks
         });
+        currTextOffset += textLen;
+        currPosOffset += child.nodeSize;
+      }
+    }
+
+    regex.lastIndex = 0;
+    let match: RegExpExecArray | null;
+
+    while ((match = regex.exec(blockText)) !== null) {
+      const matchLen = match[0].length;
+      if (matchLen === 0) {
+        regex.lastIndex++;
+        continue;
       }
 
-      currentOffsetInBlock += child.nodeSize;
-    });
+      const matchStartInBlock = match.index;
+      const matchEndInBlock = match.index + matchLen;
 
-    return false; // Skip traversing children again since we handled node.forEach
+      const isProtected = isRangeProtected(protectedSpans, matchStartInBlock, matchEndInBlock);
+      if (isProtected) {
+        skippedMatches++;
+      }
+
+      let absoluteFrom: number;
+      let absoluteTo: number;
+      let marks: readonly any[];
+
+      if (isSingleTextChild) {
+        absoluteFrom = pos + 1 + matchStartInBlock;
+        absoluteTo = absoluteFrom + matchLen;
+        marks = node.firstChild!.marks;
+      } else {
+        let startPosInBlock = matchStartInBlock;
+        marks = [];
+        const entries = childEntries!;
+
+        for (let i = 0; i < entries.length; i++) {
+          const entry = entries[i];
+          if (!entry) continue;
+          if (
+            matchStartInBlock >= entry.textStart &&
+            (matchStartInBlock < entry.textEnd || i === entries.length - 1)
+          ) {
+            startPosInBlock = entry.posStart + (matchStartInBlock - entry.textStart);
+            marks = entry.marks;
+            break;
+          }
+        }
+
+        let endPosInBlock = matchEndInBlock;
+        for (let i = 0; i < entries.length; i++) {
+          const entry = entries[i];
+          if (!entry) continue;
+          if (matchEndInBlock >= entry.textStart && matchEndInBlock <= entry.textEnd) {
+            endPosInBlock = entry.posStart + (matchEndInBlock - entry.textStart);
+            break;
+          }
+        }
+
+        absoluteFrom = pos + 1 + startPosInBlock;
+        absoluteTo = pos + 1 + endPosInBlock;
+      }
+
+      matches.push({
+        from: absoluteFrom,
+        to: absoluteTo,
+        text: match[0],
+        isProtected,
+        marks
+      });
+    }
+
+    return false; // Skip traversing children again since block was fully processed
   });
 
   return {

@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
+  markdownToTipTapDoc,
   tipTapDocToMarkdown,
   type TipTapDocJSON
 } from '../../src/renderer/editor/markdown-converter';
@@ -214,6 +215,47 @@ describe('List Items with Complex Content Serialization Regression', () => {
       '- First paragraph of item\n' +
         '  Second paragraph of item\n'
     );
+  });
+
+  it('parses nested bullet lists from markdown and round-trips without flattening to top-level items', () => {
+    const md =
+      '- Lorem Ipsum is simply dummy text\n' +
+      '- It has survived not only many decades\n' +
+      '  - It was popularised thanks to these sheets\n';
+
+    const doc = markdownToTipTapDoc(md);
+
+    // The top-level list must have 2 items, NOT 3
+    expect(doc.content[0]?.type).toBe('bulletList');
+    expect(doc.content[0]?.content?.length).toBe(2);
+
+    // The second item must contain the sub-bullet in a nested bulletList
+    const secondItem = doc.content[0]?.content?.[1];
+    expect(secondItem?.content?.length).toBe(2);
+    expect(secondItem?.content?.[1]?.type).toBe('bulletList');
+
+    // Round-trip must preserve the sub-bullet indentation
+    const reserialized = tipTapDocToMarkdown(doc);
+    expect(reserialized).toBe(md);
+  });
+
+  it('parses nested task lists and preserves hierarchy on round-trip', () => {
+    const md =
+      '- [ ] Parent task\n' +
+      '  - [x] Completed subtask\n' +
+      '  - [/] In-progress subtask\n';
+
+    const doc = markdownToTipTapDoc(md);
+
+    expect(doc.content[0]?.type).toBe('taskList');
+    expect(doc.content[0]?.content?.length).toBe(1);
+
+    const parentItem = doc.content[0]?.content?.[0];
+    expect(parentItem?.content?.[1]?.type).toBe('taskList');
+    expect(parentItem?.content?.[1]?.content?.length).toBe(2);
+
+    const reserialized = tipTapDocToMarkdown(doc);
+    expect(reserialized).toBe(md);
   });
 });
 

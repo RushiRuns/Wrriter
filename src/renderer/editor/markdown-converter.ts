@@ -357,64 +357,53 @@ export function markdownToTipTapDoc(source: string): TipTapDocJSON {
 
     if (block.type === 'list') {
       const lines = block.raw.split(/\r?\n/).filter((l) => l.trim().length > 0);
-      let currentType: 'task' | 'ordered' | 'bullet' | null = null;
-      let currentItems: TipTapNodeJSON[] = [];
-      let currentStart = 1;
 
-      const flushCurrentList = () => {
-        if (!currentType || currentItems.length === 0) return;
-        if (currentType === 'task') {
-          content.push({
-            type: 'taskList',
-            content: currentItems
-          });
-        } else if (currentType === 'ordered') {
-          content.push({
-            type: 'orderedList',
-            attrs: { start: currentStart },
-            content: currentItems
-          });
-        } else if (currentType === 'bullet') {
-          content.push({
-            type: 'bulletList',
-            content: currentItems
-          });
-        }
-        currentItems = [];
-        currentType = null;
-      };
+      interface StackEntry {
+        indent: number;
+        listType: 'task' | 'ordered' | 'bullet';
+        listNode: TipTapNodeJSON;
+        currentItem: TipTapNodeJSON | null;
+      }
+
+      const stack: StackEntry[] = [];
 
       for (const line of lines) {
-        const taskMatch = line.match(/^[ ]{0,3}(?:[-*+])[ \t]+\[([ xX/])\][ \t]*(.*)$/);
+        // Measure leading indentation: tabs count as 4 columns tab-stop
+        let indent = 0;
+        for (let i = 0; i < line.length; i++) {
+          if (line[i] === ' ') indent += 1;
+          else if (line[i] === '\t') indent += 4 - (indent % 4);
+          else break;
+        }
+
+        const taskMatch = line.match(/^[ \t]*(?:[-*+])[ \t]+\[([ xX/])\][ \t]*(.*)$/);
+        const orderedMatch = line.match(/^[ \t]*(\d+)[.)][ \t]+(.*)$/);
+        const bulletMatch = line.match(/^[ \t]*(?:[-*+])[ \t]+(.*)$/);
+
+        let listType: 'task' | 'ordered' | 'bullet' | null = null;
+        let itemNode: TipTapNodeJSON | null = null;
+        let startNum = 1;
+
         if (taskMatch) {
-          if (currentType !== 'task') {
-            flushCurrentList();
-            currentType = 'task';
-          }
-          const checked = taskMatch[1] === 'x' || taskMatch[1] === 'X';
+          listType = 'task';
+          const stateChar = taskMatch[1] || ' ';
+          const checked = stateChar === 'x' || stateChar === 'X';
           const itemText = taskMatch[2]?.trim() ?? '';
-          currentItems.push({
+          itemNode = {
             type: 'taskItem',
-            attrs: { checked },
+            attrs: { checked, stateChar },
             content: [
               {
                 type: 'paragraph',
                 content: parseInlineMarkdown(itemText)
               }
             ]
-          });
-          continue;
-        }
-
-        const orderedMatch = line.match(/^[ ]{0,3}(\d+)[.)][ \t]+(.*)$/);
-        if (orderedMatch) {
-          if (currentType !== 'ordered') {
-            flushCurrentList();
-            currentType = 'ordered';
-            currentStart = parseInt(orderedMatch[1] || '1', 10);
-          }
+          };
+        } else if (orderedMatch) {
+          listType = 'ordered';
+          startNum = parseInt(orderedMatch[1] || '1', 10);
           const itemText = orderedMatch[2]?.trim() ?? '';
-          currentItems.push({
+          itemNode = {
             type: 'listItem',
             content: [
               {
@@ -422,18 +411,11 @@ export function markdownToTipTapDoc(source: string): TipTapDocJSON {
                 content: parseInlineMarkdown(itemText)
               }
             ]
-          });
-          continue;
-        }
-
-        const bulletMatch = line.match(/^[ ]{0,3}(?:[-*+])[ \t]+(.*)$/);
-        if (bulletMatch) {
-          if (currentType !== 'bullet') {
-            flushCurrentList();
-            currentType = 'bullet';
-          }
+          };
+        } else if (bulletMatch) {
+          listType = 'bullet';
           const itemText = bulletMatch[1]?.trim() ?? '';
-          currentItems.push({
+          itemNode = {
             type: 'listItem',
             content: [
               {
@@ -441,22 +423,97 @@ export function markdownToTipTapDoc(source: string): TipTapDocJSON {
                 content: parseInlineMarkdown(itemText)
               }
             ]
-          });
+          };
+        }
+
+        if (!listType || !itemNode) {
+          // Continuation line for the most deeply nested active list item
+          if (stack.length > 0) {
+            const currentItem = stack[stack.length - 1]!.currentItem;
+            const lastPara = currentItem?.content?.[0];
+            if (lastPara && lastPara.content) {
+              const addedNodes = parseInlineMarkdown(' ' + line.trim());
+              lastPara.content.push(...addedNodes);
+            }
+          }
           continue;
         }
 
-        // Continuation line for previous item
-        if (currentItems.length > 0) {
-          const lastItem = currentItems[currentItems.length - 1];
-          const lastPara = lastItem?.content?.[0];
-          if (lastPara && lastPara.content) {
-            const addedNodes = parseInlineMarkdown(' ' + line.trim());
-            lastPara.content.push(...addedNodes);
+        // Pop stack while the current indent is strictly less than the top entry's indent
+        while (stack.length > 0 && indent < stack[stack.length - 1]!.indent) {
+          stack.pop();
+        }
+
+        const top = stack[stack.length - 1];
+
+        if (!top) {
+          // Top-level list item
+          const listNode: TipTapNodeJSON = {
+            type: listType === 'task' ? 'taskList' : listType === 'ordered' ? 'orderedList' : 'bulletList',
+            ...(listType === 'ordered' ? { attrs: { start: startNum } } : {}),
+            content: [itemNode]
+          };
+          content.push(listNode);
+          stack.push({
+            indent,
+            listType,
+            listNode,
+            currentItem: itemNode
+          });
+        } else if (indent > top.indent) {
+          // Deeper indent: create a nested sublist under top.currentItem
+          const parentItem = top.currentItem;
+          const listNode: TipTapNodeJSON = {
+            type: listType === 'task' ? 'taskList' : listType === 'ordered' ? 'orderedList' : 'bulletList',
+            ...(listType === 'ordered' ? { attrs: { start: startNum } } : {}),
+            content: [itemNode]
+          };
+          if (parentItem) {
+            if (!parentItem.content) {
+              parentItem.content = [];
+            }
+            parentItem.content.push(listNode);
+          } else {
+            content.push(listNode);
+          }
+          stack.push({
+            indent,
+            listType,
+            listNode,
+            currentItem: itemNode
+          });
+        } else {
+          // Same indent level
+          if (top.listType === listType) {
+            top.listNode.content!.push(itemNode);
+            top.currentItem = itemNode;
+          } else {
+            // List type changed at this indent level: start a new list container
+            stack.pop();
+            const parent = stack[stack.length - 1];
+            const listNode: TipTapNodeJSON = {
+              type: listType === 'task' ? 'taskList' : listType === 'ordered' ? 'orderedList' : 'bulletList',
+              ...(listType === 'ordered' ? { attrs: { start: startNum } } : {}),
+              content: [itemNode]
+            };
+            if (parent && parent.currentItem) {
+              if (!parent.currentItem.content) {
+                parent.currentItem.content = [];
+              }
+              parent.currentItem.content.push(listNode);
+            } else {
+              content.push(listNode);
+            }
+            stack.push({
+              indent,
+              listType,
+              listNode,
+              currentItem: itemNode
+            });
           }
         }
       }
 
-      flushCurrentList();
       continue;
     }
 

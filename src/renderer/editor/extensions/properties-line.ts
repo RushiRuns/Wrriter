@@ -125,11 +125,13 @@ export function createPropertiesLinePlugin(options?: PropertiesLineOptions): Plu
         }
 
         const pos = titleNode.nodeSize;
+        const key = `props-${status ?? ''}-${tags.join(',')}`;
 
         const widget = Decoration.widget(
           pos,
           () => createPropertiesLineDom(tags, status, options),
           {
+            key,
             side: 1,
             stopEvent: () => true,
             ignoreMutation: () => true

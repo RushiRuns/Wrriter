@@ -63,6 +63,42 @@ export const MarkdownShortcutsExtension = Extension.create({
             tr.replaceWith(range.from, range.to, hr.create());
           }
         }
+      }),
+
+      // 8. Wikilink shortcut: [[Note]] or [[Note|alias]]
+      new InputRule({
+        find: /(?:^|[^!])\[\[([^\]\n]+)\]\]$/,
+        handler: ({ state, range, match }) => {
+          const inner = match[1];
+          if (!inner) return;
+          const { tr } = state;
+          const mark = this.editor.schema.marks['wikilink'];
+          if (!mark) return;
+
+          let target = inner.trim();
+          let alias = '';
+          let heading = '';
+
+          const pipeIdx = target.indexOf('|');
+          if (pipeIdx >= 0) {
+            alias = target.slice(pipeIdx + 1).trim();
+            target = target.slice(0, pipeIdx).trim();
+          }
+          const hashIdx = target.indexOf('#');
+          if (hashIdx >= 0) {
+            heading = target.slice(hashIdx + 1).trim();
+            target = target.slice(0, hashIdx).trim();
+          }
+
+          const displayText = alias || target;
+          const textNode = this.editor.schema.text(displayText, [
+            mark.create({ target, alias, heading })
+          ]);
+
+          const fullMatch = match[0];
+          const matchStart = fullMatch.startsWith('[[') ? range.from : range.from + 1;
+          tr.replaceWith(matchStart, range.to, textNode);
+        }
       })
     ];
   }

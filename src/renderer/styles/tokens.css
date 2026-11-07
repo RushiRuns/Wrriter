@@ -441,7 +441,7 @@ main.ed .tail, .ed .tail {
     transition-duration: var(--t-instant) !important;
     animation-duration: var(--t-instant) !important;
   }
-  .vmenu, .lmenu, .sm, .cmd-palette, .wr-dialog, .wr-tooltip, .wr-find-bar, .tstr-tab, .wr-find-match-active, .wr-new-letter-fade {
+  .vmenu, .lmenu, .sm, .cmd-palette, .wr-dialog, .wr-tooltip, .wr-find-bar, .tstr-tab, .wr-find-match-active, .wr-new-letter-fade, .wls-popover {
     animation: none !important;
   }
   .wr-caret-glider {
@@ -462,7 +462,8 @@ main.ed .tail, .ed .tail {
 .wr[data-reduced-motion="true"] .wr-find-bar,
 .wr[data-reduced-motion="true"] .tstr-tab,
 .wr[data-reduced-motion="true"] .wr-find-match-active,
-.wr[data-reduced-motion="true"] .wr-new-letter-fade {
+.wr[data-reduced-motion="true"] .wr-new-letter-fade,
+.wr[data-reduced-motion="true"] .wls-popover {
   animation: none !important;
 }
 .wr[data-reduced-motion="true"] .wr-caret-glider {

@@ -229,6 +229,7 @@ export const EditorHost: React.FC<EditorHostProps> = ({
     missing: boolean;
   } | null>(null);
   const [wikilinkSuggestState, setWikilinkSuggestState] = useState<WikilinkSuggestState | null>(null);
+  const onSelectWikilinkSuggestRef = useRef<(() => void) | undefined>(undefined);
 
   // Backlinks State
   const [backlinks, setBacklinks] = useState<readonly BacklinkRecord[]>([]);
@@ -761,7 +762,8 @@ export const EditorHost: React.FC<EditorHostProps> = ({
         }),
         TypingTouchesExtension,
         WikilinkSuggestExtension.configure({
-          onStateChange: (state) => setWikilinkSuggestState(state)
+          onStateChange: (state) => setWikilinkSuggestState(state),
+          onSelectCurrent: () => onSelectWikilinkSuggestRef.current?.()
         }),
         Extension.create({
           name: 'wikilinkDecorations',
@@ -2047,6 +2049,7 @@ export const EditorHost: React.FC<EditorHostProps> = ({
         suggestState={wikilinkSuggestState}
         availableNotes={availableNotesRef.current}
         onClose={() => setWikilinkSuggestState(null)}
+        onSelectCurrentRef={onSelectWikilinkSuggestRef}
       />
 
       <FloatingToolbar

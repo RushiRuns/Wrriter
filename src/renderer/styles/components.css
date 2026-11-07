@@ -1280,8 +1280,8 @@
 .wl.md-link.missing,
 .wl.md-link.unresolved {
   color: var(--tx3);
-  background: var(--bg-card);
-  border: 1px dashed var(--b-med);
+  background: transparent;
+  border: 1px dashed var(--div);
   opacity: 0.85;
 }
 
@@ -2980,27 +2980,28 @@
 
 /* Wikilink auto-suggest popover */
 .wls-popover {
-  min-width: 240px;
-  max-width: 340px;
-  background: var(--bg-card);
-  border: 1px solid var(--b-med);
-  border-radius: var(--r-md);
-  box-shadow: var(--sh-menu);
+  min-width: 260px;
+  max-width: 360px;
+  background: var(--pop);
+  border-radius: var(--r-l);
+  box-shadow: 0 0 0 1px var(--line), var(--shadow);
   overflow: hidden;
   display: flex;
   flex-direction: column;
-  padding: var(--s-1) 0;
-  animation: fadeIn var(--dur-fast) var(--ease-standard);
+  padding: var(--s-2);
+  box-sizing: border-box;
+  animation: lin var(--t-fast) var(--ease-arrive) both;
 }
 
 .wls-header {
-  padding: var(--s-1) var(--s-3);
-  font-size: var(--fs-xs);
+  padding: var(--s-1) var(--s-2);
+  font-size: var(--fs-label);
+  line-height: var(--lh-label);
   color: var(--tx3);
   font-weight: var(--fw-semi);
   text-transform: uppercase;
-  letter-spacing: 0.5px;
-  border-bottom: 1px solid var(--b-subtle);
+  letter-spacing: var(--ls-label);
+  margin-bottom: var(--s-1);
 }
 
 .wls-list {
@@ -3008,6 +3009,7 @@
   overflow-y: auto;
   display: flex;
   flex-direction: column;
+  gap: 2px;
 }
 
 .wls-item {
@@ -3015,31 +3017,39 @@
   align-items: center;
   justify-content: space-between;
   width: 100%;
-  padding: var(--s-2) var(--s-3);
+  box-sizing: border-box;
+  height: var(--ctl);
+  padding: 0 var(--s-2);
+  border-radius: var(--r-s);
   background: transparent;
   border: none;
   text-align: left;
   cursor: pointer;
   color: var(--tx);
-  font-size: var(--fs-sm);
-  transition: background var(--dur-fast) var(--ease-standard);
+  font-size: var(--fs-small);
+  line-height: var(--lh-small);
+  transition: box-shadow var(--t-fast) var(--ease-move), background var(--t-fast) var(--ease-move);
 }
 
-.wls-item:hover,
+.wls-item:hover {
+  box-shadow: var(--hov-fill);
+}
+
 .wls-item.active {
   background: var(--soft);
   color: var(--tx);
 }
 
 .wls-item-title {
-  font-weight: var(--fw-med);
+  font-weight: var(--fw-regular);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  flex: 1;
 }
 
 .wls-item-folder {
-  font-size: var(--fs-xs);
+  font-size: var(--fs-label);
   color: var(--tx3);
   margin-left: var(--s-2);
   flex-shrink: 0;
@@ -3050,9 +3060,20 @@
   font-weight: var(--fw-semi);
 }
 
+.wls-item-badge {
+  font-size: var(--fs-label);
+  color: var(--accent);
+  background: var(--soft);
+  padding: 2px var(--s-1);
+  border-radius: var(--r-s);
+  margin-left: var(--s-2);
+  flex-shrink: 0;
+  font-weight: var(--fw-medium);
+}
+
 .wls-empty {
   padding: var(--s-3);
-  font-size: var(--fs-sm);
+  font-size: var(--fs-small);
   color: var(--tx3);
   text-align: center;
 }

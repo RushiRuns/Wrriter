@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { flushSync } from 'react-dom';
 import { Extension } from '@tiptap/core';
 import { Editor } from '@tiptap/core';
-import { EditorState, Plugin as ProseMirrorPlugin } from '@tiptap/pm/state';
+import { EditorState, Plugin as ProseMirrorPlugin, Transaction } from '@tiptap/pm/state';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import { history, undo, redo } from '@tiptap/pm/history';
 import { keymap } from '@tiptap/pm/keymap';
@@ -101,6 +101,38 @@ const sessionFindMemory = {
   matchCase: false,
   wholeWord: false
 };
+
+/**
+ * Toggles a taskItem's checked attribute without polluting the undo/redo history.
+ */
+export function toggleTaskItemTransaction(
+  tr: Transaction,
+  nodePos: number,
+  currentAttrs: Record<string, any>
+): Transaction {
+  return tr
+    .setNodeMarkup(nodePos, undefined, {
+      ...currentAttrs,
+      checked: !currentAttrs['checked']
+    })
+    .setMeta('addToHistory', false);
+}
+
+/**
+ * Toggles a callout's folded attribute without polluting the undo/redo history.
+ */
+export function toggleCalloutFoldTransaction(
+  tr: Transaction,
+  nodePos: number,
+  currentAttrs: Record<string, any>
+): Transaction {
+  return tr
+    .setNodeMarkup(nodePos, undefined, {
+      ...currentAttrs,
+      folded: !currentAttrs['folded']
+    })
+    .setMeta('addToHistory', false);
+}
 
 export interface TabSession {
   readonly path: string;
@@ -838,10 +870,8 @@ export const EditorHost: React.FC<EditorHostProps> = ({
               const node = $pos.node(d);
               if (node.type.name === 'taskItem') {
                 const nodePos = $pos.before(d);
-                const tr = view.state.tr.setNodeMarkup(nodePos, undefined, {
-                  ...node.attrs,
-                  checked: !node.attrs['checked']
-                });
+                const tr = toggleTaskItemTransaction(view.state.tr, nodePos, node.attrs)
+                  .setMeta('addToHistory', false);
                 view.dispatch(tr);
                 return true;
               }
@@ -857,10 +887,8 @@ export const EditorHost: React.FC<EditorHostProps> = ({
               const node = $pos.node(d);
               if (node.type.name === 'callout') {
                 const nodePos = $pos.before(d);
-                const tr = view.state.tr.setNodeMarkup(nodePos, undefined, {
-                  ...node.attrs,
-                  folded: !node.attrs['folded']
-                });
+                const tr = toggleCalloutFoldTransaction(view.state.tr, nodePos, node.attrs)
+                  .setMeta('addToHistory', false);
                 view.dispatch(tr);
                 return true;
               }

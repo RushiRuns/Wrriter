@@ -963,7 +963,7 @@ export const MainWindow: React.FC = () => {
           if (window.wrriter?.note?.save) {
             const saveRes = await window.wrriter.note.save({
               path: targetRelPath,
-              content: defaultContent
+              text: defaultContent
             });
             if (saveRes.ok) {
               await refreshFolders();
@@ -993,7 +993,7 @@ export const MainWindow: React.FC = () => {
         if (window.wrriter?.note?.save) {
           const saveRes = await window.wrriter.note.save({
             path: newPath,
-            content: defaultContent
+            text: defaultContent
           });
           if (saveRes.ok) {
             await refreshFolders();

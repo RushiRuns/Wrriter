@@ -137,6 +137,8 @@ export const MainWindow: React.FC = () => {
   selectedNotePathRef.current = selectedNotePath;
   const noteTitleRef = useRef<string>(noteTitle);
   noteTitleRef.current = noteTitle;
+  const selectedTagRef = useRef<string | null>(selectedTag);
+  selectedTagRef.current = selectedTag;
   const prevSelectedNotePathRef = useRef<string | null>(null);
 
   // Notes pane 3-dot menu, editor menu, and context menu state
@@ -256,7 +258,7 @@ export const MainWindow: React.FC = () => {
   const refreshNotes = useCallback(async (
     folderPath: string | null = selectedFolder,
     currentSort: 'manual' | 'modified' | 'title' = sortBy,
-    tagFilter: string | null = selectedTag
+    tagFilter: string | null = selectedTagRef.current
   ) => {
     if (window.wrriter?.note?.list) {
       const res = await window.wrriter.note.list({
@@ -313,7 +315,7 @@ export const MainWindow: React.FC = () => {
         }
       }
     }
-  }, [selectedFolder, sortBy]);
+  }, [selectedFolder, sortBy, selectedTag]);
 
   // Load note text from disk
   const loadNoteContent = useCallback(async (relPath: string) => {
@@ -1713,6 +1715,7 @@ export const MainWindow: React.FC = () => {
                 setActiveTile('notes');
                 setSelectedFolder(null);
                 setSelectedTag(null);
+                selectedTagRef.current = null;
                 void refreshNotes(null, sortBy, null);
               }}
               title="Notes"
@@ -1726,6 +1729,7 @@ export const MainWindow: React.FC = () => {
                 setActiveTile('inbox');
                 setSelectedFolder('Inbox');
                 setSelectedTag(null);
+                selectedTagRef.current = null;
                 void refreshNotes('Inbox', sortBy, null);
               }}
               title="Inbox"
@@ -1739,7 +1743,7 @@ export const MainWindow: React.FC = () => {
                 setActiveTile('tags');
                 setSelectedFolder(null);
                 void refreshTags();
-                void refreshNotes(null, sortBy, selectedTag);
+                void refreshNotes(null, sortBy, selectedTagRef.current);
               }}
               title="Tags"
             >
@@ -1786,11 +1790,12 @@ export const MainWindow: React.FC = () => {
               selectedTag={selectedTag}
               onSelectTag={(tag) => {
                 setSelectedTag(tag);
+                selectedTagRef.current = tag;
                 void refreshNotes(null, sortBy, tag);
               }}
               onRefresh={async () => {
                 await refreshTags();
-                await refreshNotes(null, sortBy, selectedTag);
+                await refreshNotes(null, sortBy, selectedTagRef.current);
               }}
               onNotice={(msg) => setNoticeMessage(msg)}
             />
@@ -1801,6 +1806,7 @@ export const MainWindow: React.FC = () => {
               onSelectFolder={(path) => {
                 setSelectedFolder(path);
                 setSelectedTag(null);
+                selectedTagRef.current = null;
                 void refreshNotes(path, sortBy, null);
               }}
               totalVaultNotesCount={totalVaultNotesCount}

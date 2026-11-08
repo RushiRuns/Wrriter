@@ -2316,6 +2316,10 @@
   color: var(--tx3);
 }
 
+.tstr-saved-failed {
+  color: var(--tx);
+}
+
 .tstr-words {
   color: var(--tx3);
   cursor: default;

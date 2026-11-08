@@ -14,7 +14,7 @@ export interface TabStripProps {
   onNewTab: () => void;
   onReorderTabs?: (sourceIndex: number, targetIndex: number) => void;
   onContextMenu?: (e: React.MouseEvent, tabPath: string) => void;
-  savedState?: 'saved' | 'saving';
+  savedState?: 'saved' | 'saving' | 'failed';
   wordCount?: number;
   charCount?: number;
 }
@@ -190,8 +190,11 @@ export const TabStrip: React.FC<TabStripProps> = ({
 
       {/* Right End: Saved status & word count with character count tooltip */}
       <div className="tstr-stats">
-        <span className="tstr-saved">
-          {savedState === 'saving' ? 'Saving...' : 'Saved'}
+        <span
+          className={savedState === 'failed' ? 'tstr-saved tstr-saved-failed' : 'tstr-saved'}
+          role={savedState === 'failed' ? 'alert' : undefined}
+        >
+          {savedState === 'saving' ? 'Saving...' : savedState === 'failed' ? 'Not saved' : 'Saved'}
         </span>
         <Tooltip content={`${charCount.toLocaleString()} characters`} placement="top">
           <span className="tstr-words" tabIndex={0}>

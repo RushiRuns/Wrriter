@@ -47,6 +47,17 @@ import { TabStrip } from '../components/TabStrip';
 import { PopOutIcon } from '../components/icons';
 import { markdownToTipTapDoc, tipTapDocToMarkdown } from './markdown-converter';
 import { planEditorSave } from './note-save';
+import {
+  SaveRetryScheduler,
+  closeBlockedNotice,
+  describeSaveError,
+  flushTabs,
+  hasUnsavedText,
+  pickSaveIndicator,
+  saveFailureNotice,
+  type FlushResult
+} from './save-coordinator';
+import type { AppError } from '../../shared/result';
 import { encodeUtf8 } from '../../shared/markdown/save';
 import { parseFrontmatter, formatCreatedDate } from '../../shared/domain/frontmatter';
 import { parseTagsInput } from '../../shared/domain/tags';
@@ -173,6 +184,10 @@ export interface TabSession {
   frontmatterRaw?: string;
   isBrokenFrontmatter?: boolean;
   savedSelection?: { from: number; to: number };
+  /** Counts edits, so a save can tell whether text was typed while it was writing. */
+  editVersion?: number;
+  /** Why the last save failed; set until a save works. The text stays in the tab meanwhile. */
+  saveFailure?: string | null;
 }
 
 export interface EditorHostProps {
@@ -291,6 +306,7 @@ export const EditorHost: React.FC<EditorHostProps> = ({
   const [wordCount, setWordCount] = useState(0);
   const [charCount, setCharCount] = useState(0);
   const [isSaving, setIsSaving] = useState(false);
+  const [saveFailed, setSaveFailed] = useState(false);
 
   // "Drag to move" tooltip setting
   const [dragHintShown, setDragHintShown] = useState(false);
@@ -362,18 +378,71 @@ export const EditorHost: React.FC<EditorHostProps> = ({
     onTabsUpdateRef.current?.(list, activePathRef.current);
   }, []);
 
-  // Saves a tab session using planEditorSave and SafeWriter
-  const saveTabSession = useCallback(
-    async (tab: TabSession, retryCount = 0): Promise<boolean> => {
+  // The saved indicator follows the real state of every open note, never just the last save
+  const refreshSaveIndicator = useCallback(() => {
+    const state = pickSaveIndicator(tabsRef.current.values(), false);
+    setSaveFailed(state === 'failed');
+    setIsSaving(state === 'saving');
+  }, []);
+
+  // Retries failed saves (1 s, 2 s, 4 s ... up to 30 s) for as long as the text is unsaved
+  const saveTabSessionRef = useRef<(tab: TabSession) => Promise<boolean>>(async () => true);
+  const retrySchedulerRef = useRef<SaveRetryScheduler<TabSession> | null>(null);
+  if (retrySchedulerRef.current === null) {
+    retrySchedulerRef.current = new SaveRetryScheduler<TabSession>((tab) => {
+      const stillOpen = Array.from(tabsRef.current.values()).includes(tab);
+      if (!stillOpen || !hasUnsavedText(tab)) {
+        retrySchedulerRef.current?.cancel(tab);
+        return;
+      }
+      void saveTabSessionRef.current(tab);
+    });
+  }
+
+  // Records that a save did not work. The text stays in the tab and the save is retried.
+  const markSaveFailed = useCallback(
+    (tab: TabSession, error: AppError | null) => {
+      const reason = error ? describeSaveError(error) : 'the note could not be written';
+      const isNewReason = tab.saveFailure !== reason;
+      tab.saveFailure = reason;
+      tab.isDirty = true;
+      if (isNewReason) {
+        onNoticeRef.current?.(saveFailureNotice(tab.title, reason));
+      }
+      retrySchedulerRef.current?.failed(tab);
+      refreshSaveIndicator();
+    },
+    [refreshSaveIndicator]
+  );
+
+  // Records that the text is on disk. Text typed while the save was writing stays unsaved.
+  const markSaved = useCallback(
+    (tab: TabSession, versionSaved: number) => {
+      const recovered = Boolean(tab.saveFailure);
+      tab.saveFailure = null;
+      if ((tab.editVersion ?? 0) === versionSaved) {
+        tab.isDirty = false;
+      }
+      retrySchedulerRef.current?.succeeded(tab);
+      if (recovered) {
+        onNoticeRef.current?.(`Saved "${tab.title}"`);
+      }
+      refreshSaveIndicator();
+    },
+    [refreshSaveIndicator]
+  );
+
+  const performSave = useCallback(
+    async (tab: TabSession): Promise<boolean> => {
       if (!tab.editorState) return true;
+      const versionSaved = tab.editVersion ?? 0;
 
       // Quick capture mode: write to Inbox/ on first content; skip write if empty
       if (isQuickCapture) {
         const docJson = tab.editorState.doc.toJSON();
         const currentMarkdown = tipTapDocToMarkdown(docJson as any);
         if (!currentMarkdown.trim() && !tab.path) {
-          tab.isDirty = false;
-          setIsSaving(false);
+          markSaved(tab, versionSaved);
           return true;
         }
 
@@ -392,9 +461,10 @@ export const EditorHost: React.FC<EditorHostProps> = ({
               title: res.value.title,
               originalBytes: encodeUtf8(currentMarkdown),
               lastSavedText: currentMarkdown,
-              isDirty: false
+              isDirty: (tab.editVersion ?? 0) !== versionSaved,
+              saveFailure: null
             };
-            setIsSaving(false);
+            retrySchedulerRef.current?.succeeded(tab);
 
             if (oldPath !== newPath) {
               tabsRef.current.delete(oldPath);
@@ -406,10 +476,13 @@ export const EditorHost: React.FC<EditorHostProps> = ({
             } else {
               tabsRef.current.set(newPath, updatedTab);
             }
+            refreshSaveIndicator();
             return true;
           }
+          markSaveFailed(tab, res.ok ? null : res.error);
+          return false;
         }
-        setIsSaving(false);
+        markSaveFailed(tab, null);
         return false;
       }
 
@@ -432,8 +505,7 @@ export const EditorHost: React.FC<EditorHostProps> = ({
       });
 
       if (plan.unchanged) {
-        tab.isDirty = false;
-        setIsSaving(false);
+        markSaved(tab, versionSaved);
         return true;
       }
 
@@ -443,16 +515,14 @@ export const EditorHost: React.FC<EditorHostProps> = ({
           text: plan.text
         });
 
-        setIsSaving(false);
-
         if (res.ok) {
           tab.originalBytes = plan.bytes;
           tab.lastSavedText = plan.text;
-          tab.isDirty = false;
           if (res.value.modified) {
             tab.dateLine = formatNoteDate(res.value.modified);
             setActiveDateLine(tab.dateLine);
           }
+          markSaved(tab, versionSaved);
           const summary = extractNotePreviewAndImage(plan.text);
           onNoteSummaryChangeRef.current?.({
             path: tab.path,
@@ -462,22 +532,59 @@ export const EditorHost: React.FC<EditorHostProps> = ({
             imageSrc: summary.imageSrc
           });
           return true;
-        } else {
-          // Keep text in tab, show notice and retry if locked
-          onNoticeRef.current?.('Save paused: another program is holding this file. Retrying...');
-          if (retryCount < 3) {
-            setTimeout(() => {
-              void saveTabSession(tab, retryCount + 1);
-            }, 1000 * Math.pow(2, retryCount));
-          }
-          return false;
         }
+
+        // The text stays in the tab; say why it failed and keep retrying
+        markSaveFailed(tab, res.error);
+        return false;
       }
 
+      markSaved(tab, versionSaved);
       return true;
     },
-    [isQuickCapture]
+    [isQuickCapture, markSaved, markSaveFailed, refreshSaveIndicator]
   );
+
+  // Saves one tab. Saves of the same tab run one after another, so a retry, an autosave and
+  // a close never write over each other, and a close can wait for the save in progress.
+  const saveInFlightRef = useRef<Map<TabSession, Promise<boolean>>>(new Map());
+  const saveTabSession = useCallback(
+    (tab: TabSession): Promise<boolean> => {
+      const running = saveInFlightRef.current.get(tab);
+      const run = (running ?? Promise.resolve(true)).then(
+        () => performSave(tab),
+        () => performSave(tab)
+      );
+      const guarded = run.catch((error: unknown) => {
+        markSaveFailed(tab, {
+          kind: 'unexpected',
+          message: error instanceof Error ? error.message : 'unexpected error while saving'
+        });
+        return false;
+      });
+      saveInFlightRef.current.set(tab, guarded);
+      void guarded.then(() => {
+        if (saveInFlightRef.current.get(tab) === guarded) saveInFlightRef.current.delete(tab);
+      });
+      return guarded;
+    },
+    [performSave, markSaveFailed]
+  );
+  saveTabSessionRef.current = saveTabSession;
+
+  // Saves every open note that has unsaved text; resolves with the notes that could not be saved
+  const flushOpenTabs = useCallback(async (): Promise<FlushResult<TabSession>> => {
+    await Promise.allSettled(Array.from(saveInFlightRef.current.values()));
+    return flushTabs(tabsRef.current.values(), saveTabSession);
+  }, [saveTabSession]);
+  const flushOpenTabsRef = useRef(flushOpenTabs);
+  flushOpenTabsRef.current = flushOpenTabs;
+
+  // Stop retrying when the editor goes away
+  useEffect(() => {
+    const scheduler = retrySchedulerRef.current;
+    return () => scheduler?.cancelAll();
+  }, []);
 
   // Checks and executes title-based file rename on leaving note
   const checkRenameOnLeave = useCallback(
@@ -1068,6 +1175,7 @@ export const EditorHost: React.FC<EditorHostProps> = ({
         if (tab) {
           tab.editorState = currentEditor.state;
           tab.isDirty = true;
+          tab.editVersion = (tab.editVersion ?? 0) + 1;
 
           // Live title update
           const firstLine = currentEditor.state.doc.firstChild?.textContent ?? '';
@@ -1118,13 +1226,34 @@ export const EditorHost: React.FC<EditorHostProps> = ({
       editor.commands.focus('start');
     }
 
-    // Flush saves on window unload / quit
-    const handleBeforeUnload = () => {
-      for (const tab of tabsRef.current.values()) {
-        if (tab.isDirty) {
-          void saveTabSession(tab);
+    // Window close / quit: never let the window go while text is unsaved. The close is held
+    // back, every note is saved, and the close is asked for again once all of it is on disk.
+    // If a note cannot be saved, the window stays open and says why.
+    let unloadFlush: Promise<void> | null = null;
+    const handleBeforeUnload = (event: BeforeUnloadEvent) => {
+      const pending =
+        saveInFlightRef.current.size > 0 ||
+        Array.from(tabsRef.current.values()).some((tab) => hasUnsavedText(tab));
+      if (!pending) return;
+
+      event.preventDefault();
+      event.returnValue = '';
+
+      if (unloadFlush) return;
+      unloadFlush = (async () => {
+        const { failed } = await flushOpenTabsRef.current();
+        unloadFlush = null;
+        if (failed.length === 0) {
+          void window.wrriter?.window?.close?.();
+        } else {
+          onNoticeRef.current?.(
+            closeBlockedNotice(
+              failed.map((tab) => tab.title),
+              failed[0]?.saveFailure ?? 'unknown error'
+            )
+          );
         }
-      }
+      })();
     };
     window.addEventListener('beforeunload', handleBeforeUnload);
 
@@ -1183,10 +1312,14 @@ export const EditorHost: React.FC<EditorHostProps> = ({
           if (scrollRef.current) {
             prevTab.scrollTop = scrollRef.current.scrollTop;
           }
-          if (prevTab.isDirty) {
+          if (hasUnsavedText(prevTab)) {
             await saveTabSession(prevTab);
           }
-          await checkRenameOnLeave(prevTab);
+          // A note whose text is not on disk stays open and keeps retrying; renaming it
+          // now would move the file away from the path the retry writes to.
+          if (!hasUnsavedText(prevTab)) {
+            await checkRenameOnLeave(prevTab);
+          }
         }
       }
 
@@ -1491,10 +1624,16 @@ export const EditorHost: React.FC<EditorHostProps> = ({
     if (e) e.stopPropagation();
     const tab = tabsRef.current.get(path);
     if (tab) {
-      if (tab.isDirty) {
-        await saveTabSession(tab);
+      if (hasUnsavedText(tab)) {
+        const saved = await saveTabSession(tab);
+        if (!saved) {
+          // Closing now would throw the text away: keep the tab open
+          onNoticeRef.current?.(closeBlockedNotice([tab.title], tab.saveFailure ?? 'unknown error'));
+          return;
+        }
       }
       await checkRenameOnLeave(tab);
+      retrySchedulerRef.current?.cancel(tab);
       const allKeys = Array.from(tabsRef.current.keys());
       const closedIndex = allKeys.indexOf(path);
       tabsRef.current.delete(path);
@@ -1512,15 +1651,30 @@ export const EditorHost: React.FC<EditorHostProps> = ({
 
   const handleCloseOtherTabs = useCallback(
     async (keepPath: string) => {
-      for (const [path, tab] of tabsRef.current.entries()) {
+      const unsaved: TabSession[] = [];
+      for (const [path, tab] of Array.from(tabsRef.current.entries())) {
         if (path !== keepPath) {
-          if (tab.isDirty) await saveTabSession(tab);
+          if (hasUnsavedText(tab) && !(await saveTabSession(tab))) {
+            unsaved.push(tab);
+            continue;
+          }
           await checkRenameOnLeave(tab);
+          retrySchedulerRef.current?.cancel(tab);
         }
       }
-      const keepTab = tabsRef.current.get(keepPath);
+      // Notes that could not be saved stay open so their text is not lost
       const remaining = new Map<string, TabSession>();
-      if (keepTab) remaining.set(keepPath, keepTab);
+      for (const [path, tab] of tabsRef.current.entries()) {
+        if (path === keepPath || unsaved.includes(tab)) remaining.set(path, tab);
+      }
+      if (unsaved.length > 0) {
+        onNoticeRef.current?.(
+          closeBlockedNotice(
+            unsaved.map((tab) => tab.title),
+            unsaved[0]?.saveFailure ?? 'unknown error'
+          )
+        );
+      }
       tabsRef.current = remaining;
       notifyTabs();
       if (activeTabPath !== keepPath) {
@@ -1537,16 +1691,30 @@ export const EditorHost: React.FC<EditorHostProps> = ({
       if (targetIndex === -1) return;
 
       const toClose = keys.slice(targetIndex + 1);
+      const unsaved: TabSession[] = [];
       for (const path of toClose) {
         const tab = tabsRef.current.get(path);
         if (tab) {
-          if (tab.isDirty) await saveTabSession(tab);
+          if (hasUnsavedText(tab) && !(await saveTabSession(tab))) {
+            // Keep this tab open so its text is not lost
+            unsaved.push(tab);
+            continue;
+          }
           await checkRenameOnLeave(tab);
+          retrySchedulerRef.current?.cancel(tab);
           tabsRef.current.delete(path);
         }
       }
+      if (unsaved.length > 0) {
+        onNoticeRef.current?.(
+          closeBlockedNotice(
+            unsaved.map((tab) => tab.title),
+            unsaved[0]?.saveFailure ?? 'unknown error'
+          )
+        );
+      }
       notifyTabs();
-      if (activeTabPath && toClose.includes(activeTabPath)) {
+      if (activeTabPath && toClose.includes(activeTabPath) && !tabsRef.current.has(activeTabPath)) {
         handleSelectTab(targetPath);
       }
     },
@@ -2239,7 +2407,7 @@ export const EditorHost: React.FC<EditorHostProps> = ({
           onNewTab={() => window.dispatchEvent(new CustomEvent('wrriter:new-note'))}
           onReorderTabs={handleReorderTabs}
           onContextMenu={(e, tabPath) => setTabContextMenu({ x: e.clientX, y: e.clientY, tabPath })}
-          savedState={isSaving ? 'saving' : 'saved'}
+          savedState={saveFailed ? 'failed' : isSaving ? 'saving' : 'saved'}
           wordCount={wordCount}
           charCount={charCount}
         />

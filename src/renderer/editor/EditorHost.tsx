@@ -45,9 +45,10 @@ import { FloatingToolbar } from '../components/FloatingToolbar';
 import { ContextMenu } from '../components/menu/ContextMenu';
 import { TabStrip } from '../components/TabStrip';
 import { PopOutIcon } from '../components/icons';
-import { canonicalizeMarkdownBlock, markdownToTipTapDoc, tipTapDocToMarkdown } from './markdown-converter';
-import { planSave, encodeUtf8 } from '../../shared/markdown/save';
-import { parseFrontmatter, updateFrontmatter, formatCreatedDate } from '../../shared/domain/frontmatter';
+import { markdownToTipTapDoc, tipTapDocToMarkdown } from './markdown-converter';
+import { planEditorSave } from './note-save';
+import { encodeUtf8 } from '../../shared/markdown/save';
+import { parseFrontmatter, formatCreatedDate } from '../../shared/domain/frontmatter';
 import { parseTagsInput } from '../../shared/domain/tags';
 import { resolveLink, resolveMarkdownLink } from '../../shared/domain/links';
 import { WikilinkSuggestExtension, type WikilinkSuggestState } from './extensions/wikilink-suggest';
@@ -361,7 +362,7 @@ export const EditorHost: React.FC<EditorHostProps> = ({
     onTabsUpdateRef.current?.(list, activePathRef.current);
   }, []);
 
-  // Saves a tab session using planSave and SafeWriter
+  // Saves a tab session using planEditorSave and SafeWriter
   const saveTabSession = useCallback(
     async (tab: TabSession, retryCount = 0): Promise<boolean> => {
       if (!tab.editorState) return true;
@@ -422,29 +423,16 @@ export const EditorHost: React.FC<EditorHostProps> = ({
         tab.created = formatCreatedDate();
       }
 
-      const docJson = tab.editorState.doc.toJSON();
-      const currentMarkdown = tipTapDocToMarkdown(docJson as any);
-
-      let fullMarkdown = currentMarkdown;
-      const hasProperties =
-        (tab.tags && tab.tags.length > 0) ||
-        Boolean(tab.status) ||
-        Boolean(tab.created);
-
-      if (hasProperties || tab.frontmatterRaw) {
-        const baseFm = tab.frontmatterRaw || '';
-        const updatedFm = updateFrontmatter(baseFm, {
-          tags: tab.tags,
-          status: tab.status,
-          created: tab.created
-        });
-        const isCrlf = (tab.lastSavedText || '').includes('\r\n');
-        const eol = isCrlf ? '\r\n' : '\n';
-        fullMarkdown = updatedFm.trimEnd() + eol + (currentMarkdown ? currentMarkdown : '');
-      }
-
       setIsSaving(true);
-      const plan = planSave(tab.originalBytes, fullMarkdown, { canonicalize: canonicalizeMarkdownBlock });
+      const plan = planEditorSave({
+        original: tab.originalBytes,
+        lastSavedText: tab.lastSavedText || '',
+        doc: tab.editorState.doc.toJSON() as any,
+        tags: tab.tags,
+        status: tab.status,
+        created: tab.created,
+        frontmatterRaw: tab.frontmatterRaw
+      });
 
       if (plan.unchanged) {
         tab.isDirty = false;

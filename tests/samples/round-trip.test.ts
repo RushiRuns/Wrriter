@@ -1,9 +1,17 @@
 import { describe, it, expect } from 'vitest';
 import * as fs from 'fs';
 import * as path from 'path';
-import { planSave, decodeUtf8, encodeUtf8 } from '../../src/shared/markdown/save';
-import { blockSplitter, type MarkdownBlock } from '../../src/shared/markdown/blocks';
+import { decodeUtf8, hasUtf8Bom } from '../../src/shared/markdown/save';
+import { blockSplitter } from '../../src/shared/markdown/blocks';
+import { parseFrontmatter } from '../../src/shared/domain/frontmatter';
 import { findPassThroughSpans, containsScriptTag, isDataviewLanguage } from '../../src/shared/markdown/pass-through';
+import {
+  canonicalizeMarkdownBlock,
+  markdownToTipTapDoc,
+  type TipTapDocJSON,
+  type TipTapNodeJSON
+} from '../../src/renderer/editor/markdown-converter';
+import { planEditorSave } from '../../src/renderer/editor/note-save';
 
 const SAMPLES_DIR = path.resolve(__dirname);
 
@@ -15,6 +23,43 @@ function getSampleFiles(): string[] {
     .map((f) => path.join(SAMPLES_DIR, f));
 }
 
+function readSample(filePath: string) {
+  const rawBytes = new Uint8Array(fs.readFileSync(filePath));
+  const hasBom = hasUtf8Bom(rawBytes);
+  const text = decodeUtf8(hasBom ? rawBytes.subarray(3) : rawBytes);
+  return { rawBytes, text, hasBom };
+}
+
+/**
+ * Pushes a note through the real editor path: markdown -> editor document -> markdown ->
+ * planSave, exactly as EditorHost saves it. A note whose frontmatter is broken is never
+ * written by the editor (SCHEMA.md), so that case reports no plan.
+ */
+function saveThroughEditor(rawBytes: Uint8Array, text: string, mutate?: (doc: TipTapDocJSON) => void) {
+  const fm = parseFrontmatter(text);
+  if (fm.isBroken) return null;
+
+  const doc = markdownToTipTapDoc(text);
+  mutate?.(doc);
+  return planEditorSave({
+    original: rawBytes,
+    lastSavedText: text,
+    doc,
+    tags: fm.tags,
+    status: fm.status,
+    created: fm.created,
+    frontmatterRaw: fm.hasFrontmatter ? fm.raw : ''
+  });
+}
+
+function stripEol(text: string): string {
+  return text.replace(/\r\n|\r|\n/g, '\n').replace(/\n+$/, '');
+}
+
+function nodeText(node: TipTapNodeJSON): string {
+  return node.text ?? (node.content ?? []).map(nodeText).join('');
+}
+
 describe('M2 Round-Trip Check (The Sample-Note Check)', () => {
   const sampleFiles = getSampleFiles();
 
@@ -22,27 +67,40 @@ describe('M2 Round-Trip Check (The Sample-Note Check)', () => {
     expect(sampleFiles.length).toBe(21);
   });
 
+  describe('Gate 0: the check can fail', () => {
+    it('reports a change when the editor document loses or alters content', () => {
+      const { rawBytes, text } = readSample(path.join(SAMPLES_DIR, '21-long-dash-body.md'));
+
+      const dropped = saveThroughEditor(rawBytes, text, (doc) => {
+        doc.content.pop();
+      });
+      expect(dropped?.unchanged).toBe(false);
+
+      const extended = saveThroughEditor(rawBytes, text, (doc) => {
+        doc.content.push({ type: 'paragraph', content: [{ type: 'text', text: 'stray' }] });
+      });
+      expect(extended?.unchanged).toBe(false);
+    });
+  });
+
   describe('Gate 1: Opening and saving without editing leaves notes byte-for-byte identical', () => {
     for (const filePath of sampleFiles) {
       const fileName = path.basename(filePath);
 
       it(`sample note [${fileName}] remains byte-for-byte identical when unedited`, () => {
-        const rawBytes = fs.readFileSync(filePath);
+        const { rawBytes, text } = readSample(filePath);
+        const plan = saveThroughEditor(rawBytes, text);
 
-        // Detect BOM
-        const hasBom = rawBytes.length >= 3 && rawBytes[0] === 0xef && rawBytes[1] === 0xbb && rawBytes[2] === 0xbf;
-        const textBytes = hasBom ? rawBytes.subarray(3) : rawBytes;
-        const text = textBytes.toString('utf8');
+        if (plan === null) {
+          // Broken frontmatter: the editor never writes the file at all
+          expect(parseFrontmatter(text).isBroken).toBe(true);
+          return;
+        }
 
-        // Execute planSave
-        const plan = planSave(rawBytes, text);
-
+        expect(plan.text).toBe(text);
+        expect(Buffer.from(plan.bytes).equals(Buffer.from(rawBytes))).toBe(true);
         expect(plan.unchanged).toBe(true);
         expect(plan.changedBlockCount).toBe(0);
-
-        // Byte-for-byte comparison
-        const planBuffer = Buffer.from(plan.bytes);
-        expect(planBuffer.equals(rawBytes)).toBe(true);
       });
     }
   });
@@ -52,81 +110,65 @@ describe('M2 Round-Trip Check (The Sample-Note Check)', () => {
       const fileName = path.basename(filePath);
 
       it(`sample note [${fileName}] isolates changes to the single edited block`, () => {
-        const rawBytes = fs.readFileSync(filePath);
-        const hasBom = rawBytes.length >= 3 && rawBytes[0] === 0xef && rawBytes[1] === 0xbb && rawBytes[2] === 0xbf;
-        const textBytes = hasBom ? rawBytes.subarray(3) : rawBytes;
-        const text = textBytes.toString('utf8');
-        const hasFinalNewline = text.endsWith('\n') || text.endsWith('\r\n');
+        const { rawBytes, text, hasBom } = readSample(filePath);
+        if (parseFrontmatter(text).isBroken) {
+          expect(saveThroughEditor(rawBytes, text)).toBeNull();
+          return;
+        }
 
         const blocks = blockSplitter(text);
-        expect(blocks.length).toBeGreaterThan(0);
-
-        // Find a paragraph or suitable text block to edit (avoid editing frontmatter in this test)
-        let targetBlockIdx = -1;
-        for (let i = 0; i < blocks.length; i++) {
-          const b = blocks[i];
-          if (b && b.type === 'paragraph') {
-            targetBlockIdx = i;
-            break;
-          }
-        }
-
-        // If no paragraph found, target the last non-blank, non-frontmatter block
-        if (targetBlockIdx === -1) {
-          for (let i = blocks.length - 1; i >= 0; i--) {
-            const b = blocks[i];
-            if (b && b.type !== 'frontmatter' && b.type !== 'blank_lines') {
-              targetBlockIdx = i;
-              break;
-            }
-          }
-        }
-
-        expect(targetBlockIdx).toBeGreaterThanOrEqual(0);
-        const targetBlock = blocks[targetBlockIdx];
-        expect(targetBlock).toBeDefined();
-
         const lineEnding = text.includes('\r\n') ? '\r\n' : '\n';
-        const editedLine = `This paragraph was edited during round-trip validation.${lineEnding}`;
+        const hasFinalNewline = text.endsWith('\n');
 
-        const editedBlocks: MarkdownBlock[] = blocks.map((b, idx) => {
-          if (idx === targetBlockIdx) {
-            return {
-              ...b,
-              raw: editedLine
-            };
+        // The first paragraph the editor shows, and the original block it came from
+        const doc = markdownToTipTapDoc(text);
+        const blockForNode = (node: TipTapNodeJSON, acceptBlock: (type: string) => boolean): number => {
+          const nodeKey = stripEol(
+            planEditorSave({ original: '', lastSavedText: text, doc: { type: 'doc', content: [node] } }).text
+          );
+          return blocks.findIndex(
+            (b) => acceptBlock(b.type) && stripEol(canonicalizeMarkdownBlock(b.raw)) === nodeKey
+          );
+        };
+
+        let targetNodeIdx = -1;
+        let targetBlockIdx = -1;
+        for (let n = 0; n < doc.content.length && targetBlockIdx === -1; n++) {
+          const node = doc.content[n];
+          if (!node || node.type !== 'paragraph' || !nodeText(node).trim()) continue;
+          const idx = blockForNode(node, (type) => type === 'paragraph');
+          if (idx !== -1) {
+            targetNodeIdx = n;
+            targetBlockIdx = idx;
           }
-          return b;
-        });
+        }
+        // No paragraph in the note (e.g. only callouts): edit the last block the editor shows
+        for (let n = doc.content.length - 1; n >= 0 && targetBlockIdx === -1; n--) {
+          const node = doc.content[n];
+          if (!node) continue;
+          const idx = blockForNode(node, (type) => type !== 'frontmatter' && type !== 'blank_lines');
+          if (idx !== -1) {
+            targetNodeIdx = n;
+            targetBlockIdx = idx;
+          }
+        }
+        expect(targetBlockIdx, 'sample needs a block to edit').toBeGreaterThanOrEqual(0);
 
-        const editedText = editedBlocks.map((b) => b.raw).join('');
-        const plan = planSave(rawBytes, editedText);
+        const editedBody = 'This paragraph was edited during round-trip validation.';
+        const plan = saveThroughEditor(rawBytes, text, (d) => {
+          d.content[targetNodeIdx] = { type: 'paragraph', content: [{ type: 'text', text: editedBody }] };
+        });
+        expect(plan).not.toBeNull();
+        if (!plan) return;
+
+        // Expected: the original text with only that block replaced
+        const isLastBlock = targetBlockIdx === blocks.length - 1;
+        const replacement = isLastBlock && !hasFinalNewline ? editedBody : editedBody + lineEnding;
+        const expected = blocks.map((b, i) => (i === targetBlockIdx ? replacement : b.raw)).join('');
 
         expect(plan.unchanged).toBe(false);
         expect(plan.changedBlockCount).toBe(1);
-
-        // Re-split result and verify untouched blocks match original slices exactly
-        const resultBlocks = blockSplitter(plan.text);
-        expect(resultBlocks.length).toBe(blocks.length);
-
-        for (let i = 0; i < blocks.length; i++) {
-          const origB = blocks[i];
-          const resB = resultBlocks[i];
-          expect(origB).toBeDefined();
-          expect(resB).toBeDefined();
-
-          if (i === targetBlockIdx) {
-            const expectedEdited =
-              !hasFinalNewline && i === blocks.length - 1
-                ? editedLine.replace(/\r?\n$/, '')
-                : editedLine;
-            expect(resB?.raw).toBe(expectedEdited);
-          } else {
-            expect(resB?.raw).toBe(origB?.raw);
-          }
-        }
-
-        // Verify line ending, BOM, and final newline matching
+        expect(plan.text).toBe(expected);
         expect(plan.lineEnding).toBe(lineEnding);
         expect(plan.hasBom).toBe(hasBom);
       });

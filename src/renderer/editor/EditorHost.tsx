@@ -1451,17 +1451,42 @@ export const EditorHost: React.FC<EditorHostProps> = ({
   }, []);
 
   useEffect(() => {
-    const handleFocus = () => {
-      void checkExternalChanges();
+    let lastCheckTime = 0;
+    let isChecking = false;
+    let interval: any = null;
+
+    const performCheck = async () => {
+      if (isChecking) return;
+      isChecking = true;
+      lastCheckTime = Date.now();
+      try {
+        await checkExternalChanges();
+      } finally {
+        isChecking = false;
+      }
     };
+
+    const resetInterval = () => {
+      if (interval) clearInterval(interval);
+      interval = setInterval(() => {
+        void performCheck();
+      }, 2500);
+    };
+
+    const handleFocus = () => {
+      const now = Date.now();
+      if (!isChecking && now - lastCheckTime >= 1500) {
+        void performCheck();
+        resetInterval();
+      }
+    };
+
     window.addEventListener('focus', handleFocus);
-    const interval = setInterval(() => {
-      void checkExternalChanges();
-    }, 2500);
+    resetInterval();
 
     return () => {
       window.removeEventListener('focus', handleFocus);
-      clearInterval(interval);
+      if (interval) clearInterval(interval);
     };
   }, [checkExternalChanges]);
 
@@ -2071,9 +2096,9 @@ export const EditorHost: React.FC<EditorHostProps> = ({
               </button>
               {backlinksExpanded && (
                 <div className="note-backlinks-list">
-                  {backlinks.map((bl) => (
+                  {backlinks.map((bl, idx) => (
                     <button
-                      key={`${bl.sourcePath}-${bl.lineText}`}
+                      key={`${bl.sourcePath}:${idx}:${bl.lineText}`}
                       type="button"
                       className="note-backlink-card"
                       onClick={() => onFollowLinkRef.current?.(bl.sourcePath, false)}

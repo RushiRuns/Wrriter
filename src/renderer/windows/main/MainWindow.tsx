@@ -519,22 +519,44 @@ export const MainWindow: React.FC = () => {
   }, []);
 
 
-  // Poll for external changes and refresh when window regains focus
+  // Poll for external changes and refresh when window regains focus (with cooldown and interval reset to prevent back-to-back refreshes)
   useEffect(() => {
+    let lastRefreshTime = 0;
+    let isRefreshing = false;
+    let interval: any = null;
+
+    const performRefresh = async () => {
+      if (isRefreshing) return;
+      isRefreshing = true;
+      lastRefreshTime = Date.now();
+      try {
+        await Promise.all([refreshFolders(), refreshNotes()]);
+      } finally {
+        isRefreshing = false;
+      }
+    };
+
+    const resetInterval = () => {
+      if (interval) clearInterval(interval);
+      interval = setInterval(() => {
+        void performRefresh();
+      }, 2500);
+    };
+
     const handleFocus = () => {
-      void refreshFolders();
-      void refreshNotes();
+      const now = Date.now();
+      if (!isRefreshing && now - lastRefreshTime >= 1500) {
+        void performRefresh();
+        resetInterval();
+      }
     };
 
     window.addEventListener('focus', handleFocus);
-    const interval = setInterval(() => {
-      void refreshFolders();
-      void refreshNotes();
-    }, 2500);
+    resetInterval();
 
     return () => {
       window.removeEventListener('focus', handleFocus);
-      clearInterval(interval);
+      if (interval) clearInterval(interval);
     };
   }, [refreshFolders, refreshNotes]);
 

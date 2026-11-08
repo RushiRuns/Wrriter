@@ -204,11 +204,20 @@ export function markdownToTipTapDoc(source: string): TipTapDocJSON {
     }
 
     if (block.type === 'code_block') {
-      const lines = block.raw.split(/\r?\n/);
+      // block.raw ends with its line break, so drop it before looking for the closing fence
+      const lines = block.raw.replace(/\r?\n$/, '').split(/\r?\n/);
       const firstLine = lines[0] ?? '```';
       const langMatch = firstLine.match(/^[ ]{0,3}(`{3,}|~{3,})(.*)$/);
       const language = langMatch?.[2]?.trim() || null;
-      const codeLines = lines.slice(1, -1);
+      // The closing fence is optional: an unterminated block runs to the end of the note
+      const openFence = langMatch?.[1] ?? '```';
+      const lastLine = lines.length > 1 ? (lines[lines.length - 1] ?? '') : '';
+      const closeMatch = lastLine.match(/^[ ]{0,3}(`{3,}|~{3,})[ \t]*$/);
+      const hasClosingFence =
+        closeMatch?.[1] !== undefined &&
+        closeMatch[1][0] === openFence[0] &&
+        closeMatch[1].length >= openFence.length;
+      const codeLines = lines.slice(1, hasClosingFence ? -1 : undefined);
       const codeText = codeLines.join('\n');
       content.push({
         type: 'codeBlock',

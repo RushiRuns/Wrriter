@@ -8,6 +8,7 @@ import {
 } from '../../src/renderer/editor/markdown-converter';
 import { parseFrontmatter, updateFrontmatter } from '../../src/shared/domain/frontmatter';
 import { planSave } from '../../src/shared/markdown/save';
+import { blockSplitter } from '../../src/shared/markdown/blocks';
 
 /**
  * Mirrors EditorHost.saveTabSession: the whole document is serialized, the frontmatter is
@@ -142,3 +143,50 @@ describe('editing one paragraph leaves other blocks byte-for-byte', () => {
     expect(second.unchanged).toBe(true);
   });
 });
+
+describe('fenced code blocks', () => {
+  const roundTrip = (md: string) => tipTapDocToMarkdown(markdownToTipTapDoc(md));
+
+  it('writes exactly one closing fence for a block in the middle of a note', () => {
+    const md = '# T\n\n```js\nconst a = 1;\n```\n\nmore\n';
+    expect(roundTrip(md)).toBe(md);
+    expect(roundTrip(roundTrip(md))).toBe(md);
+  });
+
+  it('keeps code content free of the closing fence', () => {
+    const doc = markdownToTipTapDoc('```js\nconst a = 1;\n```\n\nmore\n');
+    expect(doc.content[0]?.content?.[0]?.text).toBe('const a = 1;');
+  });
+
+  it('keeps dataview and mermaid blocks intact between other blocks', () => {
+    const md = 'Intro\n\n```dataview\nLIST FROM #x\n```\n\n```mermaid\ngraph TD\n  A-->B\n```\n\nOutro\n';
+    expect(roundTrip(md)).toBe(md);
+  });
+
+  it('handles empty, last-line and unterminated blocks and ~~~ fences', () => {
+    expect(roundTrip('```\n```\n\nx\n')).toBe('```\n\n```\n\nx\n');
+    expect(roundTrip('x\n\n```py\nprint(1)\n```')).toBe('x\n\n```py\nprint(1)\n```\n');
+    expect(roundTrip('x\n\n```py\nprint(1)\n')).toBe('x\n\n```py\nprint(1)\n```\n');
+    expect(roundTrip('~~~\nabc\n~~~\n\ny\n')).toBe('```\nabc\n```\n\ny\n');
+  });
+
+  it('editing a paragraph next to a code block does not alter the block or corrupt the next save', () => {
+    const original = '# T\n\n```js\nlet x = 1;\n```\n\nmore\n';
+    const plan = saveAfterEdit(original, (doc) => editParagraph(doc, 'more', 'more!'));
+    expect(plan.text).toBe('# T\n\n```js\nlet x = 1;\n```\n\nmore!\n');
+    expect(blockTypes(plan.text)).toEqual(blockTypes(original));
+  });
+
+  it('editing the code itself keeps a single closing fence', () => {
+    const original = '# T\n\n```js\nlet x = 1;\n```\n\nmore\n';
+    const plan = saveAfterEdit(original, (doc) => {
+      const code = doc.content.find((n) => n.type === 'codeBlock');
+      if (code) code.content = [{ type: 'text', text: 'let x = 2;' }];
+    });
+    expect(plan.text).toBe('# T\n\n```js\nlet x = 2;\n```\n\nmore\n');
+  });
+});
+
+function blockTypes(text: string): string[] {
+  return blockSplitter(text).map((b) => b.type);
+}

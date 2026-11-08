@@ -1,6 +1,11 @@
 import { updateFrontmatter } from '../../shared/domain/frontmatter';
 import { planSave, type OriginalNoteDescriptor, type SavePlan } from '../../shared/markdown/save';
-import { canonicalizeMarkdownBlock, tipTapDocToMarkdown, type TipTapDocJSON } from './markdown-converter';
+import {
+  canonicalizeMarkdownBlock,
+  splitBrokenFrontmatter,
+  tipTapDocToMarkdown,
+  type TipTapDocJSON
+} from './markdown-converter';
 
 export interface EditorSaveInput {
   /** The note as it is on disk. */
@@ -13,6 +18,8 @@ export interface EditorSaveInput {
   readonly created?: string | null | undefined;
   /** The frontmatter block as it is on disk ('' when the note has none). */
   readonly frontmatterRaw?: string | undefined;
+  /** The note's frontmatter could not be read; it is shown as text and never rewritten as properties. */
+  readonly hasBrokenFrontmatter?: boolean | undefined;
 }
 
 /**
@@ -20,6 +27,16 @@ export interface EditorSaveInput {
  * (Properties line) put back in front of it.
  */
 export function buildEditorMarkdown(input: EditorSaveInput): string {
+  const eol = input.lastSavedText.includes('\r\n') ? '\r\n' : '\n';
+
+  if (input.hasBrokenFrontmatter) {
+    // The broken frontmatter is a text block at the top of the document. It is written back
+    // as it is (or as the user fixed it), and the Properties line plays no part.
+    const { frontmatter, rest } = splitBrokenFrontmatter(input.doc);
+    const restBody = rest.length > 0 ? tipTapDocToMarkdown({ type: 'doc', content: rest }) : '';
+    return frontmatter === null ? restBody : frontmatter + eol + restBody;
+  }
+
   const body = tipTapDocToMarkdown(input.doc);
   const hasProperties =
     (input.tags && input.tags.length > 0) || Boolean(input.status) || Boolean(input.created);
@@ -31,7 +48,6 @@ export function buildEditorMarkdown(input: EditorSaveInput): string {
     status: input.status,
     created: input.created
   });
-  const eol = input.lastSavedText.includes('\r\n') ? '\r\n' : '\n';
   return updatedFm.trimEnd() + eol + body;
 }
 

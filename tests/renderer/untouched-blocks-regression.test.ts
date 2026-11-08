@@ -9,6 +9,7 @@ import {
 import { parseFrontmatter, updateFrontmatter } from '../../src/shared/domain/frontmatter';
 import { planSave } from '../../src/shared/markdown/save';
 import { blockSplitter } from '../../src/shared/markdown/blocks';
+import { planEditorSave } from '../../src/renderer/editor/note-save';
 
 /**
  * Mirrors EditorHost.saveTabSession: the whole document is serialized, the frontmatter is
@@ -190,3 +191,64 @@ describe('fenced code blocks', () => {
 function blockTypes(text: string): string[] {
   return blockSplitter(text).map((b) => b.type);
 }
+
+describe('notes with broken frontmatter', () => {
+  const broken = '---\ntags: [unclosed\nstatus: a: b\n---\n# Title\n\nBody text\n\n* item\n';
+
+  function saveBroken(original: string, edit: (doc: TipTapDocJSON) => void) {
+    const doc = markdownToTipTapDoc(original);
+    edit(doc);
+    return planEditorSave({
+      original,
+      lastSavedText: original,
+      doc,
+      hasBrokenFrontmatter: true
+    });
+  }
+
+  it('shows the broken frontmatter as one block of text', () => {
+    const doc = markdownToTipTapDoc(broken);
+    expect(doc.content[0]?.type).toBe('codeBlock');
+    expect(doc.content[0]?.content?.[0]?.text).toBe('---\ntags: [unclosed\nstatus: a: b\n---');
+  });
+
+  it('opening and saving without edits is a no-op', () => {
+    expect(saveBroken(broken, () => {}).unchanged).toBe(true);
+  });
+
+  it('writes edits to the body and keeps the broken frontmatter bytes', () => {
+    const plan = saveBroken(broken, (doc) => editParagraph(doc, 'Body text', 'Body text, typed'));
+    expect(plan.unchanged).toBe(false);
+    expect(plan.text).toBe('---\ntags: [unclosed\nstatus: a: b\n---\n# Title\n\nBody text, typed\n\n* item\n');
+  });
+
+  it('does not add a created date or any property', () => {
+    const plan = saveBroken(broken, (doc) => editParagraph(doc, 'Body text', 'x'));
+    expect(plan.text).not.toContain('created');
+    expect(plan.text.startsWith('---\ntags: [unclosed\nstatus: a: b\n---\n')).toBe(true);
+  });
+
+  it('writes the frontmatter as the user fixed it', () => {
+    const plan = saveBroken(broken, (doc) => {
+      const first = doc.content[0];
+      if (first) first.content = [{ type: 'text', text: '---\ntags: [a]\nstatus: open\n---' }];
+    });
+    expect(plan.text).toBe('---\ntags: [a]\nstatus: open\n---\n# Title\n\nBody text\n\n* item\n');
+  });
+
+  it('keeps CRLF notes', () => {
+    const crlf = broken.replace(/\n/g, '\r\n');
+    const plan = saveBroken(crlf, (doc) => editParagraph(doc, 'Body text', 'Body text, typed'));
+    expect(plan.text).toBe(
+      '---\r\ntags: [unclosed\r\nstatus: a: b\r\n---\r\n# Title\r\n\r\nBody text, typed\r\n\r\n* item\r\n'
+    );
+  });
+
+  it('keeps an unclosed leading --- as body text and saves edits', () => {
+    const unclosed = '---\ntags: [oops\n\nBody text\n';
+    const plan = saveBroken(unclosed, (doc) => editParagraph(doc, 'Body text', 'Body text, typed'));
+    expect(plan.text).toContain('Body text, typed');
+    expect(plan.text.startsWith('---\n')).toBe(true);
+    expect(saveBroken(unclosed, () => {}).unchanged).toBe(true);
+  });
+});

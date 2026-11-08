@@ -163,6 +163,30 @@ export function serializeInlineNodes(nodes: TipTapNodeJSON[] | undefined): strin
     .join('');
 }
 
+/** Language of the code block that shows broken frontmatter at the top of a note. */
+export const BROKEN_FRONTMATTER_LANGUAGE = 'yaml';
+
+/**
+ * Splits the block that shows broken frontmatter (see markdownToTipTapDoc) off the top of an
+ * editor document. `frontmatter` is its text exactly as it should be written ('---' to the
+ * closing '---'), or null when the note has no such block (an unclosed '---' is body text).
+ */
+export function splitBrokenFrontmatter(doc: TipTapDocJSON): {
+  frontmatter: string | null;
+  rest: TipTapNodeJSON[];
+} {
+  const first = doc.content[0];
+  if (first?.type === 'codeBlock' && first.attrs?.['language'] === BROKEN_FRONTMATTER_LANGUAGE) {
+    const text = getNodeRawText(first);
+    const lines = text.split('\n');
+    const last = lines[lines.length - 1];
+    if (lines.length >= 2 && lines[0] === '---' && (last === '---' || last === '...')) {
+      return { frontmatter: text, rest: doc.content.slice(1) };
+    }
+  }
+  return { frontmatter: null, rest: doc.content };
+}
+
 /**
  * Converts a markdown string into TipTap document JSON.
  */
@@ -178,14 +202,12 @@ export function markdownToTipTapDoc(source: string): TipTapDocJSON {
     if (block.type === 'frontmatter') {
       const fm = parseFrontmatter(source);
       if (fm.isBroken) {
-        // Broken frontmatter: shown as text in the editor
-        const lines = block.raw.split(/\r?\n/).filter((l) => l.length > 0);
-        for (const line of lines) {
-          content.push({
-            type: 'paragraph',
-            content: parseInlineMarkdown(line)
-          });
-        }
+        // Broken frontmatter: shown as it is, in one block, so it can be saved byte for byte
+        content.push({
+          type: 'codeBlock',
+          attrs: { language: BROKEN_FRONTMATTER_LANGUAGE },
+          content: [{ type: 'text', text: block.raw.replace(/\r?\n$/, '').replace(/\r\n/g, '\n') }]
+        });
       }
       // Valid frontmatter is preserved in raw format and rendered in Properties line under title
       continue;

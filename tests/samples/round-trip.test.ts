@@ -32,12 +32,10 @@ function readSample(filePath: string) {
 
 /**
  * Pushes a note through the real editor path: markdown -> editor document -> markdown ->
- * planSave, exactly as EditorHost saves it. A note whose frontmatter is broken is never
- * written by the editor (SCHEMA.md), so that case reports no plan.
+ * planSave, exactly as EditorHost saves it.
  */
 function saveThroughEditor(rawBytes: Uint8Array, text: string, mutate?: (doc: TipTapDocJSON) => void) {
   const fm = parseFrontmatter(text);
-  if (fm.isBroken) return null;
 
   const doc = markdownToTipTapDoc(text);
   mutate?.(doc);
@@ -48,7 +46,8 @@ function saveThroughEditor(rawBytes: Uint8Array, text: string, mutate?: (doc: Ti
     tags: fm.tags,
     status: fm.status,
     created: fm.created,
-    frontmatterRaw: fm.hasFrontmatter ? fm.raw : ''
+    frontmatterRaw: fm.hasFrontmatter && !fm.isBroken ? fm.raw : '',
+    hasBrokenFrontmatter: fm.isBroken
   });
 }
 
@@ -74,12 +73,12 @@ describe('M2 Round-Trip Check (The Sample-Note Check)', () => {
       const dropped = saveThroughEditor(rawBytes, text, (doc) => {
         doc.content.pop();
       });
-      expect(dropped?.unchanged).toBe(false);
+      expect(dropped.unchanged).toBe(false);
 
       const extended = saveThroughEditor(rawBytes, text, (doc) => {
         doc.content.push({ type: 'paragraph', content: [{ type: 'text', text: 'stray' }] });
       });
-      expect(extended?.unchanged).toBe(false);
+      expect(extended.unchanged).toBe(false);
     });
   });
 
@@ -90,12 +89,6 @@ describe('M2 Round-Trip Check (The Sample-Note Check)', () => {
       it(`sample note [${fileName}] remains byte-for-byte identical when unedited`, () => {
         const { rawBytes, text } = readSample(filePath);
         const plan = saveThroughEditor(rawBytes, text);
-
-        if (plan === null) {
-          // Broken frontmatter: the editor never writes the file at all
-          expect(parseFrontmatter(text).isBroken).toBe(true);
-          return;
-        }
 
         expect(plan.text).toBe(text);
         expect(Buffer.from(plan.bytes).equals(Buffer.from(rawBytes))).toBe(true);
@@ -111,11 +104,6 @@ describe('M2 Round-Trip Check (The Sample-Note Check)', () => {
 
       it(`sample note [${fileName}] isolates changes to the single edited block`, () => {
         const { rawBytes, text, hasBom } = readSample(filePath);
-        if (parseFrontmatter(text).isBroken) {
-          expect(saveThroughEditor(rawBytes, text)).toBeNull();
-          return;
-        }
-
         const blocks = blockSplitter(text);
         const lineEnding = text.includes('\r\n') ? '\r\n' : '\n';
         const hasFinalNewline = text.endsWith('\n');
@@ -158,9 +146,6 @@ describe('M2 Round-Trip Check (The Sample-Note Check)', () => {
         const plan = saveThroughEditor(rawBytes, text, (d) => {
           d.content[targetNodeIdx] = { type: 'paragraph', content: [{ type: 'text', text: editedBody }] };
         });
-        expect(plan).not.toBeNull();
-        if (!plan) return;
-
         // Expected: the original text with only that block replaced
         const isLastBlock = targetBlockIdx === blocks.length - 1;
         const replacement = isLastBlock && !hasFinalNewline ? editedBody : editedBody + lineEnding;

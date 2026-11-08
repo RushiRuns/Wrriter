@@ -164,14 +164,14 @@ Body text.`;
 
     it('shows broken frontmatter as raw text inside TipTap document', () => {
       const doc = markdownToTipTapDoc(brokenNote);
-      // The broken lines must be present as paragraphs in the doc content
-      const paragraphTexts = doc.content
-        .filter((n) => n.type === 'paragraph')
-        .map((n) => n.content?.[0]?.text ?? '');
+      // The broken frontmatter is shown exactly as it is, as one text block at the top
+      const first = doc.content[0];
+      expect(first?.type).toBe('codeBlock');
+      const shown = first?.content?.[0]?.text ?? '';
 
-      expect(paragraphTexts).toContain('---');
-      expect(paragraphTexts).toContain('tags: [unclosed bracket');
-      expect(paragraphTexts).toContain('status: broken');
+      expect(shown.startsWith('---')).toBe(true);
+      expect(shown).toContain('tags: [unclosed bracket');
+      expect(shown).toContain('status: broken');
     });
 
     it('leaves file completely untouched when updating broken frontmatter', () => {

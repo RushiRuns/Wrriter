@@ -413,13 +413,9 @@ export const EditorHost: React.FC<EditorHostProps> = ({
         return false;
       }
 
-      // Broken frontmatter: SCHEMA.md mandates file is left untouched
-      if (tab.isBrokenFrontmatter) {
-        return true;
-      }
-
-      // Add created timestamp to notes without it the next time note is saved for another reason (M3 Properties, Open Item 14)
-      if (!tab.created) {
+      // Add created timestamp to notes without it the next time note is saved for another reason (M3 Properties, Open Item 14).
+      // Broken frontmatter is never rewritten as properties, so it gets none.
+      if (!tab.created && !tab.isBrokenFrontmatter) {
         tab.created = formatCreatedDate();
       }
 
@@ -431,7 +427,8 @@ export const EditorHost: React.FC<EditorHostProps> = ({
         tags: tab.tags,
         status: tab.status,
         created: tab.created,
-        frontmatterRaw: tab.frontmatterRaw
+        frontmatterRaw: tab.frontmatterRaw,
+        hasBrokenFrontmatter: tab.isBrokenFrontmatter
       });
 
       if (plan.unchanged) {
@@ -486,6 +483,8 @@ export const EditorHost: React.FC<EditorHostProps> = ({
   const checkRenameOnLeave = useCallback(
     async (tab: TabSession): Promise<void> => {
       if (!tab.editorState) return;
+      // The top of a note with broken frontmatter is the frontmatter, not a title
+      if (tab.isBrokenFrontmatter) return;
 
       const firstLine = tab.editorState.doc.firstChild?.textContent ?? '';
       const newTitle = extractTitleFromFirstLine(firstLine);
@@ -552,6 +551,7 @@ export const EditorHost: React.FC<EditorHostProps> = ({
     const activeTab = tabsRef.current.get(activePathRef.current ?? '');
     if (!activeTab || activeTab.isBrokenFrontmatter) {
       setIsAddTagOpen(false);
+      if (activeTab) onNoticeRef.current?.('Fix the broken frontmatter at the top of the note before adding tags');
       return;
     }
 
@@ -601,6 +601,7 @@ export const EditorHost: React.FC<EditorHostProps> = ({
       const activeTab = tabsRef.current.get(activePathRef.current ?? '');
       if (!activeTab || activeTab.isBrokenFrontmatter) {
         setIsSetStatusOpen(false);
+        if (activeTab) onNoticeRef.current?.('Fix the broken frontmatter at the top of the note before setting a status');
         return;
       }
 
@@ -1219,7 +1220,7 @@ export const EditorHost: React.FC<EditorHostProps> = ({
             const fm = parseFrontmatter(rawText);
             if (fm.isBroken) {
               isBrokenFrontmatter = true;
-              onNoticeRef.current?.('Broken frontmatter; file left untouched');
+              onNoticeRef.current?.('Broken frontmatter: shown as text and kept as it is unless you edit it');
               tags = [];
               status = null;
               created = null;

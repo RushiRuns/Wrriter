@@ -376,7 +376,10 @@ export function markdownToTipTapDoc(source: string): TipTapDocJSON {
           else break;
         }
 
-        const taskMatch = line.match(/^[ \t]*(?:[-*+])[ \t]+\[([ xX/])\][ \t]*(.*)$/);
+        // Any single character can be a task state ([-], [?], [!], [>], [<] ...), as in Obsidian
+        const taskMatch =
+          line.match(/^[ \t]*(?:[-*+])[ \t]+\[([ xX/])\][ \t]*(.*)$/) ??
+          line.match(/^[ \t]*(?:[-*+])[ \t]+\[([^\s\]])\](?:[ \t]+(.*))?$/);
         const orderedMatch = line.match(/^[ \t]*(\d+)[.)][ \t]+(.*)$/);
         const bulletMatch = line.match(/^[ \t]*(?:[-*+])[ \t]+(.*)$/);
 
@@ -715,6 +718,14 @@ export function tipTapDocToMarkdown(doc: TipTapDocJSON): string {
   }
 
   return blocks.join('\n\n') + '\n';
+}
+
+/**
+ * The markdown the editor writes for one block of the original note. planSave compares this
+ * with the saved text to find blocks the edit did not touch and keep their original bytes.
+ */
+export function canonicalizeMarkdownBlock(raw: string): string {
+  return tipTapDocToMarkdown(markdownToTipTapDoc(raw));
 }
 
 function serializeBlockquote(node: TipTapNodeJSON): string {

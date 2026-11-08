@@ -45,7 +45,7 @@ import { FloatingToolbar } from '../components/FloatingToolbar';
 import { ContextMenu } from '../components/menu/ContextMenu';
 import { TabStrip } from '../components/TabStrip';
 import { PopOutIcon } from '../components/icons';
-import { markdownToTipTapDoc, tipTapDocToMarkdown } from './markdown-converter';
+import { canonicalizeMarkdownBlock, markdownToTipTapDoc, tipTapDocToMarkdown } from './markdown-converter';
 import { planSave, encodeUtf8 } from '../../shared/markdown/save';
 import { parseFrontmatter, updateFrontmatter, formatCreatedDate } from '../../shared/domain/frontmatter';
 import { parseTagsInput } from '../../shared/domain/tags';
@@ -444,7 +444,7 @@ export const EditorHost: React.FC<EditorHostProps> = ({
       }
 
       setIsSaving(true);
-      const plan = planSave(tab.originalBytes, fullMarkdown);
+      const plan = planSave(tab.originalBytes, fullMarkdown, { canonicalize: canonicalizeMarkdownBlock });
 
       if (plan.unchanged) {
         tab.isDirty = false;

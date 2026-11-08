@@ -7,6 +7,16 @@ export interface OriginalNoteDescriptor {
   readonly hasFinalNewline?: boolean | undefined;
 }
 
+export interface PlanSaveOptions {
+  /**
+   * Returns the markdown the editor would write for an original block. The editor
+   * re-serializes every block (`***` becomes `---`, `*` bullets become `-`, table delimiters
+   * are re-spaced ...), so an original block counts as untouched when its canonical form
+   * equals the edited block, and then the original bytes are kept.
+   */
+  readonly canonicalize?: ((raw: string) => string) | undefined;
+}
+
 export interface SavePlan {
   readonly unchanged: boolean;
   readonly text: string;
@@ -111,10 +121,12 @@ function areUint8ArraysEqual(a: Uint8Array, b: Uint8Array): boolean {
  * 3. Preserves presence or absence of final newline.
  * 4. Preserves UTF-8 BOM if original had it.
  * 5. Returns unchanged: true if final bytes match original bytes.
+ * 6. Keeps the original blank-line gaps between blocks the edit did not separate.
  */
 export function planSave(
   original: Uint8Array | string | OriginalNoteDescriptor,
-  edited: string | readonly MarkdownBlock[]
+  edited: string | readonly MarkdownBlock[],
+  options: PlanSaveOptions = {}
 ): SavePlan {
   let origText: string;
   let hasBom = false;
@@ -160,82 +172,9 @@ export function planSave(
       };
     }
 
-    const origBlocks = blockSplitter(origText);
-    const editedBlocks = blockSplitter(edited);
-
-    // Block-level diffing to preserve unedited blocks byte-for-byte
-    const assembledBlocks: string[] = [];
-    let origIdx = 0;
-    let editIdx = 0;
-
-    while (origIdx < origBlocks.length && editIdx < editedBlocks.length) {
-      const origB = origBlocks[origIdx];
-      const editB = editedBlocks[editIdx];
-
-      if (!origB || !editB) break;
-
-      if (origB.type === editB.type) {
-        if (origB.raw === editB.raw) {
-          // Exactly identical block: preserve original raw slice 100%
-          assembledBlocks.push(origB.raw);
-          origIdx++;
-          editIdx++;
-        } else {
-          // Block content modified
-          assembledBlocks.push(editB.raw);
-          changedBlockCount++;
-          origIdx++;
-          editIdx++;
-        }
-      } else {
-        // Structural change (block added, removed or reordered)
-        // Find next alignment match
-        let foundOrig = -1;
-        let foundEdit = -1;
-
-        for (let o = origIdx; o < Math.min(origIdx + 5, origBlocks.length); o++) {
-          for (let e = editIdx; e < Math.min(editIdx + 5, editedBlocks.length); e++) {
-            const ob = origBlocks[o];
-            const eb = editedBlocks[e];
-            if (ob && eb && ob.type === eb.type && ob.raw === eb.raw) {
-              foundOrig = o;
-              foundEdit = e;
-              break;
-            }
-          }
-          if (foundOrig !== -1) break;
-        }
-
-        if (foundOrig !== -1 && foundEdit !== -1) {
-          // Emit changed edited blocks up to foundEdit
-          for (let e = editIdx; e < foundEdit; e++) {
-            const b = editedBlocks[e];
-            if (b) {
-              assembledBlocks.push(b.raw);
-              changedBlockCount++;
-            }
-          }
-          origIdx = foundOrig;
-          editIdx = foundEdit;
-        } else {
-          assembledBlocks.push(editB.raw);
-          changedBlockCount++;
-          origIdx++;
-          editIdx++;
-        }
-      }
-    }
-
-    // Append any trailing edited blocks
-    while (editIdx < editedBlocks.length) {
-      const b = editedBlocks[editIdx++];
-      if (b) {
-        assembledBlocks.push(b.raw);
-        changedBlockCount++;
-      }
-    }
-
-    finalRawText = assembledBlocks.join('');
+    const merged = mergeEditedText(origText, edited, lineEnding, options.canonicalize);
+    finalRawText = merged.text;
+    changedBlockCount = merged.changedBlockCount;
   } else {
     // Array of blocks passed directly
     finalRawText = edited.map((b) => b.raw).join('');
@@ -250,12 +189,12 @@ export function planSave(
     }
   }
 
-  // 1. Harmonize line endings if original had CRLF
+  // 1. Harmonize line endings. The string branch already normalized only the text it wrote
+  // itself, so original blocks that were kept stay byte-for-byte. Directly supplied blocks
+  // are normalized as a whole.
   let normalizedText = finalRawText;
-  if (lineEnding === '\r\n') {
-    normalizedText = normalizedText.replace(/(?<!\r)\n/g, '\r\n');
-  } else {
-    normalizedText = normalizedText.replace(/\r\n/g, '\n');
+  if (typeof edited !== 'string') {
+    normalizedText = normalizeLineEndings(normalizedText, lineEnding);
   }
 
   // 2. Final newline handling
@@ -293,6 +232,208 @@ export function planSave(
     hasBom,
     hasFinalNewline
   };
+}
+
+function normalizeLineEndings(text: string, lineEnding: '\r\n' | '\n'): string {
+  if (lineEnding === '\r\n') return text.replace(/(?<!\r)\n/g, '\r\n');
+  return text.replace(/\r\n/g, '\n');
+}
+
+function stripTrailingEol(text: string): string {
+  return text.replace(/\r\n|\r|\n/g, '\n').replace(/\n+$/, '');
+}
+
+interface SequenceItem {
+  readonly block: MarkdownBlock;
+  /** Raw text of the blank lines that follow this block ('' when none). */
+  readonly gap: string;
+}
+
+interface BlockSequence {
+  /** Blank lines before the first block. */
+  readonly lead: string;
+  readonly items: readonly SequenceItem[];
+}
+
+function toSequence(blocks: readonly MarkdownBlock[]): BlockSequence {
+  let lead = '';
+  const items: SequenceItem[] = [];
+  for (const block of blocks) {
+    if (block.type === 'blank_lines') {
+      const last = items[items.length - 1];
+      if (last) {
+        items[items.length - 1] = { block: last.block, gap: last.gap + block.raw };
+      } else {
+        lead += block.raw;
+      }
+    } else {
+      items.push({ block, gap: '' });
+    }
+  }
+  return { lead, items };
+}
+
+const MAX_LCS_CELLS = 4_000_000;
+
+/**
+ * Pairs edited blocks with original blocks. `exact[j]` is true when edited block j is
+ * unchanged from original block `pair[j]`; a pair that is not exact is an edited block.
+ * -1 means the block is new.
+ */
+function alignBlocks(
+  origKeys: readonly string[],
+  editKeys: readonly string[]
+): { pair: number[]; exact: boolean[] } {
+  const n = origKeys.length;
+  const m = editKeys.length;
+  const pair: number[] = new Array<number>(m).fill(-1);
+  const exact: boolean[] = new Array<boolean>(m).fill(false);
+
+  let prefix = 0;
+  while (prefix < n && prefix < m && origKeys[prefix] === editKeys[prefix]) {
+    pair[prefix] = prefix;
+    exact[prefix] = true;
+    prefix++;
+  }
+  let suffix = 0;
+  while (
+    suffix < n - prefix &&
+    suffix < m - prefix &&
+    origKeys[n - 1 - suffix] === editKeys[m - 1 - suffix]
+  ) {
+    pair[m - 1 - suffix] = n - 1 - suffix;
+    exact[m - 1 - suffix] = true;
+    suffix++;
+  }
+
+  const oStart = prefix;
+  const oEnd = n - suffix;
+  const eStart = prefix;
+  const eEnd = m - suffix;
+  const on = oEnd - oStart;
+  const en = eEnd - eStart;
+
+  // Longest common subsequence of the middle part, when it is small enough to compute
+  const anchors: Array<[number, number]> = [];
+  if (on > 0 && en > 0 && on * en <= MAX_LCS_CELLS) {
+    const width = en + 1;
+    const table = new Uint16Array((on + 1) * width);
+    for (let i = on - 1; i >= 0; i--) {
+      for (let j = en - 1; j >= 0; j--) {
+        table[i * width + j] =
+          origKeys[oStart + i] === editKeys[eStart + j]
+            ? (table[(i + 1) * width + j + 1] ?? 0) + 1
+            : Math.max(table[(i + 1) * width + j] ?? 0, table[i * width + j + 1] ?? 0);
+      }
+    }
+    let i = 0;
+    let j = 0;
+    while (i < on && j < en) {
+      if (origKeys[oStart + i] === editKeys[eStart + j]) {
+        anchors.push([oStart + i, eStart + j]);
+        i++;
+        j++;
+      } else if ((table[(i + 1) * width + j] ?? 0) >= (table[i * width + j + 1] ?? 0)) {
+        i++;
+      } else {
+        j++;
+      }
+    }
+  }
+  for (const [o, e] of anchors) {
+    pair[e] = o;
+    exact[e] = true;
+  }
+
+  // Between anchors, pair what is left by position: those are the edited blocks
+  const bounds: Array<[number, number]> = [...anchors, [oEnd, eEnd]];
+  let prevO = oStart - 1;
+  let prevE = eStart - 1;
+  for (const [o, e] of bounds) {
+    const count = Math.min(o - prevO - 1, e - prevE - 1);
+    for (let k = 1; k <= count; k++) {
+      pair[prevE + k] = prevO + k;
+    }
+    prevO = o;
+    prevE = e;
+  }
+
+  return { pair, exact };
+}
+
+/**
+ * Builds the text to write from the original note and the editor's serialization.
+ * Blocks the edit did not change keep their original bytes, and so do the blank lines
+ * between blocks, so only the edited blocks are rewritten.
+ */
+function mergeEditedText(
+  origText: string,
+  edited: string,
+  lineEnding: '\r\n' | '\n',
+  canonicalize: ((raw: string) => string) | undefined
+): { text: string; changedBlockCount: number } {
+  const orig = toSequence(blockSplitter(origText));
+  const edit = toSequence(blockSplitter(edited));
+
+  const origKeys = orig.items.map((item) => {
+    const raw = item.block.type !== 'frontmatter' && canonicalize ? canonicalize(item.block.raw) : item.block.raw;
+    return stripTrailingEol(raw);
+  });
+  const editKeys = edit.items.map((item) => stripTrailingEol(item.block.raw));
+
+  const { pair, exact } = alignBlocks(origKeys, editKeys);
+
+  const pairedOrig = new Set<number>();
+  for (const p of pair) {
+    if (p >= 0) pairedOrig.add(p);
+  }
+  // Original blocks that no longer exist count as changes too
+  let changedBlockCount = orig.items.length - pairedOrig.size;
+
+  const isDefaultGap = (gap: string, type: MarkdownBlock['type']): boolean => {
+    const normalized = gap.replace(/\r\n|\r/g, '\n');
+    return type === 'frontmatter' ? normalized === '' : normalized === '\n';
+  };
+
+  let out = pair[0] === 0 ? orig.lead : normalizeLineEndings(edit.lead, lineEnding);
+
+  for (let j = 0; j < edit.items.length; j++) {
+    const item = edit.items[j];
+    if (!item) continue;
+    const p = pair[j] ?? -1;
+    const origItem = p >= 0 ? orig.items[p] : undefined;
+    const isLast = j === edit.items.length - 1;
+
+    let raw: string;
+    if (exact[j] && origItem) {
+      raw = origItem.block.raw;
+    } else {
+      raw = normalizeLineEndings(item.block.raw, lineEnding);
+      changedBlockCount++;
+    }
+
+    let gap: string;
+    if (!isLast) {
+      // Blocks that were neighbours in the original keep the original gap. The editor
+      // writes one blank line between every pair of blocks, so any other gap was typed.
+      gap =
+        origItem && pair[j + 1] === p + 1 && isDefaultGap(item.gap, item.block.type)
+          ? origItem.gap
+          : normalizeLineEndings(item.gap, lineEnding);
+    } else {
+      gap =
+        origItem && p === orig.items.length - 1 && item.gap === ''
+          ? origItem.gap
+          : normalizeLineEndings(item.gap, lineEnding);
+    }
+
+    if (!isLast && !/[\r\n]$/.test(raw)) {
+      raw += lineEnding;
+    }
+    out += raw + gap;
+  }
+
+  return { text: out, changedBlockCount };
 }
 
 function concatUint8Arrays(a: Uint8Array, b: Uint8Array): Uint8Array {

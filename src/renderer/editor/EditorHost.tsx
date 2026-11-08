@@ -110,10 +110,12 @@ export function toggleTaskItemTransaction(
   nodePos: number,
   currentAttrs: Record<string, any>
 ): Transaction {
+  const nextChecked = !currentAttrs['checked'];
   return tr
     .setNodeMarkup(nodePos, undefined, {
       ...currentAttrs,
-      checked: !currentAttrs['checked']
+      checked: nextChecked,
+      stateChar: nextChecked ? 'x' : ' '
     })
     .setMeta('addToHistory', false);
 }

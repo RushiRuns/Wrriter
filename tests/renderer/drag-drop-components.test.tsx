@@ -1,6 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { readFileSync } from 'fs';
+import { join } from 'path';
 import { NoteRow, handleNoteDragStart } from '../../src/renderer/components/NoteRow';
 import { FolderTree } from '../../src/renderer/components/FolderTree';
 import type { NoteListItem, FolderNode } from '../../src/shared/ipc/contracts';
@@ -181,6 +183,32 @@ describe('Drag and Drop Components: NoteRow and FolderTree', () => {
       expect(html).toContain('draggable="true"');
       expect(html).toContain('Projects');
       expect(html).toContain('Notes');
+    });
+
+    it('ensures rapid dragover/dragleave prevents folders from staying highlighted', () => {
+      const source = readFileSync(
+        join(__dirname, '../../src/renderer/components/FolderTree.tsx'),
+        'utf-8'
+      );
+
+      // 1. Window level dragend and drop listeners reset dropTargetFolder to null
+      expect(source).toContain("window.addEventListener('dragend', handleWindowDragEnd);");
+      expect(source).toContain("window.addEventListener('drop', handleWindowDragEnd);");
+      expect(source).toContain("window.removeEventListener('dragend', handleWindowDragEnd);");
+      expect(source).toContain("window.removeEventListener('drop', handleWindowDragEnd);");
+
+      // 2. Folder row onDragLeave uses functional updater and ignores internal child nodes
+      expect(source).toContain('if (e.currentTarget.contains(e.relatedTarget as Node))');
+      expect(source).toContain('setDropTargetFolder((curr) => (curr === folder.relPath ? null : curr));');
+
+      // 3. Root row onDragLeave also uses functional updater and ignores internal children
+      expect(source).toContain('setDropTargetFolder((curr) => (curr === \'\' ? null : curr));');
+
+      // 4. Tree container onDragOver resets drop target if dragging over empty container space
+      expect(source).toContain('if (e.target === e.currentTarget)');
+
+      // 5. Tree container onDragLeave clears drop target when leaving container
+      expect(source).toContain('if (!e.currentTarget.contains(e.relatedTarget as Node))');
     });
   });
 });

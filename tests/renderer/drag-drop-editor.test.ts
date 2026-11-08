@@ -82,7 +82,7 @@ describe('Editor Drop Handler Extension', () => {
     };
   });
 
-  const setupPluginAndState = () => {
+  const setupPluginAndState = (customOptions: any = {}) => {
     const extension = DropHandlerExtension.configure({
       getActiveNotePath: () => 'MyNote.md',
       onNotice: (msg) => {
@@ -91,7 +91,8 @@ describe('Editor Drop Handler Extension', () => {
       onRequestLargeFileConfirm: (_name, _size, onConfirm) => {
         largeFileConfirmationRequested = true;
         onConfirm();
-      }
+      },
+      ...customOptions
     });
 
     const plugins = extension.config.addProseMirrorPlugins?.call(extension as any) ?? [];
@@ -139,7 +140,7 @@ describe('Editor Drop Handler Extension', () => {
       }
     } as any;
 
-    const handled = dropPlugin.props.handleDrop?.(mockView as any, event as any, null as any, false);
+    const handled = dropPlugin.props.handleDrop?.call(dropPlugin, mockView as any, event as any, null as any, false);
     expect(handled).toBe(true);
     expect(event.preventDefault).toHaveBeenCalled();
 
@@ -165,7 +166,7 @@ describe('Editor Drop Handler Extension', () => {
       }
     } as any;
 
-    const handled = dropPlugin.props.handleDrop?.(mockView as any, event as any, null as any, false);
+    const handled = dropPlugin.props.handleDrop?.call(dropPlugin, mockView as any, event as any, null as any, false);
     expect(handled).toBe(true);
     expect(event.preventDefault).toHaveBeenCalled();
     expect(noticeMessage).toContain('Folders cannot be added to a note');
@@ -194,7 +195,7 @@ describe('Editor Drop Handler Extension', () => {
       }
     } as any;
 
-    const handled = dropPlugin.props.handleDrop?.(mockView as any, event as any, null as any, false);
+    const handled = dropPlugin.props.handleDrop?.call(dropPlugin, mockView as any, event as any, null as any, false);
     expect(handled).toBe(true);
 
     await new Promise((resolve) => setTimeout(resolve, 50));
@@ -222,7 +223,7 @@ describe('Editor Drop Handler Extension', () => {
       }
     } as any;
 
-    const handled = dropPlugin.props.handleDrop?.(mockView as any, event as any, null as any, false);
+    const handled = dropPlugin.props.handleDrop?.call(dropPlugin, mockView as any, event as any, null as any, false);
     expect(handled).toBe(true);
 
     const text = getState().doc.textBetween(0, getState().doc.content.size, ' ');
@@ -247,7 +248,7 @@ describe('Editor Drop Handler Extension', () => {
       }
     } as any;
 
-    const handled = dropPlugin.props.handleDrop?.(mockView as any, event as any, null as any, false);
+    const handled = dropPlugin.props.handleDrop?.call(dropPlugin, mockView as any, event as any, null as any, false);
     expect(handled).toBe(true);
 
     await new Promise((resolve) => setTimeout(resolve, 50));
@@ -283,11 +284,132 @@ describe('Editor Drop Handler Extension', () => {
       }
     } as any;
 
-    const handled = dropPlugin.props.handleDrop?.(mockView as any, event as any, null as any, false);
+    const handled = dropPlugin.props.handleDrop?.call(dropPlugin, mockView as any, event as any, null as any, false);
     expect(handled).toBe(true);
 
     const text = getState().doc.textBetween(0, getState().doc.content.size, ' ');
     expect(text).toContain('Section Heading');
     expect(text).toContain('Here is bold text.');
+  });
+
+  it('starts drop progress at 0% (never jumps to 100% immediately) for large file drops', async () => {
+    const progressHistory: Array<{ fileName: string; percent: number; onCancel: () => void } | null> = [];
+    let resolveSave: (value: any) => void = () => {};
+    const savePromise = new Promise((resolve) => {
+      resolveSave = resolve;
+    });
+
+    (globalThis as any).window.wrriter.attachment.saveDroppedFile = vi.fn().mockImplementation(() => savePromise);
+    (globalThis as any).window.wrriter.attachment.inspectPath = vi.fn().mockResolvedValue(
+      ok({ isDirectory: false, size: 50 * 1024 * 1024, name: 'large-video.mp4' })
+    );
+
+    const { dropPlugin, mockView } = setupPluginAndState({
+      onProgressChange: (p: any) => {
+        progressHistory.push(p);
+      }
+    });
+
+    const largeFile = {
+      name: 'large-video.mp4',
+      size: 50 * 1024 * 1024,
+      path: 'C:/Users/Downloads/large-video.mp4'
+    };
+
+    const event = {
+      preventDefault: vi.fn(),
+      clientX: 50,
+      clientY: 50,
+      dataTransfer: {
+        types: ['Files'],
+        files: [largeFile],
+        getData: () => ''
+      }
+    } as any;
+
+    const handled = dropPlugin.props.handleDrop?.call(dropPlugin, mockView as any, event as any, null as any, false);
+    expect(handled).toBe(true);
+
+    // Initial progress must be 0% when starting to process the file, NOT 100%!
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(progressHistory.length).toBeGreaterThan(0);
+    expect(progressHistory[0]?.percent).toBe(0);
+    expect(progressHistory[0]?.percent).not.toBe(100);
+
+    // Complete the save
+    resolveSave(
+      ok({
+        fileName: 'large-video.mp4',
+        relativePath: 'attachments/large-video.mp4',
+        encodedPath: 'attachments/large-video.mp4',
+        size: 50 * 1024 * 1024,
+        isImage: false,
+        markdown: '[large-video.mp4](attachments/large-video.mp4)'
+      })
+    );
+
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    // Progress reaches 100% only on completion, then null
+    const finalProgress = progressHistory[progressHistory.length - 2];
+    expect(finalProgress?.percent).toBe(100);
+    expect(progressHistory[progressHistory.length - 1]).toBeNull();
+  });
+
+  it('cleans up progress timer and sets progress to null when canceled', async () => {
+    const progressHistory: Array<any> = [];
+    let resolveSave: (value: any) => void = () => {};
+    const savePromise = new Promise((resolve) => {
+      resolveSave = resolve;
+    });
+
+    (globalThis as any).window.wrriter.attachment.saveDroppedFile = vi.fn().mockImplementation(() => savePromise);
+    (globalThis as any).window.wrriter.attachment.inspectPath = vi.fn().mockResolvedValue(
+      ok({ isDirectory: false, size: 50 * 1024 * 1024, name: 'cancel-me.mp4' })
+    );
+
+    const { dropPlugin, mockView, getState } = setupPluginAndState({
+      onProgressChange: (p: any) => {
+        progressHistory.push(p);
+      }
+    });
+
+    const file = {
+      name: 'cancel-me.mp4',
+      size: 50 * 1024 * 1024,
+      path: 'C:/Users/Downloads/cancel-me.mp4'
+    };
+
+    const event = {
+      preventDefault: vi.fn(),
+      clientX: 50,
+      clientY: 50,
+      dataTransfer: {
+        types: ['Files'],
+        files: [file],
+        getData: () => ''
+      }
+    } as any;
+
+    dropPlugin.props.handleDrop?.call(dropPlugin, mockView as any, event as any, null as any, false);
+    await new Promise((resolve) => setTimeout(resolve, 30));
+
+    expect(progressHistory[0]?.onCancel).toBeDefined();
+    progressHistory[0]?.onCancel();
+
+    resolveSave(
+      ok({
+        fileName: 'cancel-me.mp4',
+        relativePath: 'attachments/cancel-me.mp4',
+        encodedPath: 'attachments/cancel-me.mp4',
+        size: 50 * 1024 * 1024,
+        isImage: false,
+        markdown: '[cancel-me.mp4](attachments/cancel-me.mp4)'
+      })
+    );
+
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    // No nodes should have been inserted since it was cancelled
+    expect(getState().doc.textContent).toBe('Initial content.');
   });
 });

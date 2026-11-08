@@ -120,6 +120,12 @@ export const FolderTree: React.FC<FolderTreeProps> = ({
     window.addEventListener('keydown', handleKeyDown);
     window.addEventListener('wrriter:close-all-menus', handleCloseAll);
 
+    const handleWindowDragEnd = () => {
+      setDropTargetFolder(null);
+    };
+    window.addEventListener('dragend', handleWindowDragEnd);
+    window.addEventListener('drop', handleWindowDragEnd);
+
     const handleMoveFolderDialogEvent = () => {
       if (selectedFolder) {
         const findFolder = (list: readonly FolderNode[]): FolderNode | null => {
@@ -146,6 +152,8 @@ export const FolderTree: React.FC<FolderTreeProps> = ({
       window.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('wrriter:close-all-menus', handleCloseAll);
       window.removeEventListener('wrriter:move-folder-dialog', handleMoveFolderDialogEvent);
+      window.removeEventListener('dragend', handleWindowDragEnd);
+      window.removeEventListener('drop', handleWindowDragEnd);
     };
   }, [folders, selectedFolder]);
 
@@ -494,10 +502,11 @@ export const FolderTree: React.FC<FolderTreeProps> = ({
               setDropTargetFolder(folder.relPath);
             }
           }}
-          onDragLeave={() => {
-            if (dropTargetFolder === folder.relPath) {
-              setDropTargetFolder(null);
+          onDragLeave={(e) => {
+            if (e.currentTarget.contains(e.relatedTarget as Node)) {
+              return;
             }
+            setDropTargetFolder((curr) => (curr === folder.relPath ? null : curr));
           }}
           onDrop={(e) => handleDropOnFolder(e, folder.relPath)}
           style={{
@@ -651,6 +660,14 @@ export const FolderTree: React.FC<FolderTreeProps> = ({
             e.dataTransfer.types.includes('Files')
           ) {
             e.preventDefault();
+            if (e.target === e.currentTarget) {
+              setDropTargetFolder(null);
+            }
+          }
+        }}
+        onDragLeave={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+            setDropTargetFolder(null);
           }
         }}
         onDrop={(e) => handleDropOnFolder(e, '')}
@@ -678,10 +695,11 @@ export const FolderTree: React.FC<FolderTreeProps> = ({
               setDropTargetFolder('');
             }
           }}
-          onDragLeave={() => {
-            if (dropTargetFolder === '') {
-              setDropTargetFolder(null);
+          onDragLeave={(e) => {
+            if (e.currentTarget.contains(e.relatedTarget as Node)) {
+              return;
             }
+            setDropTargetFolder((curr) => (curr === '' ? null : curr));
           }}
           onDrop={(e) => handleDropOnFolder(e, '')}
           onClick={() => onSelectFolder(null)}

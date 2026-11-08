@@ -519,23 +519,50 @@ export const DropHandlerExtension = Extension.create<DropHandlerOptions>({
                 const processFiles = async (itemsToSave: typeof nonDirItems) => {
                   const nodesToInsert: any[] = [];
                   let isAborted = false;
+                  let progressTimer: any = null;
 
                   const cancelProgress = () => {
                     isAborted = true;
+                    if (progressTimer) {
+                      clearInterval(progressTimer);
+                      progressTimer = null;
+                    }
                     options.onProgressChange?.(null);
                   };
 
                   for (let i = 0; i < itemsToSave.length; i++) {
                     if (isAborted) break;
                     const item = itemsToSave[i]!;
+                    const basePercent = Math.round((i / itemsToSave.length) * 100);
+                    const targetPercent = Math.round(((i + 1) / itemsToSave.length) * 100);
+                    const shouldShowProgress = item.size > 20 * 1024 * 1024 || itemsToSave.length > 1;
 
-                    // Show progress for large files (> 20 MB)
-                    if (item.size > 20 * 1024 * 1024) {
+                    if (shouldShowProgress) {
+                      let currentProgress = basePercent;
                       options.onProgressChange?.({
                         fileName: item.name,
-                        percent: Math.round(((i + 1) / itemsToSave.length) * 100),
+                        percent: currentProgress,
                         onCancel: cancelProgress
                       });
+
+                      const maxSimulated = basePercent + Math.round((targetPercent - basePercent) * 0.9);
+                      progressTimer = setInterval(() => {
+                        if (isAborted) {
+                          if (progressTimer) {
+                            clearInterval(progressTimer);
+                            progressTimer = null;
+                          }
+                          return;
+                        }
+                        if (currentProgress < maxSimulated) {
+                          currentProgress = Math.min(maxSimulated, currentProgress + 5);
+                          options.onProgressChange?.({
+                            fileName: item.name,
+                            percent: currentProgress,
+                            onCancel: cancelProgress
+                          });
+                        }
+                      }, 150);
                     }
 
                     try {
@@ -590,6 +617,18 @@ export const DropHandlerExtension = Extension.create<DropHandlerOptions>({
                       }
                     } catch {
                       // Skip failed item
+                    } finally {
+                      if (progressTimer) {
+                        clearInterval(progressTimer);
+                        progressTimer = null;
+                      }
+                      if (!isAborted && shouldShowProgress) {
+                        options.onProgressChange?.({
+                          fileName: item.name,
+                          percent: targetPercent,
+                          onCancel: cancelProgress
+                        });
+                      }
                     }
                   }
 

@@ -278,16 +278,18 @@ export const TaskItemNode = Node.create({
   addAttributes() {
     return {
       checked: {
-        default: false
+        default: false,
+        keepOnSplit: false
       },
       stateChar: {
-        default: ' '
+        default: ' ',
+        keepOnSplit: false
       }
     };
   },
   addKeyboardShortcuts() {
     return {
-      Enter: () => this.editor.commands.splitListItem(this.name, { checked: false }),
+      Enter: () => this.editor.commands.splitListItem(this.name, { checked: false, stateChar: ' ' }),
       Tab: () => this.editor.commands.sinkListItem(this.name),
       'Shift-Tab': () => this.editor.commands.liftListItem(this.name)
     };

@@ -132,6 +132,15 @@ describe('FolderService', () => {
     if (!collideRes.ok) {
       expect(collideRes.error.kind).toBe('ruleViolation');
     }
+
+    // 4. Refuses moving folder into itself or its own subfolder
+    await folderService.createFolder(tmpVault, 'ParentFolder');
+    await folderService.createFolder(tmpVault, 'ParentFolder/SubFolder');
+    const moveIntoSubRes = await folderService.renameFolder(tmpVault, 'ParentFolder', 'ParentFolder/SubFolder/ParentFolder');
+    expect(moveIntoSubRes.ok).toBe(false);
+    if (!moveIntoSubRes.ok) {
+      expect(moveIntoSubRes.error.kind).toBe('ruleViolation');
+    }
   });
 
   it('deletes folder by sending it to Recycle Bin and reporting note count', async () => {

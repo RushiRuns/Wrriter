@@ -712,20 +712,11 @@ export const MainWindow: React.FC = () => {
 
   // Show in Explorer action
   const handleShowInExplorer = (notePath: string) => {
-    console.log('[DEBUG-RENDERER][EXPLORER] handleShowInExplorer called with notePath:', notePath);
     setNoteContextMenu(null);
     if (window.wrriter?.vault?.showInExplorer) {
-      console.log('[DEBUG-RENDERER][EXPLORER] calling window.wrriter.vault.showInExplorer({ path: notePath, vaultId: activeVault?.vaultId })...');
-      void window.wrriter.vault.showInExplorer({ path: notePath, vaultId: activeVault?.vaultId }).then((res: any) => {
-        console.log('[DEBUG-RENDERER][EXPLORER] vault.showInExplorer response:', JSON.stringify(res));
-      }).catch((err: any) => {
-        console.error('[DEBUG-RENDERER][EXPLORER] vault.showInExplorer rejected:', err);
-      });
+      void window.wrriter.vault.showInExplorer({ path: notePath, vaultId: activeVault?.vaultId });
     } else if (window.wrriter?.showItemInFolder) {
-      console.log('[DEBUG-RENDERER][EXPLORER] calling window.wrriter.showItemInFolder...');
       void window.wrriter.showItemInFolder(notePath);
-    } else {
-      console.warn('[DEBUG-RENDERER][EXPLORER] neither showInExplorer nor showItemInFolder is available!');
     }
   };
 
@@ -1460,14 +1451,6 @@ export const MainWindow: React.FC = () => {
             void window.wrriter.app.openLogFolder();
           }
         }
-      },
-      {
-        id: 'wrriter:open-settings',
-        title: 'Open settings',
-        category: 'Settings',
-        shortcut: 'Ctrl+,',
-        keywords: ['preferences', 'options'],
-        run: () => setSettingsOpen(true)
       },
       {
         id: 'settings:open',

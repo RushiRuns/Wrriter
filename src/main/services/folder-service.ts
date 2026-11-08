@@ -158,6 +158,16 @@ export class FolderService {
   async renameFolder(vaultRoot: string, oldRelPath: string, newRelPath: string): Promise<Result<void>> {
     const normalizedOld = oldRelPath.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
     const normalizedNew = newRelPath.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+
+    const normOldLower = normalizedOld.toLowerCase();
+    const normNewLower = normalizedNew.toLowerCase();
+    if (normNewLower === normOldLower || normNewLower.startsWith(normOldLower + '/')) {
+      return err({
+        kind: 'ruleViolation',
+        rule: 'Cannot move a folder into itself or its own subfolder'
+      });
+    }
+
     const segments = normalizedNew.split('/');
     for (const seg of segments) {
       const segErr = getFileNameValidationError(seg);

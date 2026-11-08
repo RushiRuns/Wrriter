@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { FolderTree } from '../../src/renderer/components/FolderTree';
+import { FolderTree, getEligibleFolderDestinations } from '../../src/renderer/components/FolderTree';
 import { commandRegistry } from '../../src/renderer/palette/command-registry';
 import { SHORTCUTS, matchesShortcut } from '../../src/shared/shortcuts';
 import type { FolderNode, NoteListItem } from '../../src/shared/ipc/contracts';
@@ -135,6 +135,97 @@ describe('No-Drag Reordering and Moving (SYSTEM.md: Drag is never the only way)'
       expect(html).toContain('Work');
       expect(html).toContain('Personal');
       expect(html).toContain('Notes');
+    });
+
+    it('filters out self, own subfolders, and parent from eligible folder destinations', () => {
+      const nestedFolders: FolderNode[] = [
+        {
+          name: 'Work',
+          relPath: 'Work',
+          parentPath: '',
+          children: [
+            {
+              name: 'Projects',
+              relPath: 'Work/Projects',
+              parentPath: 'Work',
+              children: [
+                {
+                  name: 'Alpha',
+                  relPath: 'Work/Projects/Alpha',
+                  parentPath: 'Work/Projects',
+                  children: [],
+                  noteCount: 1
+                }
+              ],
+              noteCount: 2
+            },
+            {
+              name: 'Misc',
+              relPath: 'Work/Misc',
+              parentPath: 'Work',
+              children: [],
+              noteCount: 1
+            }
+          ],
+          noteCount: 5
+        },
+        {
+          name: 'Personal',
+          relPath: 'Personal',
+          parentPath: '',
+          children: [],
+          noteCount: 3
+        }
+      ];
+
+      // Moving 'Work': neither Work itself nor its subfolders (Projects, Alpha, Misc) should be destinations
+      const workNode = nestedFolders[0]!;
+      const workDestinations = getEligibleFolderDestinations(nestedFolders, workNode);
+      expect(workDestinations.map((d) => d.relPath)).toEqual(['Personal']);
+
+      // Moving 'Work/Projects': cannot move to self (Work/Projects), its subfolder (Work/Projects/Alpha), or current parent (Work)
+      const projectsNode = workNode.children[0]!;
+      const projectsDestinations = getEligibleFolderDestinations(nestedFolders, projectsNode);
+      expect(projectsDestinations.map((d) => d.relPath)).toEqual(['Work/Misc', 'Personal']);
+    });
+
+    it('filters out subfolders even when paths contain Windows backslashes or casing variations', () => {
+      const windowsFolders: FolderNode[] = [
+        {
+          name: 'Work',
+          relPath: 'Work',
+          parentPath: '',
+          children: [
+            {
+              name: 'Projects',
+              relPath: 'Work\\Projects',
+              parentPath: 'Work',
+              children: [
+                {
+                  name: 'Alpha',
+                  relPath: 'work/projects/alpha',
+                  parentPath: 'Work\\Projects',
+                  children: [],
+                  noteCount: 1
+                }
+              ],
+              noteCount: 2
+            }
+          ],
+          noteCount: 3
+        },
+        {
+          name: 'Archive',
+          relPath: 'Archive',
+          parentPath: '',
+          children: [],
+          noteCount: 0
+        }
+      ];
+
+      const workNode = windowsFolders[0]!;
+      const dests = getEligibleFolderDestinations(windowsFolders, workNode);
+      expect(dests.map((d) => d.relPath)).toEqual(['Archive']);
     });
   });
 });

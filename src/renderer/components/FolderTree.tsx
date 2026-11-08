@@ -34,22 +34,31 @@ interface CreatingFolderState {
   parentRelPath: string | null;
 }
 
-function getEligibleFolderDestinations(
+export function getEligibleFolderDestinations(
   allFolders: readonly FolderNode[],
   folderToMove: FolderNode
 ): { relPath: string; name: string }[] {
   const result: { relPath: string; name: string }[] = [];
+  const targetNorm = folderToMove.relPath.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+  const targetLower = targetNorm.toLowerCase();
+  const parentNorm = (folderToMove.parentPath || '').replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+  const parentLower = parentNorm.toLowerCase();
 
   const traverse = (list: readonly FolderNode[]) => {
     for (const f of list) {
-      if (
-        f.relPath !== folderToMove.relPath &&
-        !f.relPath.startsWith(folderToMove.relPath + '/') &&
-        f.relPath !== folderToMove.parentPath
-      ) {
+      const fNorm = f.relPath.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+      const fLower = fNorm.toLowerCase();
+
+      const isSelf = fLower === targetLower;
+      const isDescendant = fLower.startsWith(targetLower + '/');
+      const isCurrentParent = fLower === parentLower;
+
+      if (!isSelf && !isDescendant && !isCurrentParent) {
         result.push({ relPath: f.relPath, name: f.name });
       }
-      if (f.children && f.children.length > 0) {
+
+      // Do not traverse into the folder being moved or any of its subfolders
+      if (!isSelf && !isDescendant && f.children && f.children.length > 0) {
         traverse(f.children);
       }
     }
@@ -143,6 +152,14 @@ export const FolderTree: React.FC<FolderTreeProps> = ({
   const handleMoveFolderToDestination = async (folder: FolderNode, destRelPath: string) => {
     setContextMenu(null);
     setMoveFolderTarget(null);
+
+    const normFolder = folder.relPath.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '').toLowerCase();
+    const normDest = destRelPath.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '').toLowerCase();
+
+    // Prevent moving folder into itself or its own subfolder
+    if (normDest === normFolder || normDest.startsWith(normFolder + '/')) {
+      return;
+    }
 
     const targetPath = destRelPath ? `${destRelPath}/${folder.name}` : folder.name;
     if (targetPath === folder.relPath) return;

@@ -282,5 +282,11 @@ describe('M2 Settings: SettingsWindow and Theme Transitions', () => {
       expect(openSettings?.key).toBe('Ctrl+,');
       expect(openSettings?.title).toBe('Open settings');
     });
+
+    it('guarantees only one "Open settings" command definition exists in SHORTCUTS', () => {
+      const openSettingsShortcuts = SHORTCUTS.filter((s) => s.title.toLowerCase() === 'open settings');
+      expect(openSettingsShortcuts).toHaveLength(1);
+      expect(openSettingsShortcuts[0]?.id).toBe('settings:open');
+    });
   });
 });

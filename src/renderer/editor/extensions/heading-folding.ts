@@ -1,5 +1,5 @@
 import { Extension } from '@tiptap/core';
-import { Plugin, PluginKey } from '@tiptap/pm/state';
+import { Plugin, PluginKey, Selection, TextSelection } from '@tiptap/pm/state';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import { Node as ProseMirrorNode } from '@tiptap/pm/model';
 
@@ -64,6 +64,69 @@ export function getHeadingSection(doc: ProseMirrorNode, headingIndex: number): {
   const to = lastBlock.endPos;
 
   return { heading, sectionBlocks, from, to };
+}
+
+export interface HiddenRange {
+  /** Start of the hidden text (a position between blocks, or just inside a folded callout) */
+  from: number;
+  to: number;
+}
+
+/**
+ * The parts of the note that are hidden because a heading or a callout is folded: the blocks of a
+ * folded heading's section, and the body of a folded callout. A pull quote (a callout of type
+ * quote) has no fold, so it is never hidden.
+ */
+export function getHiddenRanges(doc: ProseMirrorNode, foldedPositions: ReadonlySet<number>): HiddenRange[] {
+  const ranges: HiddenRange[] = [];
+  const blocks = getTopLevelBlocks(doc);
+  for (let i = 0; i < blocks.length; i++) {
+    const b = blocks[i]!;
+    if (b.type !== 'heading' || !foldedPositions.has(b.pos)) continue;
+    const section = getHeadingSection(doc, i);
+    if (section.to > b.endPos) ranges.push({ from: b.endPos, to: section.to });
+  }
+  doc.descendants((node, pos) => {
+    if (
+      node.type.name === 'callout' &&
+      node.attrs['folded'] === true &&
+      String(node.attrs['type'] ?? '').trim().toLowerCase() !== 'quote' &&
+      node.content.size > 0
+    ) {
+      ranges.push({ from: pos + 1, to: pos + node.nodeSize - 1 });
+    }
+    return true;
+  });
+  return ranges;
+}
+
+const isHidden = (ranges: readonly HiddenRange[], pos: number): HiddenRange | undefined =>
+  ranges.find((r) => pos >= r.from && pos < r.to);
+
+/**
+ * A position outside every hidden range, near `pos`: the nearest text after the hidden part when
+ * moving forward (down), the nearest text before it when moving back (up). When there is nothing
+ * in that direction the other direction is used.
+ */
+function visiblePositionNear(
+  doc: ProseMirrorNode,
+  ranges: readonly HiddenRange[],
+  pos: number,
+  forward: boolean
+): number {
+  let current = pos;
+  for (let guard = 0; guard <= ranges.length + 1; guard++) {
+    const range = isHidden(ranges, current);
+    if (!range) return current;
+    const after = Selection.findFrom(doc.resolve(range.to), 1, true);
+    const before = Selection.findFrom(doc.resolve(range.from), -1, true);
+    const first = forward ? after : before;
+    const second = forward ? before : after;
+    const next = first && !isHidden(ranges, first.from) ? first : second;
+    if (!next) return current;
+    current = next.from;
+  }
+  return current;
 }
 
 export interface HeadingFoldingState {
@@ -154,6 +217,33 @@ export function createHeadingFoldingPlugin(): Plugin<HeadingFoldingState> {
 
             return oldState;
           }
+        },
+
+        // The cursor skips folded text. Hidden blocks are only display:none, so the browser and
+        // ProseMirror can still put the caret in them (arrow keys, a click on a find result, folding
+        // a section the caret is in). Any selection that ends up in hidden text is moved out: down
+        // lands after the folded part, up lands at the end of the heading, and folding while the
+        // caret is inside also lands at the end of the heading.
+        appendTransaction(transactions, oldState, newState) {
+          const folding = headingFoldingPluginKey.getState(newState);
+          if (!folding) return null;
+          const ranges = getHiddenRanges(newState.doc, folding.foldedPositions);
+          if (ranges.length === 0) return null;
+
+          const selection = newState.selection;
+          if (!isHidden(ranges, selection.anchor) && !isHidden(ranges, selection.head)) return null;
+
+          let previousHead = oldState.selection.head;
+          for (const tr of transactions) previousHead = tr.mapping.map(previousHead);
+          const forward = selection.head > previousHead;
+
+          const head = visiblePositionNear(newState.doc, ranges, selection.head, forward);
+          const anchor = selection.empty
+            ? head
+            : visiblePositionNear(newState.doc, ranges, selection.anchor, forward);
+          if (anchor === selection.anchor && head === selection.head) return null;
+
+          return newState.tr.setSelection(TextSelection.create(newState.doc, anchor, head));
         },
 
         props: {

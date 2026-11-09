@@ -1890,6 +1890,39 @@
   display: none !important;
 }
 
+/* Grips of list items, and of blocks inside callouts and quotes */
+.grip-handle.grip-nested {
+  left: -18px;
+  width: 16px;
+}
+
+/* A list item sits one list indent (the list's padding) to the right, and its grip stays left of the bullets */
+.grip-handle.grip-item {
+  left: calc(-26px - var(--s-6));
+  width: 20px;
+}
+
+/* Folded for the drag: an open heading or callout shows as one row while it is carried */
+.wr-drag-hidden {
+  display: none !important;
+}
+
+.wr-drag-folded .heading-fold-arrow {
+  opacity: 1;
+}
+
+.wr-drag-folded .heading-fold-arrow .fold-arrow-icon {
+  transform: rotate(-90deg);
+}
+
+.co.wr-drag-folded .cb {
+  display: none;
+}
+
+.co.wr-drag-folded .ch .fold .fold-arrow {
+  transform: rotate(-135deg);
+}
+
 /* Block lifting during drag */
 .wr-block-lifted {
   box-shadow: var(--sh-2);

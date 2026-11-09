@@ -1,7 +1,8 @@
 import { Extension } from '@tiptap/core';
 import { Plugin, PluginKey } from '@tiptap/pm/state';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
-import { getTopLevelBlocks, headingFoldingPluginKey } from './heading-folding';
+import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
+import { headingFoldingPluginKey } from './heading-folding';
 
 export const blockHandlesPluginKey = new PluginKey('blockHandles');
 
@@ -22,6 +23,70 @@ const FOLD_ARROW_SVG = `
   <polyline points="4 6 8 10 12 6"></polyline>
 </svg>`.trim();
 
+export interface HandleTarget {
+  /** Position of the block (a list item, a paragraph in a callout, a top-level block ...) */
+  pos: number;
+  end: number;
+  /** heading: fold arrow only. callout: the margin strip. grip: the six-dot grip */
+  kind: 'heading' | 'callout' | 'grip';
+  /** Inside a callout, a quote or a list item (not a block of the note itself) */
+  nested: boolean;
+  /** A list or task item: it is dragged among the items of its list, with its nested items */
+  item: boolean;
+  /** Index among the top-level blocks, for top-level targets */
+  topIndex?: number | undefined;
+}
+
+const LIST_TYPES = new Set(['bulletList', 'orderedList', 'taskList']);
+const ITEM_TYPES = new Set(['listItem', 'taskItem']);
+
+/**
+ * Every block that has a handle. Top level: a heading has its fold arrow, a callout its margin
+ * strip, anything else a grip. A list has no grip of its own; each item has one and carries its
+ * nested items. Blocks inside a callout or a quote have a grip each. A block only moves among the
+ * blocks of its own container.
+ */
+export function getHandleTargets(doc: ProseMirrorNode): HandleTarget[] {
+  const targets: HandleTarget[] = [];
+
+  const visitList = (list: ProseMirrorNode, listPos: number, nested: boolean) => {
+    list.forEach((item, offset) => {
+      const pos = listPos + 1 + offset;
+      targets.push({ pos, end: pos + item.nodeSize, kind: 'grip', nested, item: true });
+      // Items inside this item that are lists have their own items
+      item.forEach((child, childOffset) => {
+        if (LIST_TYPES.has(child.type.name)) visitList(child, pos + 1 + childOffset, true);
+      });
+    });
+  };
+
+  const visitBlock = (node: ProseMirrorNode, pos: number, nested: boolean, topIndex?: number) => {
+    const type = node.type.name;
+    if (ITEM_TYPES.has(type)) return; // reached through its list
+    if (LIST_TYPES.has(type)) {
+      visitList(node, pos, nested);
+      return;
+    }
+    if (type === 'heading') {
+      // A heading folds from its arrow. Inside a callout or a quote it has no handle.
+      if (!nested) targets.push({ pos, end: pos + node.nodeSize, kind: 'heading', nested, item: false, topIndex });
+      return;
+    }
+    if (type === 'callout' && !nested) {
+      targets.push({ pos, end: pos + node.nodeSize, kind: 'callout', nested, item: false, topIndex });
+    } else {
+      targets.push({ pos, end: pos + node.nodeSize, kind: 'grip', nested, item: false, topIndex });
+    }
+    if (type === 'callout' || type === 'blockquote') {
+      node.forEach((child, offset) => visitBlock(child, pos + 1 + offset, true));
+    }
+  };
+
+  let index = 0;
+  doc.forEach((node, pos) => visitBlock(node, pos, false, index++));
+  return targets;
+}
+
 export interface BlockHandlesOptions {
   getDragHintShown?: () => boolean;
   onSetDragHintShown?: () => void;
@@ -34,26 +99,30 @@ export function createBlockHandlesPlugin(options?: BlockHandlesOptions): Plugin 
         props: {
           decorations(state) {
             const decos: Decoration[] = [];
-            const blocks = getTopLevelBlocks(state.doc);
+            const targets = getHandleTargets(state.doc);
             const foldingState = headingFoldingPluginKey.getState(state);
             const foldedPositions = foldingState?.foldedPositions || new Set<number>();
 
-            // Determine which top-level block contains the current caret/selection
-            const $from = state.selection.$from;
-            const activeBlockStart = $from.depth >= 1 ? $from.before(1) : -1;
+            // The innermost block holding the caret is the active one, so its controls also show
+            // while typing in it (not those of the callout or list around it)
+            const caret = state.selection.from;
+            let active: HandleTarget | null = null;
+            for (const t of targets) {
+              if (caret >= t.pos && caret <= t.end && (!active || t.end - t.pos < active.end - active.pos)) active = t;
+            }
 
-            for (let i = 0; i < blocks.length; i++) {
-              const b = blocks[i]!;
-              const isActive = b.pos === activeBlockStart;
+            for (const b of targets) {
+              const i = b.topIndex ?? -1;
+              const isActive = active === b;
 
               // Mark active block with is-active-block class so controls fade in on caret focus as well as hover
               decos.push(
-                Decoration.node(b.pos, b.endPos, {
+                Decoration.node(b.pos, b.end, {
                   class: isActive ? 'has-handle is-active-block' : 'has-handle'
                 })
               );
 
-              if (b.type === 'heading') {
+              if (b.kind === 'heading') {
                 // Headings show ONLY fold arrow in the margin, NEVER a grip
                 const isFolded = foldedPositions.has(b.pos);
                 decos.push(
@@ -74,7 +143,7 @@ export function createBlockHandlesPlugin(options?: BlockHandlesOptions): Plugin 
                     { side: -1, key: `hfold-${b.pos}` }
                   )
                 );
-              } else if (b.type === 'callout') {
+              } else if (b.kind === 'callout') {
                 // Callouts show NO grip. They have an invisible 24 px margin strip beside them that grabs
                 decos.push(
                   Decoration.widget(
@@ -99,7 +168,7 @@ export function createBlockHandlesPlugin(options?: BlockHandlesOptions): Plugin 
                     () => {
                       const grip = document.createElement('button');
                       grip.type = 'button';
-                      grip.className = 'grip-handle';
+                      grip.className = `grip-handle${b.item ? ' grip-item' : ''}${b.nested ? ' grip-nested' : ''}`;
                       grip.setAttribute('data-handle-type', 'block');
                       grip.setAttribute('data-pos', String(b.pos));
                       grip.setAttribute('data-index', String(i));

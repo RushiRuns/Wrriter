@@ -1,13 +1,180 @@
 import { Extension } from '@tiptap/core';
 import { EditorView } from '@tiptap/pm/view';
-import { Plugin, PluginKey, TextSelection } from '@tiptap/pm/state';
-import { getTopLevelBlocks, getHeadingSection, headingFoldingPluginKey } from './heading-folding';
+import { Plugin, PluginKey, TextSelection, type Transaction } from '@tiptap/pm/state';
+import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
+import { getHeadingSection, headingFoldingPluginKey, type BlockInfo } from './heading-folding';
+import {
+  DURATION_BASE,
+  EASE_ARRIVE,
+  EASE_LEAVE,
+  getEffectiveDuration,
+  isReducedMotionActive
+} from '../../motion';
 
 export const blockDragPluginKey = new PluginKey('blockDrag');
 
 export interface BlockDragOptions {
   getDragHintShown?: () => boolean;
   onSetDragHintShown?: () => void;
+}
+
+/**
+ * The block being dragged, and the blocks it can be dropped among: its siblings, the other blocks
+ * of the same container (the note, a callout, a quote or a list). A block only moves inside its own
+ * container, so a list item stays in a list and a callout always keeps its blocks.
+ */
+export interface BlockContext {
+  parent: ProseMirrorNode;
+  /** Position where the container's content starts (0 for the note itself) */
+  parentStart: number;
+  siblings: BlockInfo[];
+  source: BlockInfo;
+  /** For a top-level heading: its whole section (the heading and everything under it) */
+  section: { from: number; to: number; blocks: BlockInfo[] } | null;
+}
+
+export function getBlockContext(doc: ProseMirrorNode, pos: number): BlockContext | null {
+  const node = doc.nodeAt(pos);
+  if (!node) return null;
+
+  const $pos = doc.resolve(pos);
+  const parent = $pos.parent;
+  const parentStart = $pos.start();
+
+  const siblings: BlockInfo[] = [];
+  parent.forEach((child, offset, index) => {
+    const childPos = parentStart + offset;
+    siblings.push({
+      index,
+      pos: childPos,
+      endPos: childPos + child.nodeSize,
+      node: child,
+      type: child.type.name,
+      level: child.type.name === 'heading' ? (child.attrs['level'] as number) || 1 : undefined
+    });
+  });
+
+  const source = siblings.find((s) => s.pos === pos);
+  if (!source) return null;
+
+  let section: BlockContext['section'] = null;
+  if ($pos.depth === 0 && source.type === 'heading') {
+    const sec = getHeadingSection(doc, source.index);
+    section = { from: sec.from, to: sec.to, blocks: sec.sectionBlocks };
+  }
+
+  return { parent, parentStart, siblings, source, section };
+}
+
+/**
+ * Moves the range moveFrom..moveTo to targetPos (a boundary between sibling blocks) inside tr.
+ * Returns where the moved range now starts, or null when nothing moves (dropped in place, or
+ * inside the range itself).
+ */
+export function applyBlockMove(
+  tr: Transaction,
+  moveFrom: number,
+  moveTo: number,
+  targetPos: number
+): number | null {
+  if (targetPos === moveFrom || targetPos === moveTo) return null;
+  if (targetPos > moveFrom && targetPos < moveTo) return null;
+
+  const slice = tr.doc.slice(moveFrom, moveTo);
+  if (targetPos < moveFrom) {
+    tr.delete(moveFrom, moveTo);
+    tr.insert(targetPos, slice.content);
+    return targetPos;
+  }
+  tr.insert(targetPos, slice.content);
+  tr.delete(moveFrom, moveTo);
+  return targetPos - (moveTo - moveFrom);
+}
+
+/**
+ * While a heading or a callout is dragged, an open one folds to a single row: a heading hides its
+ * section, a callout hides its body. Returns the function that puts every class back, so Escape,
+ * a drop in place and a drop elsewhere all leave the note as it was.
+ */
+export function foldForDrag(input: {
+  sourceDom: HTMLElement | null;
+  type: string;
+  wasFolded: boolean;
+  sectionDoms: HTMLElement[];
+}): () => void {
+  const added: Array<[HTMLElement, string]> = [];
+  const add = (el: HTMLElement, cls: string) => {
+    el.classList.add(cls);
+    added.push([el, cls]);
+  };
+
+  if (input.sourceDom) {
+    add(input.sourceDom, 'wr-block-lifted');
+    const folds = input.type === 'heading' || input.type === 'callout';
+    if (folds && !input.wasFolded) {
+      add(input.sourceDom, 'wr-drag-folded');
+      if (input.type === 'heading') input.sectionDoms.forEach((el) => add(el, 'wr-drag-hidden'));
+    }
+  }
+
+  return () => {
+    for (const [el, cls] of added) el.classList.remove(cls);
+  };
+}
+
+/** Escape: the faint copy glides back to where the block is, at Base. With reduced motion it is just gone. */
+export function glideGhostBack(
+  ghost: HTMLElement,
+  target: { left: number; top: number }
+): Animation | null {
+  if (isReducedMotionActive() || typeof ghost.animate !== 'function') {
+    ghost.remove();
+    return null;
+  }
+  const dx = target.left - (parseFloat(ghost.style.left) || 0);
+  const dy = target.top - (parseFloat(ghost.style.top) || 0);
+  const animation = ghost.animate(
+    [
+      { transform: 'translate(0, 0)', opacity: 0.7 },
+      { transform: `translate(${dx}px, ${dy}px)`, opacity: 0 }
+    ],
+    { duration: getEffectiveDuration(DURATION_BASE), easing: EASE_LEAVE, fill: 'forwards' }
+  );
+  animation.onfinish = () => ghost.remove();
+  return animation;
+}
+
+/** A dropped block (in place or elsewhere) settles from its lifted look at Base. Instant with reduced motion. */
+export function settleBlock(el: HTMLElement): Animation | null {
+  if (isReducedMotionActive() || typeof el.animate !== 'function') return null;
+  return el.animate(
+    [
+      { transform: 'translateY(-4px)', boxShadow: 'var(--sh-2)' },
+      { transform: 'translateY(0)', boxShadow: '0 0 0 transparent' }
+    ],
+    { duration: getEffectiveDuration(DURATION_BASE), easing: EASE_ARRIVE }
+  );
+}
+
+/** The fold arrow of a heading, the grab area of a callout and the callout's icon: where the tooltip is shown */
+export function hintTargetFor(target: Element | null): HTMLElement | null {
+  return (target?.closest('.heading-fold-arrow, .co-margin-grab, .ch-icon') as HTMLElement | null) ?? null;
+}
+
+/** Starts the wait for the pointer to rest on a handle; the "Drag to move" tooltip shows after it, once ever. */
+export function scheduleDragHint(anchorEl: HTMLElement, options: BlockDragOptions): void {
+  if (options.getDragHintShown?.()) return;
+  showDragTooltip(
+    anchorEl,
+    () => options.onSetDragHintShown?.(),
+    () => !options.getDragHintShown?.()
+  );
+}
+
+/** The pointer left the handle (or pressed it) before it rested: no tooltip. */
+export function cancelDragHint(): void {
+  if (tooltipTimer) clearTimeout(tooltipTimer);
+  tooltipTimer = null;
 }
 
 export const BlockDragExtension = Extension.create<BlockDragOptions>({
@@ -32,6 +199,9 @@ export const BlockDragExtension = Extension.create<BlockDragOptions>({
             mousedown(view, event) {
               const target = event.target as HTMLElement;
 
+              // Pressing a handle starts a click or a drag, not a hover: no tooltip
+              cancelDragHint();
+
               // Check if mousedown is on an eligible drag handle
               const headingArrow = target.closest('.heading-fold-arrow') as HTMLElement | null;
               const coMarginGrab = target.closest('.co-margin-grab') as HTMLElement | null;
@@ -53,11 +223,12 @@ export const BlockDragExtension = Extension.create<BlockDragOptions>({
               let ghostEl: HTMLElement | null = null;
               let dropIndicatorEl: HTMLElement | null = null;
               let autoScrollRaf: number | null = null;
+              let restoreFold: (() => void) | null = null;
 
               const editorDom = view.dom as HTMLElement;
               const scrollContainer = editorDom.closest('.editor-scroll') as HTMLElement | null;
 
-              // Find target top-level block pos
+              // Find target block pos
               const posAttr = handleEl.getAttribute('data-pos');
               let targetBlockPos = posAttr !== null ? parseInt(posAttr, 10) : -1;
 
@@ -74,45 +245,49 @@ export const BlockDragExtension = Extension.create<BlockDragOptions>({
 
               if (targetBlockPos === -1) return false;
 
-              const blocks = getTopLevelBlocks(view.state.doc);
-              const blockIndex = blocks.findIndex((b) => b.pos === targetBlockPos);
-              if (blockIndex === -1) return false;
+              const context = getBlockContext(view.state.doc, targetBlockPos);
+              if (!context) return false;
 
-              const sourceBlock = blocks[blockIndex]!;
+              const sourceBlock = context.source;
               const isHeading = sourceBlock.type === 'heading';
 
-              // Determine section range
-              let moveFrom = sourceBlock.pos;
-              let moveTo = sourceBlock.endPos;
-              let headingSecBlocks = 1;
+              // The range that moves: a heading carries its whole section, any other block is itself
+              // (a list item with its nested items)
+              const moveFrom = context.section ? context.section.from : sourceBlock.pos;
+              const moveTo = context.section ? context.section.to : sourceBlock.endPos;
 
-              if (isHeading) {
-                const sec = getHeadingSection(view.state.doc, blockIndex);
-                moveFrom = sec.from;
-                moveTo = sec.to;
-                headingSecBlocks = sec.sectionBlocks.length;
-              }
-
-              // Check if heading or callout was open before drag
+              // Check if heading or callout was folded before drag
               const foldingState = headingFoldingPluginKey.getState(view.state);
               const wasHeadingFolded = isHeading && (foldingState?.foldedPositions.has(sourceBlock.pos) ?? false);
               const wasCalloutFolded = sourceBlock.type === 'callout' && Boolean(sourceBlock.node.attrs['folded']);
 
-              // Find the DOM element corresponding to sourceBlock
-              let sourceDomNode: HTMLElement | null = null;
-              try {
-                const nodeDom = view.nodeDOM(sourceBlock.pos);
-                if (nodeDom instanceof HTMLElement) {
-                  sourceDomNode = nodeDom;
+              const domOf = (pos: number): HTMLElement | null => {
+                try {
+                  const nodeDom = view.nodeDOM(pos);
+                  return nodeDom instanceof HTMLElement ? nodeDom : null;
+                } catch {
+                  return null;
                 }
-              } catch {
-                sourceDomNode = null;
-              }
+              };
 
-              const cleanupDrag = () => {
-                if (ghostEl && ghostEl.parentNode) {
-                  ghostEl.parentNode.removeChild(ghostEl);
+              // Find the DOM element corresponding to sourceBlock
+              const sourceDomNode = domOf(sourceBlock.pos);
+
+              // Puts the note's elements back as they were, and removes the copy and the drop line.
+              // glide: the copy glides back to the block first (Escape).
+              const cleanupDrag = (glide = false) => {
+                restoreFold?.();
+                restoreFold = null;
+
+                if (ghostEl) {
+                  const ghost = ghostEl;
                   ghostEl = null;
+                  const rect = sourceDomNode?.getBoundingClientRect();
+                  if (glide && rect) {
+                    glideGhostBack(ghost, { left: rect.left, top: rect.top });
+                  } else {
+                    ghost.remove();
+                  }
                 }
                 if (dropIndicatorEl && dropIndicatorEl.parentNode) {
                   dropIndicatorEl.parentNode.removeChild(dropIndicatorEl);
@@ -123,9 +298,6 @@ export const BlockDragExtension = Extension.create<BlockDragOptions>({
                   autoScrollRaf = null;
                 }
                 document.body.style.cursor = '';
-                if (sourceDomNode) {
-                  sourceDomNode.classList.remove('wr-block-lifted', 'wr-drag-folded');
-                }
                 window.removeEventListener('mousemove', onMouseMove);
                 window.removeEventListener('mouseup', onMouseUp);
                 window.removeEventListener('keydown', onKeyDown);
@@ -134,7 +306,7 @@ export const BlockDragExtension = Extension.create<BlockDragOptions>({
               const onKeyDown = (e: KeyboardEvent) => {
                 if (e.key === 'Escape') {
                   e.preventDefault();
-                  cleanupDrag();
+                  cleanupDrag(true);
                 }
               };
 
@@ -150,20 +322,18 @@ export const BlockDragExtension = Extension.create<BlockDragOptions>({
                     isDragging = true;
                     document.body.style.cursor = 'grabbing';
 
-                    // 1. Lift the block with soft shadow
-                    if (sourceDomNode) {
-                      sourceDomNode.classList.add('wr-block-lifted');
+                    // 1. Lift the block with a soft shadow, and fold an open heading or callout to one row
+                    restoreFold = foldForDrag({
+                      sourceDom: sourceDomNode,
+                      type: sourceBlock.type,
+                      wasFolded: isHeading ? wasHeadingFolded : wasCalloutFolded,
+                      sectionDoms: (context.section?.blocks ?? [])
+                        .slice(1)
+                        .map((b) => domOf(b.pos))
+                        .filter((el): el is HTMLElement => el !== null)
+                    });
 
-                      // 2. Open heading or callout folds to single row during drag
-                      if (isHeading && !wasHeadingFolded) {
-                        sourceDomNode.classList.add('wr-drag-folded');
-                      }
-                      if (sourceBlock.type === 'callout' && !wasCalloutFolded) {
-                        sourceDomNode.classList.add('shut');
-                      }
-                    }
-
-                    // 3. Create faint copy (ghost) following pointer
+                    // 2. Create faint copy (ghost) following pointer
                     ghostEl = document.createElement('div');
                     ghostEl.className = 'wr-drag-ghost';
                     const label = isHeading
@@ -174,7 +344,7 @@ export const BlockDragExtension = Extension.create<BlockDragOptions>({
                     ghostEl.textContent = label;
                     document.body.appendChild(ghostEl);
 
-                    // 4. Create drop indicator line
+                    // 3. Create drop indicator line
                     dropIndicatorEl = document.createElement('div');
                     dropIndicatorEl.className = 'wr-drop-indicator';
                     editorDom.appendChild(dropIndicatorEl);
@@ -215,26 +385,23 @@ export const BlockDragExtension = Extension.create<BlockDragOptions>({
                   }
                 }
 
-                // Position drop indicator
-                const currentBlocks = getTopLevelBlocks(view.state.doc);
+                // Position drop indicator among the blocks of the same container
+                const currentBlocks = (getBlockContext(view.state.doc, sourceBlock.pos) ?? context).siblings;
                 let closestBoundaryPos = 0;
                 let minDeltaY = Infinity;
                 let targetTopPx = 0;
+                let targetRect: DOMRect | null = null;
 
                 const editorRect = editorDom.getBoundingClientRect();
 
                 for (let i = 0; i < currentBlocks.length; i++) {
                   const cb = currentBlocks[i]!;
-                  let domEl: HTMLElement | null = null;
-                  try {
-                    const node = view.nodeDOM(cb.pos);
-                    if (node instanceof HTMLElement) domEl = node;
-                  } catch {
-                    domEl = null;
-                  }
+                  const domEl = domOf(cb.pos);
                   if (!domEl) continue;
 
                   const bRect = domEl.getBoundingClientRect();
+                  // A block hidden for the drag (the section of the heading being carried) has no place to drop on
+                  if (bRect.width === 0 && bRect.height === 0) continue;
                   const midY = bRect.top + bRect.height / 2;
 
                   if (moveEvent.clientY < midY) {
@@ -243,6 +410,7 @@ export const BlockDragExtension = Extension.create<BlockDragOptions>({
                       minDeltaY = delta;
                       closestBoundaryPos = cb.pos;
                       targetTopPx = bRect.top - editorRect.top;
+                      targetRect = bRect;
                     }
                     break;
                   } else {
@@ -251,6 +419,7 @@ export const BlockDragExtension = Extension.create<BlockDragOptions>({
                       minDeltaY = delta;
                       closestBoundaryPos = cb.endPos;
                       targetTopPx = bRect.bottom - editorRect.top;
+                      targetRect = bRect;
                     }
                   }
                 }
@@ -258,6 +427,11 @@ export const BlockDragExtension = Extension.create<BlockDragOptions>({
                 currentDropTargetPos = closestBoundaryPos;
                 if (dropIndicatorEl) {
                   dropIndicatorEl.style.top = `${targetTopPx}px`;
+                  // Among the blocks of a callout, quote or list the line follows their width and indent
+                  if (context.parent.type.name !== 'doc' && targetRect) {
+                    dropIndicatorEl.style.left = `${targetRect.left - editorRect.left}px`;
+                    dropIndicatorEl.style.right = `${editorRect.right - targetRect.right}px`;
+                  }
                 }
               };
 
@@ -289,41 +463,44 @@ export const BlockDragExtension = Extension.create<BlockDragOptions>({
                 const targetPos = currentDropTargetPos;
                 cleanupDrag();
 
-                if (targetPos === null || targetPos === moveFrom || targetPos === moveTo) {
-                  // Dropped in place; settle at Base (180 ms)
+                const tr = view.state.tr;
+                const newFrom = targetPos === null ? null : applyBlockMove(tr, moveFrom, moveTo, targetPos);
+
+                if (newFrom === null) {
+                  // Dropped in place: it opens again where it was and settles at Base
+                  if (sourceDomNode) settleBlock(sourceDomNode);
                   return;
                 }
 
-                // Settle drop at Base (180 ms) by applying single ProseMirror transaction
-                const slice = view.state.doc.slice(moveFrom, moveTo);
-                const tr = view.state.tr;
-
-                if (targetPos < moveFrom) {
-                  tr.delete(moveFrom, moveTo);
-                  tr.insert(targetPos, slice.content);
-                  tr.setSelection(TextSelection.near(tr.doc.resolve(targetPos)));
-                } else if (targetPos > moveTo) {
-                  tr.insert(targetPos, slice.content);
-                  tr.delete(moveFrom, moveTo);
-                  const newFrom = targetPos - (moveTo - moveFrom);
-                  tr.setSelection(TextSelection.near(tr.doc.resolve(newFrom)));
-                }
-
+                tr.setSelection(TextSelection.near(tr.doc.resolve(newFrom)));
                 view.dispatch(tr);
+
+                // The block settles where it landed at Base
+                const landed = domOf(newFrom);
+                if (landed) settleBlock(landed);
               };
 
               window.addEventListener('mousemove', onMouseMove);
               window.addEventListener('mouseup', onMouseUp);
               window.addEventListener('keydown', onKeyDown);
 
-              // "Drag to move" tooltip on first hover/grab
-              if (options.getDragHintShown && !options.getDragHintShown()) {
-                showDragTooltip(handleEl, () => {
-                  options.onSetDragHintShown?.();
-                });
-              }
-
               return true;
+            },
+
+            // "Drag to move": the first time the pointer rests on a fold arrow or a callout grab area
+            mouseover(_view, event) {
+              const handle = hintTargetFor(event.target as Element | null);
+              if (handle) scheduleDragHint(handle, options);
+              return false;
+            },
+
+            mouseout(_view, event) {
+              const handle = hintTargetFor(event.target as Element | null);
+              if (!handle) return false;
+              const to = event.relatedTarget as Node | null;
+              if (to && handle.contains(to)) return false;
+              cancelDragHint();
+              return false;
             }
           }
         }
@@ -333,15 +510,23 @@ export const BlockDragExtension = Extension.create<BlockDragOptions>({
 });
 
 /**
- * Shows the "Drag to move" tooltip once.
+ * Shows the "Drag to move" tooltip once. It appears after the pointer has rested for 500 ms, and
+ * only if shouldShow still says so at that moment.
  */
 let activeTooltipEl: HTMLElement | null = null;
-let tooltipTimer: any = null;
+let tooltipTimer: ReturnType<typeof setTimeout> | null = null;
 
-export function showDragTooltip(anchorEl: HTMLElement, onShown: () => void): void {
+export function showDragTooltip(
+  anchorEl: HTMLElement,
+  onShown: () => void,
+  shouldShow: () => boolean = () => true
+): void {
   if (tooltipTimer) clearTimeout(tooltipTimer);
 
   tooltipTimer = setTimeout(() => {
+    tooltipTimer = null;
+    if (!shouldShow()) return;
+
     if (activeTooltipEl) {
       activeTooltipEl.remove();
       activeTooltipEl = null;

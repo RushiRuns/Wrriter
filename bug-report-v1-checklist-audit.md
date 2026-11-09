@@ -249,7 +249,7 @@ Each title starts with a ○ circle. Change it to ✅ when the issue is done. Ea
 
 ---
 
-### ○ 17. The Motion setting does nothing
+### ✅ 17. The Motion setting does nothing
 - **Category:** Hollow
 - **Effort & complexity:** Effort: Medium (1 to 2 days). Complexity: Medium. Pick one name for the setting, then update the CSS, the JS animation helpers, the cross-window broadcast and the slider save.
 - **Checklist:** L136, L137, L310, L312, L318

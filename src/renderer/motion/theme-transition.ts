@@ -9,7 +9,7 @@ import { DURATION_FAST } from './index';
  */
 
 export type ThemeSyncMessage = {
-  type: 'theme' | 'accent';
+  type: 'theme' | 'accent' | 'motion';
   value: string;
 };
 
@@ -72,7 +72,7 @@ export async function crossFadeTransition(updateFn: () => void | Promise<void>):
  * Broadcasts a theme or accent change to all open windows so every window
  * fades simultaneously.
  */
-export function broadcastThemeChange(type: 'theme' | 'accent', value: string): void {
+export function broadcastThemeChange(type: 'theme' | 'accent' | 'motion', value: string): void {
   if (typeof BroadcastChannel !== 'undefined') {
     try {
       const channel = new BroadcastChannel(THEME_SYNC_CHANNEL_NAME);
@@ -97,7 +97,10 @@ export function subscribeThemeSync(
   try {
     const channel = new BroadcastChannel(THEME_SYNC_CHANNEL_NAME);
     channel.onmessage = (event: MessageEvent<ThemeSyncMessage>) => {
-      if (event.data && (event.data.type === 'theme' || event.data.type === 'accent')) {
+      if (
+        event.data &&
+        (event.data.type === 'theme' || event.data.type === 'accent' || event.data.type === 'motion')
+      ) {
         callback(event.data);
       }
     };

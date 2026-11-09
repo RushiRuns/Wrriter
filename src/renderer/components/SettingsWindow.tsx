@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import type { AppSettingsContract } from '../../shared/ipc/contracts';
 import { SHORTCUTS, type ShortcutDefinition } from '../../shared/shortcuts';
 import { CloseIcon, WebLinkGlobeIcon } from './icons';
-import { crossFadeTransition, broadcastThemeChange } from '../motion';
+import { crossFadeTransition, broadcastThemeChange, applyMotionSetting } from '../motion';
 
 export interface SettingsWindowProps {
   isOpen: boolean;
@@ -105,11 +105,9 @@ export const SettingsWindow: React.FC<SettingsWindowProps> = ({
   // Handle Motion Change
   const handleMotionChange = (nextMotion: AppSettingsContract['motion']) => {
     setMotion(nextMotion);
-    if (nextMotion === 'reduced') {
-      document.documentElement.setAttribute('data-motion', 'reduced');
-    } else {
-      document.documentElement.removeAttribute('data-motion');
-    }
+    // The page, the CSS and the JavaScript animations all follow this, and other windows are told
+    applyMotionSetting(nextMotion);
+    broadcastThemeChange('motion', nextMotion);
     void onSaveSettings({ motion: nextMotion });
   };
 
@@ -345,13 +343,16 @@ export const SettingsWindow: React.FC<SettingsWindowProps> = ({
                       setNoteMargin(val);
                       onMarginChangeLive?.(val);
                     }}
-                    onMouseUp={(e) => {
-                      const val = parseInt((e.target as HTMLInputElement).value, 10);
-                      handleMarginChange(val);
+                    // Save when the change is finished: pointer or finger released, arrow key
+                    // released, or focus moved away. Keyboard changes used to never be saved.
+                    onPointerUp={(e) => {
+                      handleMarginChange(parseInt((e.target as HTMLInputElement).value, 10));
                     }}
-                    onTouchEnd={(e) => {
-                      const val = parseInt((e.target as HTMLInputElement).value, 10);
-                      handleMarginChange(val);
+                    onKeyUp={(e) => {
+                      handleMarginChange(parseInt((e.target as HTMLInputElement).value, 10));
+                    }}
+                    onBlur={(e) => {
+                      handleMarginChange(parseInt((e.target as HTMLInputElement).value, 10));
                     }}
                   />
                   <div className="wr-settings-val">{noteMargin} px</div>

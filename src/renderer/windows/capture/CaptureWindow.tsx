@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { EditorHost } from '../../editor/EditorHost';
 import { PinIcon, PopOutIcon, CloseIcon } from '../../components/icons';
 import { Notice } from '../../components/Notice';
-import { subscribeThemeSync } from '../../motion';
+import { subscribeThemeSync, applyMotionSetting, isReducedMotionActive } from '../../motion';
 
 export const CaptureWindow: React.FC = () => {
   // Query parameters from window creation
@@ -42,16 +42,24 @@ export const CaptureWindow: React.FC = () => {
         doc.dataset.theme = msg.value;
       } else if (msg.type === 'accent') {
         doc.dataset.accent = msg.value;
+      } else if (msg.type === 'motion') {
+        applyMotionSetting(msg.value as 'follow-windows' | 'reduced' | 'full');
       }
     });
   }, [initialTheme, initialAccent]);
 
+  // Apply the saved Motion setting (this window is opened with the theme and accent only)
+  useEffect(() => {
+    void window.wrriter?.app?.getSettings?.().then((res: any) => {
+      if (res?.ok && res.value?.motion) applyMotionSetting(res.value.motion);
+    });
+  }, []);
+
   // Entrance animation: 120 ms fade and 6 px rise (skipped if reduced motion or late)
   useEffect(() => {
     const mountTime = performance.now();
-    const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-    if (prefersReducedMotion || document.documentElement.dataset.reducedMotion === 'true') {
+    // Reduced motion by the user's Motion setting, or by Windows when the setting follows it
+    if (isReducedMotionActive()) {
       setAnimateEntrance(false);
       setIsEntered(true);
       return;

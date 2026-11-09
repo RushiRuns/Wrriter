@@ -436,15 +436,27 @@ main.ed .tail, .ed .tail {
    Motion Controls & Accessibility
    ========================================================================== */
 
+/* Windows "Animation effects" is off. The Motion setting Full (data-reduced-motion="false")
+   steps aside from this; Follow Windows (no attribute) and Reduced both apply it. */
 @media (prefers-reduced-motion: reduce) {
-  .wr * {
+  .wr:not([data-reduced-motion="false"]) * {
     transition-duration: var(--t-instant) !important;
     animation-duration: var(--t-instant) !important;
   }
-  .vmenu, .lmenu, .sm, .cmd-palette, .wr-dialog, .wr-tooltip, .wr-find-bar, .tstr-tab, .wr-find-match-active, .wr-new-letter-fade, .wls-popover {
+  .wr:not([data-reduced-motion="false"]) .vmenu,
+  .wr:not([data-reduced-motion="false"]) .lmenu,
+  .wr:not([data-reduced-motion="false"]) .sm,
+  .wr:not([data-reduced-motion="false"]) .cmd-palette,
+  .wr:not([data-reduced-motion="false"]) .wr-dialog,
+  .wr:not([data-reduced-motion="false"]) .wr-tooltip,
+  .wr:not([data-reduced-motion="false"]) .wr-find-bar,
+  .wr:not([data-reduced-motion="false"]) .tstr-tab,
+  .wr:not([data-reduced-motion="false"]) .wr-find-match-active,
+  .wr:not([data-reduced-motion="false"]) .wr-new-letter-fade,
+  .wr:not([data-reduced-motion="false"]) .wls-popover {
     animation: none !important;
   }
-  .wr-caret-glider {
+  .wr:not([data-reduced-motion="false"]) .wr-caret-glider {
     display: none !important;
   }
 }

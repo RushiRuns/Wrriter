@@ -19,6 +19,36 @@ export const EASE_LEAVE = 'cubic-bezier(0.4, 0, 1, 1)';
  */
 export type MotionSetting = 'follow-windows' | 'reduced' | 'full';
 
+// The Motion setting the user chose, as applied in this window. Animations written in JavaScript
+// read it, and the CSS reads the matching data-reduced-motion attribute on the page.
+let currentMotionSetting: MotionSetting = 'follow-windows';
+const motionSettingListeners = new Set<() => void>();
+
+export function getMotionSetting(): MotionSetting {
+  return currentMotionSetting;
+}
+
+/**
+ * Applies the Motion setting to this window: the CSS and every animation follow it.
+ *   Reduced        data-reduced-motion="true"   (animations off)
+ *   Full           data-reduced-motion="false"  (animations on, even if Windows reduces them)
+ *   Follow Windows no attribute                 (the Windows "Animation effects" setting decides)
+ */
+export function applyMotionSetting(
+  setting: MotionSetting,
+  root: Pick<Element, 'setAttribute' | 'removeAttribute'> | null = typeof document !== 'undefined'
+    ? document.documentElement
+    : null
+): void {
+  currentMotionSetting = setting;
+  if (root) {
+    if (setting === 'reduced') root.setAttribute('data-reduced-motion', 'true');
+    else if (setting === 'full') root.setAttribute('data-reduced-motion', 'false');
+    else root.removeAttribute('data-reduced-motion');
+  }
+  motionSettingListeners.forEach((listener) => listener());
+}
+
 // Slow-motion development toggle state
 let isSlowMotionDev = false;
 
@@ -46,9 +76,9 @@ export function getEffectiveDuration(durationMs: number): number {
 }
 
 /**
- * Synchronous check for reduced motion state.
+ * Synchronous check for reduced motion state. With no argument it uses the setting the user chose.
  */
-export function isReducedMotionActive(setting: MotionSetting = 'follow-windows'): boolean {
+export function isReducedMotionActive(setting: MotionSetting = currentMotionSetting): boolean {
   if (setting === 'reduced') return true;
   if (setting === 'full') return false;
   if (typeof window === 'undefined' || !window.matchMedia) return false;
@@ -60,8 +90,19 @@ export function isReducedMotionActive(setting: MotionSetting = 'follow-windows')
  * Respects both the Windows system "Animation effects" setting (prefers-reduced-motion)
  * and the user's in-app motion preference.
  */
-export function useReducedMotion(setting: MotionSetting = 'follow-windows'): boolean {
+export function useReducedMotion(setting?: MotionSetting): boolean {
   const [systemReduced, setSystemReduced] = useState(() => isReducedMotionActive('follow-windows'));
+  // With no argument the hook follows the setting the user chose, and updates when it changes
+  const [appSetting, setAppSetting] = useState<MotionSetting>(currentMotionSetting);
+
+  useEffect(() => {
+    const listener = () => setAppSetting(currentMotionSetting);
+    motionSettingListeners.add(listener);
+    listener();
+    return () => {
+      motionSettingListeners.delete(listener);
+    };
+  }, []);
 
   useEffect(() => {
     if (typeof window === 'undefined' || !window.matchMedia) return;
@@ -86,8 +127,9 @@ export function useReducedMotion(setting: MotionSetting = 'follow-windows'): boo
     };
   }, []);
 
-  if (setting === 'reduced') return true;
-  if (setting === 'full') return false;
+  const effective = setting ?? appSetting;
+  if (effective === 'reduced') return true;
+  if (effective === 'full') return false;
   return systemReduced;
 }
 
@@ -106,6 +148,12 @@ export function flipGlide(
   } = {}
 ): Animation | null {
   if (typeof window === 'undefined' || !element.animate) return null;
+
+  // Reduced motion (the user's setting, or Windows when the setting follows it): no glide
+  if (isReducedMotionActive()) {
+    options.onFinish?.();
+    return null;
+  }
 
   const lastRect = element.getBoundingClientRect();
   const deltaX = firstRect.left - lastRect.left;

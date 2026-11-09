@@ -43,7 +43,7 @@ import { buildEditorPaletteCommands } from '../../palette/editor-commands';
 import { matchesShortcut } from '../../../shared/shortcuts';
 import { formatDefaultTitle, deriveFileNameFromTitle } from '../../../shared';
 import { mergeLinkTargets, createLinkLookup, type LinkTarget } from '../../editor/link-targets';
-import { crossFadeTransition, subscribeThemeSync } from '../../motion';
+import { crossFadeTransition, subscribeThemeSync, applyMotionSetting } from '../../motion';
 import type {
   FolderNode,
   NoteListItem,
@@ -426,8 +426,8 @@ export const MainWindow: React.FC = () => {
             setShowImages(s.noteList.showImages ?? true);
           }
           if (s.noteMargin) setNoteMargin(s.noteMargin);
-          if (s.motion === 'reduced') {
-            document.documentElement.setAttribute('data-motion', 'reduced');
+          if (s.motion) {
+            applyMotionSetting(s.motion);
           }
           if (s.theme) {
             let effectiveTheme = s.theme;
@@ -504,6 +504,8 @@ export const MainWindow: React.FC = () => {
         void crossFadeTransition(() => {
           document.documentElement.setAttribute('data-accent', msg.value);
         });
+      } else if (msg.type === 'motion') {
+        applyMotionSetting(msg.value as 'follow-windows' | 'reduced' | 'full');
       }
     });
 

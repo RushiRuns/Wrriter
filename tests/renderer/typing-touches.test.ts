@@ -11,7 +11,8 @@ import {
   resetTypingTouchesCutStage,
   setFastTypingThreshold,
   getFastTypingThreshold,
-  subscribeTypingTouchCutStage
+  subscribeTypingTouchCutStage,
+  setAllTouchesForced
 } from '../../src/renderer/editor/extensions/typing-touches';
 import { TaskItemNode } from '../../src/renderer/editor/extensions/nodes';
 
@@ -38,6 +39,7 @@ describe('Typing Touches and Motion System (Features 8, ADR-W09)', () => {
 
   afterEach(() => {
     resetTypingTouchesCutStage();
+    setAllTouchesForced(false);
     vi.restoreAllMocks();
   });
 
@@ -319,51 +321,53 @@ describe('Typing Touches and Motion System (Features 8, ADR-W09)', () => {
       expect(avgDuration).toBeLessThan(5);
     });
 
-    it('Performance Gate: Key press to letter in 1 MB note is within budget (median < 8 ms, 99th < 16 ms) with all animations on', () => {
-      // Create a ~1 MB document (1,000,000 characters)
+    // These two tests time the plugin's own work (state.apply on a small test schema): no DOM, no
+    // layout, no paint. They guard the cost of the plugin. The real key press to paint is measured in the
+    // running editor with window.wrriterTypingTouches (development build): see PERFORMANCE.md.
+    function makeLargeState(options: Record<string, unknown>) {
       const paragraphContent = 'The calm, precise note editor that stays out of your way. '.repeat(18); // ~1,044 chars
       const paragraphs = Array.from({ length: 1000 }, () =>
         testSchema.node('paragraph', null, [testSchema.text(paragraphContent)])
       );
       const largeDoc = testSchema.node('doc', null, paragraphs);
-
       expect(largeDoc.content.size).toBeGreaterThanOrEqual(1_000_000);
+      return EditorState.create({ doc: largeDoc, schema: testSchema, plugins: [createTypingTouchesPlugin(options)] });
+    }
 
-      const plugin = createTypingTouchesPlugin({
-        fastTypingThresholdMs: 120,
-        largeNoteSizeThreshold: 500_000
-      });
-
-      let state = EditorState.create({
-        doc: largeDoc,
-        schema: testSchema,
-        plugins: [plugin]
-      });
-
+    function timeKeystrokes(start: EditorState, keystrokeCount = 100) {
+      let state = start;
       const durations: number[] = [];
-      const keystrokeCount = 100;
-
       for (let i = 0; i < keystrokeCount; i++) {
-        const start = performance.now();
-        // Insert character at position 500
+        const t0 = performance.now();
         state = state.apply(state.tr.insertText('A', 500 + i));
-        const end = performance.now();
-        durations.push(end - start);
+        durations.push(performance.now() - t0);
       }
-
       durations.sort((a, b) => a - b);
-      const median = durations[Math.floor(keystrokeCount / 2)]!;
-      const p99 = durations[Math.floor(keystrokeCount * 0.99)]!;
+      return { state, median: durations[Math.floor(keystrokeCount / 2)]!, p99: durations[Math.floor(keystrokeCount * 0.99)]! };
+    }
 
-      console.log(`\n======================================================`);
-      console.log(`[PERFORMANCE BENCHMARK] Key press to letter in 1 MB note:`);
-      console.log(`  Document size: ${(largeDoc.content.size / 1_000_000).toFixed(2)} MB (${largeDoc.content.size.toLocaleString()} chars)`);
-      console.log(`  Keystrokes: ${keystrokeCount}`);
-      console.log(`  Median latency: ${median.toFixed(2)} ms (Ceiling: 8.00 ms)`);
-      console.log(`  99th percentile: ${p99.toFixed(2)} ms (Ceiling: 16.00 ms)`);
-      console.log(`======================================================\n`);
+    it('Performance Gate: plugin cost of a key press in a 1 MB note with EVERY touch really on (median < 8 ms, 99th < 16 ms)', () => {
+      // Forced on: the 1 MB size cut is off and no keystroke counts as fast typing
+      setAllTouchesForced(true);
+
+      const { state, median, p99 } = timeKeystrokes(makeLargeState({ fastTypingThresholdMs: 120, largeNoteSizeThreshold: 500_000 }));
+
+      // The condition really is "all on": the new-letter fade was applied and nothing was cut
+      const pluginState = typingTouchesPluginKey.getState(state);
+      expect(pluginState?.cutStage).toBe(0);
+      expect(pluginState?.decorations.find().length).toBeGreaterThan(0);
 
       // Features 8 / PERFORMANCE.md budget: Median under 8 ms, 99th percentile under 16 ms
+      expect(median).toBeLessThan(8);
+      expect(p99).toBeLessThan(16);
+    });
+
+    it('in a 1 MB note with the normal rules, the new-letter fade is cut by the size rule', () => {
+      const { state, median, p99 } = timeKeystrokes(makeLargeState({ fastTypingThresholdMs: 120, largeNoteSizeThreshold: 500_000 }));
+
+      const pluginState = typingTouchesPluginKey.getState(state);
+      expect(pluginState?.cutStage).toBe(1);
+      expect(pluginState?.decorations.find()).toHaveLength(0);
       expect(median).toBeLessThan(8);
       expect(p99).toBeLessThan(16);
     });

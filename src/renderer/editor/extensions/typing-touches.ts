@@ -1,5 +1,5 @@
 import { Extension } from '@tiptap/core';
-import { Plugin, PluginKey } from '@tiptap/pm/state';
+import { Plugin, PluginKey, TextSelection, type EditorState } from '@tiptap/pm/state';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import { isReducedMotionActive } from '../../motion';
 
@@ -29,6 +29,8 @@ export interface TypingTouchesState {
   isFastTyping: boolean;
   cutStage: TypingTouchCutStage;
   decorations: DecorationSet;
+  /** True while a selection that was already there is being changed, so its highlight does not fade in again */
+  selectionSteady: boolean;
   steppedAsideCount: number;
   lastStepAsideReason: string | null;
 }
@@ -82,6 +84,120 @@ export function subscribeTypingTouchCutStage(
   };
 }
 
+/** Tells the subscribers a stage was reached without changing the stage other notes start from */
+function notifyStepAside(stage: TypingTouchCutStage, reason: string | null): void {
+  for (const listener of [...globalStepAsideListeners]) {
+    listener(stage, reason);
+  }
+}
+
+/**
+ * What the user is told when typing touches are cut, in plain words. The step-aside rule
+ * (PERFORMANCE.md item 44) says the new-letter fade goes first, then the others.
+ */
+export function typingTouchCutNotice(stage: 1 | 2): string {
+  return stage === 1
+    ? 'This note is large, so the letter fade is turned off to keep typing fast.'
+    : 'This note is large, so the letter fade and the caret glide are turned off to keep typing fast.';
+}
+
+/** A selection longer than this is left to the browser's own highlight, which is still shown */
+export const SELECTION_FADE_MAX_CHARS = 20_000;
+
+/**
+ * The range whose highlight fades in, or null: for a caret, a very large selection, reduced
+ * motion, or once the caret glide and selection fade have been stepped aside.
+ */
+export function selectionFadeRange(
+  state: EditorState,
+  cutStage: TypingTouchCutStage
+): { from: number; to: number } | null {
+  if (cutStage >= 2 || isReducedMotionActive()) return null;
+  const { selection } = state;
+  if (!(selection instanceof TextSelection) || selection.empty) return null;
+  if (selection.to - selection.from > SELECTION_FADE_MAX_CHARS) return null;
+  return { from: selection.from, to: selection.to };
+}
+
+// --- Measuring a key press to the paint, in the real editor ---
+
+/**
+ * Times from a key press to the paint of its letter. The key down starts it; the paint is two
+ * animation frames after the change, which is when the letter is on screen. It keeps the latest
+ * samples. A paint with no key press behind it (a change made by the app) is ignored, and so is a
+ * sample over a second (a key that changed nothing).
+ */
+export class KeyToPaintMeter {
+  private keyAt: number | null = null;
+  private samples: number[] = [];
+
+  constructor(
+    private readonly now: () => number = () => performance.now(),
+    private readonly maxSamples = 200
+  ) {}
+
+  keyDown(): void {
+    this.keyAt = this.now();
+  }
+
+  painted(): void {
+    if (this.keyAt === null) return;
+    const elapsed = this.now() - this.keyAt;
+    this.keyAt = null;
+    if (elapsed > 1000) return;
+    this.samples.push(elapsed);
+    if (this.samples.length > this.maxSamples) this.samples.shift();
+  }
+
+  stats(): { count: number; median: number; p99: number } | null {
+    const n = this.samples.length;
+    if (n === 0) return null;
+    const sorted = [...this.samples].sort((a, b) => a - b);
+    return { count: n, median: sorted[Math.floor(n / 2)]!, p99: sorted[Math.min(n - 1, Math.floor(n * 0.99))]! };
+  }
+
+  reset(): void {
+    this.samples = [];
+    this.keyAt = null;
+  }
+}
+
+const keyToPaintMeter = new KeyToPaintMeter();
+
+export function getKeyToPaintStats(): { count: number; median: number; p99: number } | null {
+  return keyToPaintMeter.stats();
+}
+
+export function resetKeyToPaintStats(): void {
+  keyToPaintMeter.reset();
+}
+
+/** With every touch forced on, a large note keeps its new-letter fade and fast typing does not skip it (for measuring) */
+let globalForceAll = false;
+
+export function setAllTouchesForced(on: boolean): void {
+  globalForceAll = on;
+}
+
+export function isAllTouchesForced(): boolean {
+  return globalForceAll;
+}
+
+/**
+ * Puts the measuring tools on an object (window.wrriterTypingTouches in a development build):
+ * allOn() forces every typing touch on, even in a 1 MB note; stats() gives the median and 99th
+ * percentile of key press to paint; normal() puts the rules back.
+ */
+export function installTypingTouchesDevTools(target: Record<string, unknown>): void {
+  target['allOn'] = () => {
+    setAllTouchesForced(true);
+    resetKeyToPaintStats();
+  };
+  target['normal'] = () => setAllTouchesForced(false);
+  target['stats'] = () => getKeyToPaintStats();
+  target['reset'] = () => resetKeyToPaintStats();
+}
+
 /**
  * Creates the pure ProseMirror Plugin for typing touches.
  */
@@ -99,6 +215,7 @@ export function createTypingTouchesPlugin(options: TypingTouchesOptions = {}): P
           isFastTyping: false,
           cutStage: globalCutStage,
           decorations: DecorationSet.empty,
+          selectionSteady: false,
           steppedAsideCount: 0,
           lastStepAsideReason: globalStepAsideReason
         };
@@ -108,14 +225,16 @@ export function createTypingTouchesPlugin(options: TypingTouchesOptions = {}): P
         let nextDecorations = prevState.decorations.map(tr.mapping, tr.doc);
         const now = performance.now();
         const timeSinceLast = prevState.lastKeystrokeTime > 0 ? now - prevState.lastKeystrokeTime : 9999;
-        const isFast = timeSinceLast < threshold;
+        // Forced on (for measuring): no keystroke counts as fast
+        const isFast = timeSinceLast < (globalForceAll ? 0 : threshold);
 
         let currentCutStage = globalCutStage;
         let steppedAsideCount = prevState.steppedAsideCount;
         let stepAsideReason = prevState.lastStepAsideReason;
 
         // Check large note threshold for automatic step-aside
-        if (newEditorState.doc.content.size >= largeNoteThreshold && currentCutStage === 0) {
+        const largeLimit = globalForceAll ? Infinity : largeNoteThreshold;
+        if (newEditorState.doc.content.size >= largeLimit && currentCutStage === 0) {
           currentCutStage = 1;
           stepAsideReason = '1 MB note typing touches step-aside: new-letter fade goes first';
           steppedAsideCount++;
@@ -158,6 +277,7 @@ export function createTypingTouchesPlugin(options: TypingTouchesOptions = {}): P
           isFastTyping: isFast,
           cutStage: currentCutStage,
           decorations: nextDecorations,
+          selectionSteady: !oldEditorState.selection.empty && !newEditorState.selection.empty,
           steppedAsideCount,
           lastStepAsideReason: stepAsideReason
         };
@@ -166,10 +286,18 @@ export function createTypingTouchesPlugin(options: TypingTouchesOptions = {}): P
 
     props: {
       decorations(state) {
-        return this.getState(state)?.decorations ?? DecorationSet.empty;
+        const pluginState = this.getState(state);
+        const base = pluginState?.decorations ?? DecorationSet.empty;
+        // The selected text gets a highlight that fades in. A ::selection transition cannot do it:
+        // browsers ignore transitions on ::selection.
+        const range = selectionFadeRange(state, pluginState?.cutStage ?? globalCutStage);
+        if (!range) return base;
+        const cls = pluginState?.selectionSteady ? 'wr-selection-fade wr-selection-steady' : 'wr-selection-fade';
+        return base.add(state.doc, [Decoration.inline(range.from, range.to, { class: cls }, { class: cls })]);
       },
 
       handleKeyDown(view, event) {
+        keyToPaintMeter.keyDown();
         const pluginState = typingTouchesPluginKey.getState(view.state);
         if (!pluginState) return false;
 
@@ -187,6 +315,12 @@ export function createTypingTouchesPlugin(options: TypingTouchesOptions = {}): P
     },
 
     view(editorView) {
+      // The measuring tools, in a development build or with ?typingStats=1
+      if (typeof window !== 'undefined' && (import.meta.env?.DEV || window.location?.search?.includes('typingStats=1'))) {
+        const w = window as unknown as { wrriterTypingTouches?: Record<string, unknown> };
+        installTypingTouchesDevTools((w.wrriterTypingTouches ??= {}));
+      }
+
       let glider: HTMLDivElement | null = null;
       let prevCoords: { left: number; top: number; height: number } | null = null;
 
@@ -200,9 +334,28 @@ export function createTypingTouchesPlugin(options: TypingTouchesOptions = {}): P
 
       return {
         update(view, prevState) {
+          const pluginState = typingTouchesPluginKey.getState(view.state);
+
+          // The browser's own highlight is hidden only while the fading one is drawn
+          if (selectionFadeRange(view.state, pluginState?.cutStage ?? globalCutStage)) {
+            view.dom?.classList?.add('wr-sel-fade-on');
+          } else {
+            view.dom?.classList?.remove('wr-sel-fade-on');
+          }
+
+          // A large note cut the new-letter fade: say so
+          const previousCut = typingTouchesPluginKey.getState(prevState)?.cutStage ?? 0;
+          if (pluginState && pluginState.cutStage > previousCut) {
+            notifyStepAside(pluginState.cutStage, pluginState.lastStepAsideReason);
+          }
+
+          // A key press to the paint of its letter: two animation frames after the change
+          if (view.state.doc !== prevState.doc && typeof requestAnimationFrame === 'function') {
+            requestAnimationFrame(() => requestAnimationFrame(() => keyToPaintMeter.painted()));
+          }
+
           if (!glider) return;
 
-          const pluginState = typingTouchesPluginKey.getState(view.state);
           const cutStage = pluginState?.cutStage ?? globalCutStage;
           const isFast = pluginState?.isFastTyping ?? false;
           const reduced = isReducedMotionActive();
@@ -248,6 +401,7 @@ export function createTypingTouchesPlugin(options: TypingTouchesOptions = {}): P
         },
 
         destroy() {
+          editorView.dom?.classList?.remove('wr-sel-fade-on');
           editorView.dom?.classList?.remove('has-caret-glider');
           if (glider && glider.parentElement) {
             glider.parentElement.removeChild(glider);
@@ -270,7 +424,8 @@ export function createTypingTouchesPlugin(options: TypingTouchesOptions = {}): P
  * instantly so typing is never delayed or throttled.
  *
  * Step-aside rule (PERFORMANCE.md item 44):
- * In notes >= 500,000 characters (~1 MB), new-letter fade steps aside first.
+ * In notes >= 500,000 characters (~1 MB), new-letter fade steps aside first, and the user is told
+ * (subscribeTypingTouchCutStage, shown as a notice by the editor).
  */
 export const TypingTouchesExtension = Extension.create<TypingTouchesOptions>({
   name: 'typingTouches',

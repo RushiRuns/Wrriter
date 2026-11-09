@@ -215,7 +215,7 @@ All checks are executed prior to builds and gated in CI/tests (`npm run check`):
 | **Round-Trip Samples** | [`tests/samples/round-trip.test.ts`](file:///c:/Dev/Wrriter/tests/samples/round-trip.test.ts) | 21 real-world sample markdown notes round-trip without loss of content or formatting. |
 | **SafeWriter & I/O** | [`tests/main/safe-writer.test.ts`](file:///c:/Dev/Wrriter/tests/main/safe-writer.test.ts) | Atomic writes, power-cut kill simulation (100 iterations), temp file cleanup, locked retries. |
 | **Editor Performance** | [`tests/renderer/find-replace.test.ts`](file:///c:/Dev/Wrriter/tests/renderer/find-replace.test.ts) | 5,000 matches in a 1 MB document find/replace within 1,000 ms. |
-| **Typing Latency** | [`tests/renderer/typing-touches.test.ts`](file:///c:/Dev/Wrriter/tests/renderer/typing-touches.test.ts) | Key press to letter latency in 1 MB note within budget (median < 8 ms, 99th < 16 ms). |
+| **Typing Latency** | [`tests/renderer/typing-touches.test.ts`](file:///c:/Dev/Wrriter/tests/renderer/typing-touches.test.ts) | Plugin cost of a key press in a 1 MB note with every touch forced on (median < 8 ms, 99th < 16 ms); key press to paint is measured in the editor, see PERFORMANCE.md. |
 | **Jobs & Resilience** | [`tests/main/job-service.test.ts`](file:///c:/Dev/Wrriter/tests/main/job-service.test.ts) | Resumes interrupted bulk jobs without undoing or corrupting completed work. |
 | **Domain Logic** | [`tests/shared/`](file:///c:/Dev/Wrriter/tests/shared) | Unit tests for blocks, clock, frontmatter, id generation, IPC validators, names, ordering, and titles. |
 | **Vault Generator** | [`tests/vault-gen/`](file:///c:/Dev/Wrriter/tests/vault-gen) | Generates synthetic 10k-note vaults for scale and stress testing. |

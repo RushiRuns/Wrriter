@@ -37,7 +37,7 @@ import { BlockDragExtension } from './extensions/block-drag';
 import { SlashMenuExtension, type SlashMenuState } from './extensions/slash-menu';
 import { SLASH_MENU_ITEMS } from './extensions/slash-menu-items';
 import { FloatingToolbarExtension, type FloatingToolbarState } from './extensions/floating-toolbar';
-import { TypingTouchesExtension } from './extensions/typing-touches';
+import { TypingTouchesExtension, subscribeTypingTouchCutStage, typingTouchCutNotice } from './extensions/typing-touches';
 import { FindBar } from '../components/FindBar';
 import { SlashMenu } from '../components/SlashMenu';
 import { WikilinkSuggest } from '../components/WikilinkSuggest';
@@ -648,6 +648,17 @@ export const EditorHost: React.FC<EditorHostProps> = ({
   }, [saveTabSession]);
   const flushOpenTabsRef = useRef(flushOpenTabs);
   flushOpenTabsRef.current = flushOpenTabs;
+
+  // A large note cuts the typing touches (the new-letter fade first): say so, once for each stage
+  useEffect(() => {
+    let shown = 0;
+    return subscribeTypingTouchCutStage((stage) => {
+      if (stage > shown && stage >= 1) {
+        shown = stage;
+        onNoticeRef.current?.(typingTouchCutNotice(stage as 1 | 2));
+      }
+    });
+  }, []);
 
   // Stop retrying when the editor goes away
   useEffect(() => {

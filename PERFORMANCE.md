@@ -259,6 +259,22 @@ To measure: on the reference machine, packaged build, Windows Defender on, close
 
 ---
 
+## Measuring key press to letter (typing touches)
+
+The unit tests (`tests/renderer/typing-touches.test.ts`) time only the plugin's own work on a small test schema: no layout and no paint. The real key press to paint is measured in the running editor, in a development build (`npm run dev`):
+
+1. Open a 1 MB note (the test vault generator makes one).
+2. In the window's developer console run `wrriterTypingTouches.allOn()`. This forces every typing touch on: the new-letter fade stays on in a 1 MB note (the size rule would cut it at 500,000 characters) and no keystroke counts as fast typing. This is the "all animations on" condition.
+3. Type at an ordinary pace, about 100 letters (not fast bursts: fast typing skips the touches by design).
+4. Run `wrriterTypingTouches.stats()`. It gives `count`, `median` and `p99` in ms from the key press to two animation frames after the change, which is when the letter is on screen. The budget is a median under 8 ms and a 99th percentile under 16 ms.
+5. Run `wrriterTypingTouches.normal()` to put the rules back, and repeat from step 3 to measure the normal behaviour in the same note.
+
+If all-on misses the budget, the step-aside rule applies (item 44): the new-letter fade goes first, then the others, and Krishna is told. When the size rule cuts the new-letter fade in a large note the editor shows the notice "This note is large, so the letter fade is turned off to keep typing fast."
+
+Record the numbers in `CHANGELOG_INTERNAL.md` with the machine and the Defender state. A run in the packaged app is still to be done by hand.
+
+---
+
 ## Pre-Ship Checklist
 
 Run on the reference machine, packaged build, Windows Defender on, before every release. All checks passed for Version 1.0.0 release.

@@ -453,6 +453,7 @@ main.ed .tail, .ed .tail {
   .wr:not([data-reduced-motion="false"]) .tstr-tab,
   .wr:not([data-reduced-motion="false"]) .wr-find-match-active,
   .wr:not([data-reduced-motion="false"]) .wr-new-letter-fade,
+  .wr:not([data-reduced-motion="false"]) .wr-selection-fade,
   .wr:not([data-reduced-motion="false"]) .wls-popover {
     animation: none !important;
   }
@@ -475,6 +476,7 @@ main.ed .tail, .ed .tail {
 .wr[data-reduced-motion="true"] .tstr-tab,
 .wr[data-reduced-motion="true"] .wr-find-match-active,
 .wr[data-reduced-motion="true"] .wr-new-letter-fade,
+.wr[data-reduced-motion="true"] .wr-selection-fade,
 .wr[data-reduced-motion="true"] .wls-popover {
   animation: none !important;
 }

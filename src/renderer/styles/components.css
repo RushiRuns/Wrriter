@@ -1698,7 +1698,12 @@
 
 .wrriter-prosemirror ::selection {
   background: var(--selbg);
-  transition: background-color var(--t-fast) var(--ease-move);
+}
+
+/* While the fading highlight (.wr-selection-fade, drawn by the typing touches) is on, it is the
+   only highlight; a transition on ::selection itself is ignored by browsers */
+.wrriter-prosemirror.wr-sel-fade-on ::selection {
+  background: transparent;
 }
 
 .wrriter-prosemirror p.is-editor-empty:first-child::before,
@@ -2978,9 +2983,24 @@
   z-index: 5;
 }
 
+/* Selection fade at Fast 100 ms: the highlight fades in when a selection starts */
+@keyframes wr-selection-fade-in {
+  from {
+    background-color: transparent;
+  }
+  to {
+    background-color: var(--selbg);
+  }
+}
+
 .wr-selection-fade {
-  background: var(--selbg);
-  transition: background-color var(--t-fast) var(--ease-move);
+  background-color: var(--selbg);
+  animation: wr-selection-fade-in var(--t-fast) var(--ease-move);
+}
+
+/* A selection that is being changed (shift + arrow, a drag) does not fade in again at every step */
+.wr-selection-fade.wr-selection-steady {
+  animation: none;
 }
 
 /* Task list checkbox: circle fills at Fast, tick draws at Fast */

@@ -19,6 +19,17 @@ export interface TipTapDocJSON {
 /**
  * Parses inline markdown tokens (bold, italic, strike, code, wikilinks, web links) into TipTap inline text nodes.
  */
+/**
+ * The part inside ![ ] of an image: alt, then |width, then |alignment (SCHEMA.md).
+ * Left is the plain form and writes nothing extra; centre and right are written.
+ */
+function imageDescriptor(alt: string, width: number | null | undefined, alignment: string): string {
+  let descriptor = alt;
+  if (width) descriptor += `|${width}`;
+  if (alignment === 'center' || alignment === 'right') descriptor += `|${alignment}`;
+  return descriptor;
+}
+
 export function parseInlineMarkdown(text: string): TipTapNodeJSON[] {
   if (!text) return [];
 
@@ -557,7 +568,8 @@ export function markdownToTipTapDoc(source: string): TipTapDocJSON {
     if (imageMatch) {
       const alt = imageMatch[1] || '';
       const width = imageMatch[2] ? parseInt(imageMatch[2], 10) : null;
-      const alignment = (imageMatch[3] as 'left' | 'center' | 'right') || 'center';
+      // SCHEMA.md: left writes nothing extra, so an image with no alignment is left aligned
+      const alignment = (imageMatch[3] as 'left' | 'center' | 'right') || 'left';
       const src = imageMatch[4] || '';
 
       // Non-inline format (e.g. HEIC, PDF, etc.) written with ![] -> render as fileChip
@@ -710,12 +722,9 @@ export function tipTapDocToMarkdown(doc: TipTapDocJSON): string {
       const src = (node.attrs?.['src'] as string) || '';
       const alt = (node.attrs?.['alt'] as string) || '';
       const width = node.attrs?.['width'] as number | null;
-      const alignment = (node.attrs?.['alignment'] as string) || 'center';
+      const alignment = (node.attrs?.['alignment'] as string) || 'left';
 
-      let descriptor = alt;
-      if (width) descriptor += `|${width}`;
-      if (alignment && alignment !== 'center') descriptor += `|${alignment}`;
-      blocks.push(`![${descriptor}](${src})`);
+      blocks.push(`![${imageDescriptor(alt, width, alignment)}](${src})`);
       continue;
     }
 
@@ -906,12 +915,9 @@ function serializeBlockNode(node: TipTapNodeJSON): string {
     const src = (node.attrs?.['src'] as string) || '';
     const alt = (node.attrs?.['alt'] as string) || '';
     const width = node.attrs?.['width'] as number | null;
-    const alignment = (node.attrs?.['alignment'] as string) || 'center';
+    const alignment = (node.attrs?.['alignment'] as string) || 'left';
 
-    let descriptor = alt;
-    if (width) descriptor += `|${width}`;
-    if (alignment && alignment !== 'center') descriptor += `|${alignment}`;
-    return `![${descriptor}](${src})`;
+    return `![${imageDescriptor(alt, width, alignment)}](${src})`;
   }
 
   if (node.type === 'fileChip') {

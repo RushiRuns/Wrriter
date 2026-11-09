@@ -225,7 +225,7 @@ Each title starts with a ○ circle. Change it to ✅ when the issue is done. Ea
 
 ---
 
-### ○ 15. Images cannot be resized, aligned or selected
+### ✅ 15. Images cannot be resized, aligned or selected
 - **Category:** Hollow
 - **Effort & complexity:** Effort: Large (3 to 4 days). Complexity: High. A real node view with resize handles, drag logic, selection state, alignment, and serialiser changes that must stay safe for existing notes.
 - **Checklist:** L269

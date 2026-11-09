@@ -197,7 +197,8 @@ describe('UI Slice 3: The note column and its elements', () => {
       expect(doc.content[0]?.attrs?.['src']).toBe('attachments/arch.png');
 
       const out = tipTapDocToMarkdown(doc);
-      expect(out.trim()).toBe('![Sprint Architecture|500](attachments/arch.png)');
+      // SCHEMA.md: centre is written as |center (only left writes nothing extra)
+      expect(out.trim()).toBe('![Sprint Architecture|500|center](attachments/arch.png)');
     });
 
     it('parses file chips with ticket shape: [filename.pdf](path)', () => {
@@ -328,7 +329,7 @@ describe('UI Slice 3: The note column and its elements', () => {
       expect(serialized).toContain('```typescript');
       expect(serialized).toContain('[[ARCHITECTURE|System Architecture]]');
       expect(serialized).toContain('[Official Site](https://syncthing.net)');
-      expect(serialized).toContain('![System Architecture|600](attachments/architecture.png)');
+      expect(serialized).toContain('![System Architecture|600|center](attachments/architecture.png)');
       expect(serialized).toContain('[Wrriter_v1_Specification.pdf](attachments/spec.pdf)');
     });
   });

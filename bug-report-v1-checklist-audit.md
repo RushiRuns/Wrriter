@@ -187,7 +187,7 @@ Each title starts with a ○ circle. Change it to ✅ when the issue is done. Ea
 
 ---
 
-### ○ 12. Selecting a parent tag lists every note in the vault
+### ✅ 12. Selecting a parent tag lists every note in the vault
 - **Category:** Wrong
 - **Effort & complexity:** Effort: Small (half a day to 1 day). Complexity: Low. Change one index query to match child tags and apply the tag filter in the disk fallback.
 - **Checklist:** L368

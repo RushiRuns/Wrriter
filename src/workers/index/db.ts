@@ -369,10 +369,15 @@ export class IndexDb {
       ORDER BY mtime_ms DESC, path ASC
       LIMIT ?
     `);
+    // Tag lists match the tag and its children (project also lists project/x), like the tag
+    // counts and the search do. EXISTS keeps a note with several child tags to a single row.
     this.stmtListNotesByMtimeTag = db.prepare(`
       SELECT n.* FROM notes n
-      JOIN note_tags nt ON n.path = nt.note_path
-      WHERE nt.tag = ? COLLATE NOCASE
+      WHERE EXISTS (
+          SELECT 1 FROM note_tags nt
+          WHERE nt.note_path = n.path
+            AND (nt.tag = ? COLLATE NOCASE OR nt.tag LIKE (? || '/%'))
+        )
         AND (? IS NULL OR n.mtime_ms < ? OR (n.mtime_ms = ? AND n.path > ?))
       ORDER BY n.mtime_ms DESC, n.path ASC
       LIMIT ?
@@ -394,8 +399,11 @@ export class IndexDb {
     `);
     this.stmtListNotesByCreatedTag = db.prepare(`
       SELECT n.* FROM notes n
-      JOIN note_tags nt ON n.path = nt.note_path
-      WHERE nt.tag = ? COLLATE NOCASE
+      WHERE EXISTS (
+          SELECT 1 FROM note_tags nt
+          WHERE nt.note_path = n.path
+            AND (nt.tag = ? COLLATE NOCASE OR nt.tag LIKE (? || '/%'))
+        )
         AND (? IS NULL OR n.created < ? OR (n.created = ? AND n.path > ?))
       ORDER BY n.created DESC, n.path ASC
       LIMIT ?
@@ -417,8 +425,11 @@ export class IndexDb {
     `);
     this.stmtListNotesByTitleTag = db.prepare(`
       SELECT n.* FROM notes n
-      JOIN note_tags nt ON n.path = nt.note_path
-      WHERE nt.tag = ? COLLATE NOCASE
+      WHERE EXISTS (
+          SELECT 1 FROM note_tags nt
+          WHERE nt.note_path = n.path
+            AND (nt.tag = ? COLLATE NOCASE OR nt.tag LIKE (? || '/%'))
+        )
         AND (? IS NULL OR n.title COLLATE NOCASE > ? OR (n.title COLLATE NOCASE = ? AND n.path > ?))
       ORDER BY n.title COLLATE NOCASE ASC, n.path ASC
       LIMIT ?
@@ -792,7 +803,7 @@ export class IndexDb {
       const sortVal = after ? String(after.sortVal) : null;
       const pathVal = after ? after.path : null;
       if (tag !== null) {
-        return this.stmtListNotesByTitleTag.all(tag, sortVal, sortVal, sortVal, pathVal, limit) as NoteRecord[];
+        return this.stmtListNotesByTitleTag.all(tag, tag, sortVal, sortVal, sortVal, pathVal, limit) as NoteRecord[];
       }
       if (folder !== null) {
         return this.stmtListNotesByTitleFolder.all(folder, sortVal, sortVal, sortVal, pathVal, limit) as NoteRecord[];
@@ -804,7 +815,7 @@ export class IndexDb {
       const sortVal = after ? String(after.sortVal) : null;
       const pathVal = after ? after.path : null;
       if (tag !== null) {
-        return this.stmtListNotesByCreatedTag.all(tag, sortVal, sortVal, sortVal, pathVal, limit) as NoteRecord[];
+        return this.stmtListNotesByCreatedTag.all(tag, tag, sortVal, sortVal, sortVal, pathVal, limit) as NoteRecord[];
       }
       if (folder !== null) {
         return this.stmtListNotesByCreatedFolder.all(folder, sortVal, sortVal, sortVal, pathVal, limit) as NoteRecord[];
@@ -816,7 +827,7 @@ export class IndexDb {
     const sortVal = after ? Number(after.sortVal) : null;
     const pathVal = after ? after.path : null;
     if (tag !== null) {
-      return this.stmtListNotesByMtimeTag.all(tag, sortVal, sortVal, sortVal, pathVal, limit) as NoteRecord[];
+      return this.stmtListNotesByMtimeTag.all(tag, tag, sortVal, sortVal, sortVal, pathVal, limit) as NoteRecord[];
     }
     if (folder !== null) {
       return this.stmtListNotesByMtimeFolder.all(folder, sortVal, sortVal, sortVal, pathVal, limit) as NoteRecord[];

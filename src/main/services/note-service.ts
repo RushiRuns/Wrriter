@@ -10,7 +10,8 @@ import { sortNotesWithManualOrder, generateKeyBetween } from '../../shared/domai
 import type { NoteListItem } from '../../shared/ipc/contracts';
 import { planSave } from '../../shared/markdown/save';
 import type { IndexClient } from './index-client';
-import { updateFrontmatter, formatCreatedDate } from '../../shared/domain/frontmatter';
+import { updateFrontmatter, formatCreatedDate, parseFrontmatter } from '../../shared/domain/frontmatter';
+import { normalizeTag } from '../../shared/domain/tags';
 import { lightIndexNote } from '../../shared/markdown/light-index';
 
 /** Rows asked from the index per request when reading a whole note list. */
@@ -240,6 +241,31 @@ export class NoteService {
   }
 
   /**
+   * Keeps the notes whose frontmatter has the tag or a child of it (project also matches
+   * project/x), ignoring capital letters. Used when the index cannot answer.
+   */
+  private async filterNotesByTag<T extends { path: string }>(
+    vaultRoot: string,
+    notes: readonly T[],
+    tag: string
+  ): Promise<T[]> {
+    const wanted = normalizeTag(tag);
+    const kept: T[] = [];
+    for (const note of notes) {
+      const readRes = await this.vaultReader.read(vaultRoot, note.path);
+      if (!readRes.ok) continue;
+      const fm = parseFrontmatter(readRes.value.text);
+      if (!fm.hasFrontmatter || fm.isBroken) continue;
+      const hasTag = fm.tags.some((t) => {
+        const norm = normalizeTag(t);
+        return norm === wanted || norm.startsWith(`${wanted}/`);
+      });
+      if (hasTag) kept.push(note);
+    }
+    return kept;
+  }
+
+  /**
    * Lists notes for a specific folder or the entire vault, applying pins and sorting.
    * Reads from IndexWorker when available for instantaneous results, previews, thumbnails,
    * and sort by created/modified/title/manual (M3).
@@ -328,7 +354,11 @@ export class NoteService {
       return noteFolder === folderFilter;
     });
 
-    const items: NoteListItem[] = filtered.map((n) => {
+    // A chosen tag must filter here too. This scan used to ignore it, so a tag the index
+    // returned nothing for listed every note in the vault.
+    const tagged = tagFilter ? await this.filterNotesByTag(vaultRoot, filtered, tagFilter) : filtered;
+
+    const items: NoteListItem[] = tagged.map((n) => {
       const normalizedPath = n.path.replace(/\\/g, '/');
       const folderKey = path.posix.dirname(normalizedPath);
       const folderOrder = orderFile.folders[folderKey] ?? {};

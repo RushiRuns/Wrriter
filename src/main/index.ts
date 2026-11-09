@@ -122,7 +122,14 @@ const appLifecycle = new AppLifecycle({
   }
 });
 
-windowService.setOnSaveSettings((patch) => appLifecycle.handleSaveSettings(patch));
+windowService.setOnSaveSettings(async (patch) => {
+  const saved = await appLifecycle.handleSaveSettings(patch);
+  // A change of the capture window mode takes effect at once, without a restart
+  if (saved.ok && patch.captureMode !== undefined) {
+    captureService.setCaptureMode(saved.value.captureMode);
+  }
+  return saved;
+});
 // "Open in main window" in the capture window makes the main window the same way the tray does
 captureService.setMainWindowOpener(() => appLifecycle.openMainWindow());
 windowService.setGetHotkeyStatus((acc) => appLifecycle.getHotkeyStatus(acc));
@@ -140,6 +147,10 @@ app.whenReady().then(async () => {
   const isHiddenStartup = process.argv.includes('--hidden') || isQuickNoteStartup;
 
   await appLifecycle.initialize({ isHiddenStartup });
+
+  // The quick capture window is kept ready, or not, as chosen in Settings
+  const startupSettings = await appDataStore.getSettings();
+  captureService.setCaptureMode(startupSettings.captureMode);
 
   if (isQuickNoteStartup) {
     await captureService.openQuickCapture();

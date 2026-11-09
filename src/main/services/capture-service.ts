@@ -8,6 +8,7 @@ import { VaultService } from './vault-service';
 import { WindowService } from './window-service';
 import { IpcRouter } from '../ipc/router';
 import { createSecureWindow } from '../windows/window-factory';
+import { appendPerformanceLine, memorySuffix } from '../platform/performance-log';
 import { Result, ok, err } from '../../shared/result';
 import {
   formatQuickNoteTitle,
@@ -59,6 +60,8 @@ export class CaptureService {
   private currentCaptureState: CaptureWindowState = { ...DEFAULT_CAPTURE_WINDOW_STATE };
   private captureMode: 'on-demand' | 'ready' = 'on-demand';
   private prewarmedCaptureWindow: BrowserWindow | null = null;
+  /** The hidden window being prepared now, so nothing prepares or opens a second one meanwhile */
+  private prewarmPromise: Promise<BrowserWindow> | null = null;
 
   private boundsSaveTimer: NodeJS.Timeout | null = null;
 
@@ -90,9 +93,12 @@ export class CaptureService {
 
   setCaptureMode(mode: 'on-demand' | 'ready'): void {
     this.captureMode = mode;
-    if (mode === 'ready' && !this.quickCaptureWindow && !this.prewarmedCaptureWindow) {
-      void this.prewarmReadyWindow();
-    } else if (mode === 'on-demand' && this.prewarmedCaptureWindow) {
+    if (mode === 'ready') {
+      if (!this.quickCaptureWindow && !this.prewarmedCaptureWindow) {
+        void this.prewarmReadyWindow();
+      }
+    } else if (this.prewarmedCaptureWindow) {
+      // Nothing is kept ready in this mode
       this.prewarmedCaptureWindow.destroy();
       this.prewarmedCaptureWindow = null;
     }
@@ -111,18 +117,59 @@ export class CaptureService {
   }
 
   /**
-   * Pre-warms a hidden capture window for the 'ready' approach.
+   * Prepares a hidden capture window for the 'ready' approach. It stays hidden until the shortcut
+   * is pressed. If the mode was changed while it was being made, it is not kept.
    */
-  private async prewarmReadyWindow(): Promise<BrowserWindow> {
-    const win = await this.buildCaptureWindow({ mode: 'quick-capture' });
-    this.prewarmedCaptureWindow = win;
-    return win;
+  private prewarmReadyWindow(): Promise<BrowserWindow> {
+    if (this.prewarmPromise) return this.prewarmPromise;
+    const startedAt = performance.now();
+    this.prewarmPromise = (async () => {
+      const win = await this.buildCaptureWindow({ mode: 'quick-capture', hidden: true });
+      if (this.captureMode !== 'ready') {
+        win.destroy();
+        return win;
+      }
+      // If the window is closed before it is used (by the system, say), it is forgotten
+      win.on('closed', () => {
+        if (this.prewarmedCaptureWindow === win) this.prewarmedCaptureWindow = null;
+      });
+      this.prewarmedCaptureWindow = win;
+      void appendPerformanceLine(
+        this.appDataStore.getLogsDir(),
+        `quick capture window kept ready (prepared in ${Math.round(performance.now() - startedAt)} ms)${memorySuffix()}`
+      );
+      return win;
+    })().finally(() => {
+      this.prewarmPromise = null;
+    });
+    return this.prewarmPromise;
+  }
+
+  /** Makes this the quick capture window, and when it closes, forgets it and prepares the next one if the mode is ready */
+  private adoptQuickCaptureWindow(win: BrowserWindow): void {
+    this.quickCaptureWindow = win;
+    win.on('closed', () => {
+      if (this.quickCaptureWindow === win) this.quickCaptureWindow = null;
+      if (this.captureMode === 'ready') {
+        void this.prewarmReadyWindow();
+      }
+    });
+  }
+
+  /** Writes the real time the window took to be visible after the shortcut, with the mode and the memory */
+  private recordCaptureVisible(startedAt: number, mode: 'on-demand' | 'ready'): void {
+    const label = mode === 'ready' ? 'ready' : 'on demand';
+    void appendPerformanceLine(
+      this.appDataStore.getLogsDir(),
+      `quick capture visible in ${Math.round(performance.now() - startedAt)} ms (${label})${memorySuffix()}`
+    );
   }
 
   /**
    * Opens or focuses the single Quick Capture window.
    */
   async openQuickCapture(): Promise<BrowserWindow> {
+    const startedAt = performance.now();
     // After --quick-note or --hidden there is no main window, so no vault is set for the editor yet
     await this.windowService.ensureActiveVault();
 
@@ -137,31 +184,31 @@ export class CaptureService {
       return this.quickCaptureWindow;
     }
 
+    // A hidden window is being prepared: use it instead of making a second one
+    if (this.captureMode === 'ready' && this.prewarmPromise) {
+      await this.prewarmPromise.catch(() => undefined);
+    }
+
     if (this.captureMode === 'ready' && this.prewarmedCaptureWindow && !this.prewarmedCaptureWindow.isDestroyed()) {
       const win = this.prewarmedCaptureWindow;
       this.prewarmedCaptureWindow = null;
-      this.quickCaptureWindow = win;
+      this.adoptQuickCaptureWindow(win);
       // The window was built earlier; the vault chosen in Settings may have changed since
       const vault = await this.resolveTargetVault();
       if (vault) this.windowService.registerWindowVault(win.webContents.id, vault);
       win.show();
       win.focus();
+      this.recordCaptureVisible(startedAt, 'ready');
       return win;
     }
 
     const win = await this.buildCaptureWindow({ mode: 'quick-capture' });
-    this.quickCaptureWindow = win;
+    this.adoptQuickCaptureWindow(win);
 
     win.once('ready-to-show', () => {
       win.show();
       win.focus();
-    });
-
-    win.on('closed', () => {
-      this.quickCaptureWindow = null;
-      if (this.captureMode === 'ready') {
-        void this.prewarmReadyWindow();
-      }
+      this.recordCaptureVisible(startedAt, 'on-demand');
     });
 
     return win;
@@ -238,6 +285,8 @@ export class CaptureService {
   private async buildCaptureWindow(params: {
     mode: 'quick-capture' | 'pop-out';
     notePath?: string;
+    /** Keep the window hidden when it is ready (a window prepared in advance) */
+    hidden?: boolean;
   }): Promise<BrowserWindow> {
     const [settings, savedCaptureState, captureTarget] = await Promise.all([
       this.appDataStore.getSettings(),
@@ -265,6 +314,7 @@ export class CaptureService {
       ...(savedCaptureState.y !== undefined ? { y: savedCaptureState.y } : {}),
       backgroundColor,
       htmlPath: this.captureHtmlPath,
+      showOnReady: !params.hidden,
       query: {
         mode: params.mode,
         theme: effectiveTheme,

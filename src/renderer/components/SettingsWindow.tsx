@@ -489,6 +489,26 @@ export const SettingsWindow: React.FC<SettingsWindowProps> = ({
                 )}
               </div>
 
+              {/* How the quick capture window is made */}
+              <div className="wr-settings-section">
+                <div className="wr-settings-label">Quick capture window</div>
+                <div className="wr-settings-desc">
+                  Made when you press the shortcut, or kept ready in the background so it shows sooner. Keeping it ready uses more memory
+                </div>
+                <select
+                  className="wr-settings-shortcuts-search"
+                  style={{ marginTop: 'var(--s-2)', minWidth: '280px' }}
+                  aria-label="Quick capture window"
+                  value={currentSettings.captureMode}
+                  onChange={(e) => {
+                    void onSaveSettings({ captureMode: e.target.value as 'on-demand' | 'ready' });
+                  }}
+                >
+                  <option value="on-demand">Made when I press the shortcut</option>
+                  <option value="ready">Kept ready in the background</option>
+                </select>
+              </div>
+
               {/* Vault that quick capture saves into */}
               <div className="wr-settings-section">
                 <div className="wr-settings-label">Quick capture goes to</div>

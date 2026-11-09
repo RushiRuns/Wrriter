@@ -569,7 +569,7 @@ Each title starts with a ○ circle. Change it to ✅ when the issue is done. Ea
 
 ---
 
-### ○ 41. Two quick-capture approaches were never really built or measured
+### ✅ 41. Two quick-capture approaches were never really built or measured
 - **Category:** Hollow
 - **Effort & complexity:** Effort: Medium (2 to 3 days). Complexity: Medium. Mostly measuring in the packaged build and writing the report. Krishna must record a choice.
 - **Checklist:** L437, L475
@@ -578,6 +578,7 @@ Each title starts with a ○ circle. Change it to ✅ when the issue is done. Ea
 - **What happens:** Nothing calls `setCaptureMode` and no setting exists, so the "ready" (pre-warmed) mode is unreachable. It would not be hidden anyway, because `createSecureWindow` shows every window on `ready-to-show`, and the pre-warmed window has no `closed` handler. The "report" is a template string that is never printed or written. Its numbers are constants: `+120` for the entrance, "~18 MB saved", "+24 MB", "~35 ms", and the memory figure is the test process's Node RSS. No report exists and no choice by Krishna is recorded.
 - **Why it happens:** The benchmark test mocks Electron and prints hard-coded numbers.
 - **How to fix:** Make the mode reachable and hidden-capable, measure both in the packaged app, write the report, and record the choice.
+- **Done (built), not yet measured:** 1) New setting `captureMode` (`on-demand` default, or `ready`) with a "Quick capture window" choice in Settings, System. It is applied at startup and when saved, without a restart. 2) `createSecureWindow` takes `showOnReady: false`, so the prepared window really stays hidden until the shortcut. 3) `CaptureService` now handles the ready mode properly: the shortcut waits for a window that is still being prepared (it never makes two), the window in use is replaced by a new hidden one every time it closes (before, only the first shortcut was fast), a prepared window that is closed or a mode changed meanwhile is forgotten, and leaving the ready mode closes the prepared window. 4) The running app writes real numbers to `logs/performance.log`: `quick capture visible in N ms (on demand|ready)` and `quick capture window kept ready (prepared in N ms)`, each with the memory of all Wrriter processes from Electron (`app.getAppMetrics`). 5) The fake report is gone: `tests/main/capture-benchmark.test.ts` (constants, a template string never printed, and the test process's memory) was deleted and replaced by `tests/main/capture-modes.test.ts`, which tests the behaviour. 6) PERFORMANCE.md has a "Measuring the two quick capture approaches" section and its release checklist line for capture is unticked, because it claimed a report that did not exist. Decision (Krishna): build both and measure. **Not done, needs you:** measure both modes in a packaged build as described in PERFORMANCE.md, record the numbers in CHANGELOG_INTERNAL.md, and record which approach to ship. The default stays on demand until then. Known limits: "visible" is the first frame, not the moment the caret blinks; a kept-ready window is built with the theme and accent of when it was prepared (theme changes reach it through the cross-window sync, not checked by hand).
 
 ---
 

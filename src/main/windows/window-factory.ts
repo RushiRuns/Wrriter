@@ -11,6 +11,8 @@ export interface WindowFactoryOptions {
   backgroundColor?: string;
   query?: Record<string, string>;
   htmlPath: string;
+  /** Show the window when its first frame is ready (default). False keeps it hidden until the caller shows it. */
+  showOnReady?: boolean;
 }
 
 let sessionSecurityConfigured = false;
@@ -119,10 +121,13 @@ export function createSecureWindow(options: WindowFactoryOptions): BrowserWindow
     window.loadFile(options.htmlPath, options.query ? { query: options.query } : undefined);
   }
 
-  // Prevent white flash: show only when first frame is ready
-  window.once('ready-to-show', () => {
-    window.show();
-  });
+  // Prevent white flash: show only when first frame is ready. A window kept hidden on purpose
+  // (a quick capture window prepared in advance) is shown later by whoever owns it.
+  if (options.showOnReady !== false) {
+    window.once('ready-to-show', () => {
+      window.show();
+    });
+  }
 
   return window;
 }

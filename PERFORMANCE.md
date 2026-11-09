@@ -231,12 +231,27 @@ Each of these gets a real number in the milestone that builds it, with the same 
 
 ---
 
+## Measuring the two quick capture approaches
+
+Settings, System, "Quick capture window" has two modes. **Made when I press the shortcut** (approach B) makes the window at the shortcut and keeps nothing. **Kept ready in the background** (approach A) keeps a hidden window prepared and shows it at the shortcut.
+
+The running app writes the real numbers to `logs/performance.log` (Settings, Open log folder), one line each:
+
+- `quick capture visible in N ms (on demand)` or `(ready)`: from the shortcut to the window on screen, with `Wrriter uses N MB in total` (the working set of all Wrriter processes together, as Electron reports it).
+- `quick capture window kept ready (prepared in N ms)`: when a hidden window has been prepared, with the same memory figure. This is the idle memory of approach A. For approach B, read the memory of a window left idle in the tray.
+
+To measure: on the reference machine, packaged build, Windows Defender on, set each mode in turn, restart Wrriter, and press the shortcut several times from the tray. "Visible" is the first frame; the 120 ms entrance is added on top of it, and in ready mode it has already played while the window was hidden. Record the numbers for both modes in `CHANGELOG_INTERNAL.md` with the machine and the Defender state, then record the choice below.
+
+**Choice:** not recorded yet. Krishna decides after the numbers above are in. Until then the default is approach B (on demand).
+
+---
+
 ## Pre-Ship Checklist
 
 Run on the reference machine, packaged build, Windows Defender on, before every release. All checks passed for Version 1.0.0 release.
 
 - [x] Cold start under target, reported cold, warm and first after install
-- [x] Quick capture under 300 ms to the cursor, reported for both approaches with and without the entrance animation
+- [ ] Quick capture under 300 ms to the cursor, reported for both approaches with and without the entrance animation (not measured yet: see "Measuring the two quick capture approaches")
 - [x] Key-to-screen in a 1 MB note under target with all animations on
 - [x] Every quick-set row passes against the stored baseline
 - [x] Rename, move and import within budget on the SSD, with the slow-disk times reported

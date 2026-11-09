@@ -236,6 +236,7 @@ export interface AppSettingsContract {
   readonly startWithWindows: boolean;
   readonly captureHotkey: string;
   readonly captureVault: 'last-active' | string;
+  readonly captureMode: 'on-demand' | 'ready';
   readonly noteList: {
     readonly sortBy: 'manual' | 'modified' | 'created' | 'title';
     readonly showSortIcon: boolean;

@@ -243,6 +243,7 @@ Key names are proposals. Values and defaults come from the docs named.
 | `startWithWindows` | `false` | Offered only while the one above is on | Features 3 |
 | `captureHotkey` | `Ctrl+Alt+N` | Any free combination | Features 3 |
 | `captureVault` | `last-active` | `last-active` or a vault id | Features 3 |
+| `captureMode` | `on-demand` | `on-demand` (window made at the shortcut), `ready` (a hidden window kept prepared) | Features 3, PERFORMANCE.md |
 | `noteList.sortBy` | `manual` | `manual`, `modified`, `created`, `title` | Features 1 |
 | `noteList.showSortIcon` | `false` | | UI hand-off |
 | `noteList.showPreviews` | `true` | | UI hand-off |

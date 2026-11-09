@@ -21,6 +21,8 @@ export interface AppSettings {
   startWithWindows: boolean;
   captureHotkey: string;
   captureVault: 'last-active' | string;
+  /** 'on-demand' makes the capture window at the shortcut; 'ready' keeps one hidden, ready to show */
+  captureMode: 'on-demand' | 'ready';
   noteList: {
     sortBy: 'manual' | 'modified' | 'created' | 'title';
     showSortIcon: boolean;
@@ -40,6 +42,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   startWithWindows: false,
   captureHotkey: 'Ctrl+Alt+N',
   captureVault: 'last-active',
+  captureMode: 'on-demand',
   noteList: {
     sortBy: 'manual',
     showSortIcon: false,

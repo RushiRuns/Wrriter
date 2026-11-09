@@ -1,6 +1,4 @@
 import { app, BrowserWindow } from 'electron';
-import * as fs from 'fs';
-import * as path from 'path';
 import { AppDataStore, type AppSettings } from '../store/app-data-store';
 import { WindowService } from '../services/window-service';
 import { SingleInstanceAdapter } from '../platform/single-instance';
@@ -8,6 +6,7 @@ import { ElectronTrayAdapter, type TrayAdapter } from '../platform/tray';
 import { ElectronHotkeyAdapter, type HotkeyAdapter, type HotkeyRegistrationOutcome } from '../platform/hotkey';
 import { ElectronLoginItemAdapter, type LoginItemAdapter } from '../platform/login-item';
 import { startMainLagMonitor, stopMainLagMonitor } from '../platform/lag-monitor';
+import { appendPerformanceLine } from '../platform/performance-log';
 import { Result, ok, err } from '../../shared/result';
 import type { AppSettingsContract } from '../../shared/ipc/contracts';
 
@@ -187,18 +186,11 @@ export class AppLifecycle {
    * Settings), so the real time can be read in a packaged app. Never stops the window from opening.
    */
   private async recordRebuildTime(durationMs: number, reopenedFromTray: boolean): Promise<void> {
-    try {
-      const logsDir = this.appDataStore.getLogsDir();
-      await fs.promises.mkdir(logsDir, { recursive: true });
-      const kind = reopenedFromTray ? 'opened again after closing to the tray' : 'started';
-      await fs.promises.appendFile(
-        path.join(logsDir, 'performance.log'),
-        `${new Date().toISOString()} main window ready in ${Math.round(durationMs)} ms (${kind})
-`
-      );
-    } catch {
-      // A missing log must never matter to the user
-    }
+    const kind = reopenedFromTray ? 'opened again after closing to the tray' : 'started';
+    await appendPerformanceLine(
+      this.appDataStore.getLogsDir(),
+      `main window ready in ${Math.round(durationMs)} ms (${kind})`
+    );
   }
 
   /**

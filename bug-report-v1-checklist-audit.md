@@ -424,7 +424,7 @@ Each title starts with a ○ circle. Change it to ✅ when the issue is done. Ea
 
 ---
 
-### ○ 30. Outside changes to an open note: conflict copy result ignored
+### ✅ 30. Outside changes to an open note: conflict copy result ignored
 - **Category:** Partial
 - **Effort & complexity:** Effort: Small (half a day). Complexity: Low. Check the write result before the notice, and number the `(External)` copies.
 - **Checklist:** L233
@@ -432,6 +432,7 @@ Each title starts with a ○ circle. Change it to ✅ when the issue is done. Ea
 - **What happens:** Quiet reload keeps the cursor and the deleted or renamed notice work. But the result of saving the `Name (External).md` copy is ignored, so a notice can say a copy exists when the write failed. A second conflict overwrites the first `(External)` file. Detection runs on a 2.5 second poll. One test greps source text.
 - **Why it happens:** The write result is not checked, and the copy name does not get a number.
 - **How to fix:** Check the write result before showing the notice, and number the copies.
+- **Done:** The conflict copy is saved by `saveExternalCopy` (`renderer/editor/external-conflict.ts`), which looks at what really happened. It never overwrites a copy that exists: the first copy is `Name (External).md` and the next free number is used after that (`Name (External 2).md`). If a copy with exactly that version is already there, nothing new is written and the notice names it. If the write fails, the notice says no copy was made and why, in plain words, and the outside version is not marked as handled, so the next check tries again (the user is told once per outside version). The check of open notes now runs when main reports a change and when the window gets focus, with a 30 second timer as a backup instead of every 2.5 seconds (decision: recommended option). Tests: `tests/renderer/external-conflict.test.ts` (it runs the real code, unlike the older logic copies in `external-changes-regression.test.ts`). Not yet checked by hand in the app. Left as it was: while a copy cannot be made, saving the note's own text still replaces the outside version on disk; this fix makes sure the user is told and the copy is retried.
 
 ---
 

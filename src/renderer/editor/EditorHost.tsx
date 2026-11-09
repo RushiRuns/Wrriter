@@ -42,6 +42,11 @@ import { SlashMenu } from '../components/SlashMenu';
 import { WikilinkSuggest } from '../components/WikilinkSuggest';
 import { FloatingToolbar } from '../components/FloatingToolbar';
 import { BacklinksList } from '../components/BacklinksList';
+import {
+  EXTERNAL_CHECK_SAFETY_MS,
+  externalCopyNotice,
+  saveExternalCopy
+} from './external-conflict';
 import { backlinkLookup } from './backlinks';
 import { ContextMenu } from '../components/menu/ContextMenu';
 import { TabStrip } from '../components/TabStrip';
@@ -1681,19 +1686,24 @@ export const EditorHost: React.FC<EditorHostProps> = ({
             tab.editorState = null;
           }
         } else {
-          const dir = tab.path.includes('/') ? tab.path.slice(0, tab.path.lastIndexOf('/')) : '';
-          const currentFileName = tab.path.split('/').pop() ?? tab.initialFileName;
-          const baseName = currentFileName.replace(/\.md$/i, '');
-          const externalName = `${baseName} (External).md`;
-          const externalPath = dir ? `${dir}/${externalName}` : externalName;
+          if (!window.wrriter?.note?.save) continue;
 
-          if (window.wrriter?.note?.save) {
-            await window.wrriter.note.save({
-              path: externalPath,
-              text: diskText
-            });
-            onNoticeRef.current?.(`"${tab.title}" was edited outside Wrriter. External version saved as ${externalName}.`);
+          // The outside version is kept as a copy next to the note. The notice says what really
+          // happened, and the outside version counts as handled only when a copy was kept.
+          const copy = await saveExternalCopy(tab.path, diskText, {
+            read: (path) => window.wrriter!.note.read({ path }),
+            save: (path, text) => window.wrriter!.note.save({ path, text })
+          });
+          if (copy.kind === 'failed') {
+            // Left as it is, so the next check tries again; the user is told once per version
+            if ((tab as any)._conflictFailedFor !== diskText) {
+              (tab as any)._conflictFailedFor = diskText;
+              onNoticeRef.current?.(externalCopyNotice(tab.title, copy));
+            }
+            continue;
           }
+          (tab as any)._conflictFailedFor = undefined;
+          onNoticeRef.current?.(externalCopyNotice(tab.title, copy));
           tab.originalBytes = diskBytes;
           tab.lastSavedText = diskText;
         }
@@ -1719,9 +1729,10 @@ export const EditorHost: React.FC<EditorHostProps> = ({
 
     const resetInterval = () => {
       if (interval) clearInterval(interval);
+      // A backup only: outside changes are noticed when main reports them and when the window gets focus
       interval = setInterval(() => {
         void performCheck();
-      }, 2500);
+      }, EXTERNAL_CHECK_SAFETY_MS);
     };
 
     const handleFocus = () => {

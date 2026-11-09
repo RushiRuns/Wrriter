@@ -436,7 +436,7 @@ Each title starts with a ○ circle. Change it to ✅ when the issue is done. Ea
 
 ---
 
-### ○ 31. Deleting a note or folder also recycles its attachments
+### ✅ 31. Deleting a note or folder also recycles its attachments
 - **Category:** Wrong
 - **Effort & complexity:** Effort: Small (half a day). Complexity: Low. Remove the attachment cleanup from delete and hash with a stream.
 - **Checklist:** L445
@@ -445,6 +445,7 @@ Each title starts with a ○ circle. Change it to ✅ when the issue is done. Ea
 - **What happens:** The spec says attachments are never deleted with a note. Deleting a note or folder sends unreferenced attachment images to the Recycle Bin. The whole file is read into memory to hash it. The `attachments/` folder is "hidden" only inside Wrriter, not on disk.
 - **Why it happens:** Delete code cleans up unreferenced attachments.
 - **How to fix:** Remove that cleanup, and hash with a stream.
+- **Done:** Deleting a note or a folder now sends only that note or folder to the Recycle Bin (`NoteService.deleteNote`, `FolderService.deleteFolder`); the attachments cleanup is gone. Decision (Krishna): never delete attachments with a note, as the checklist says. `SYSTEM.md` and `SCHEMA.md` still carried the 4 November exception that allowed recycling unused images, so both were corrected to match. Identical-file reuse in `saveAttachment` now hashes a stored file of the same size in pieces (`hashFile`, a read stream) instead of reading it whole into memory. The attachments folder is marked hidden on disk the first time an attachment is saved in a vault (`attrib +h` on Windows, nothing elsewhere; if it fails the attachment is still saved) (decision: recommended option). Tests: the delete tests in `tests/main/image-drop-regression.test.ts` now check the new rule, and `tests/main/attachment-hash-and-hide.test.ts`. Not yet checked by hand in the app. Left as it was: `IndexClient.getUnreferencedAttachments`, `getNotePathsInFolder` and the matching index query are now unused and could be removed; a dropped file or pasted image is still read into memory once, because the whole content is needed to save it.
 
 ---
 

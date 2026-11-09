@@ -1,6 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import * as crypto from 'crypto';
+import { execFile } from 'child_process';
 import { Result, ok, err } from '../../shared/result';
 import { SafeWriter } from './safe-writer';
 import { resolveInsideVault } from './vault-reader';
@@ -46,7 +47,31 @@ export interface AttachmentInfo {
   readonly absolutePath: string;
 }
 
+/**
+ * Marks a folder hidden on disk, so Windows Explorer does not show it (the attachments folder is
+ * hidden: SCHEMA.md). Does nothing on other systems.
+ */
+function hideFolderOnWindows(fullPath: string): Promise<void> {
+  if (process.platform !== 'win32') return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    execFile('attrib', ['+h', fullPath], (error) => (error ? reject(error) : resolve()));
+  });
+}
+
+/** The SHA-256 of a file, read in pieces, so a big file is never held in memory whole */
+function hashFile(fullPath: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const hash = crypto.createHash('sha256');
+    const stream = fs.createReadStream(fullPath);
+    stream.on('error', reject);
+    stream.on('data', (chunk) => hash.update(chunk));
+    stream.on('end', () => resolve(hash.digest('hex')));
+  });
+}
+
 export interface AttachmentServiceOptions {
+  /** Marks the attachments folder hidden on disk; replaced in tests */
+  readonly hideFolder?: ((fullPath: string) => Promise<void>) | undefined;
   readonly safeWriter: SafeWriter;
   readonly shellOpenPath?: ((fullPath: string) => Promise<string>) | undefined;
   readonly shellShowItemInFolder?: ((fullPath: string) => void) | undefined;
@@ -56,8 +81,12 @@ export class AttachmentService {
   private readonly safeWriter: SafeWriter;
   private readonly shellOpenPath: ((fullPath: string) => Promise<string>) | undefined;
   private readonly shellShowItemInFolder: ((fullPath: string) => void) | undefined;
+  private readonly hideFolder: (fullPath: string) => Promise<void>;
+  /** Attachments folders already marked hidden by this service, so it is done once per vault */
+  private readonly hiddenFolders = new Set<string>();
 
   constructor(options: AttachmentServiceOptions) {
+    this.hideFolder = options.hideFolder ?? hideFolderOnWindows;
     this.safeWriter = options.safeWriter;
     this.shellOpenPath = options.shellOpenPath;
     this.shellShowItemInFolder = options.shellShowItemInFolder;
@@ -84,6 +113,16 @@ export class AttachmentService {
       return err({ kind: 'unexpected', message: error?.message || 'Failed to create attachments folder' });
     }
 
+    // The folder is hidden on disk too, once per vault. If that fails the attachment is still saved.
+    if (!this.hiddenFolders.has(attachmentsDir)) {
+      this.hiddenFolders.add(attachmentsDir);
+      try {
+        await this.hideFolder(attachmentsDir);
+      } catch (hideError) {
+        console.warn('[AttachmentService] Could not hide the attachments folder:', hideError);
+      }
+    }
+
     const incomingHash = crypto.createHash('sha256').update(buffer).digest('hex');
 
     // 1. Check for identical file reuse in attachments/
@@ -96,8 +135,8 @@ export class AttachmentService {
         try {
           const stat = await fs.promises.stat(entryPath);
           if (stat.size === buffer.length) {
-            const existingBytes = await fs.promises.readFile(entryPath);
-            const existingHash = crypto.createHash('sha256').update(existingBytes).digest('hex');
+            // Same size: compare by hash, reading the stored file in pieces, not whole into memory
+            const existingHash = await hashFile(entryPath);
             if (existingHash === incomingHash) {
               // Identical file reused!
               const reusedFileName = entry.name;

@@ -69,7 +69,7 @@ export class NoteService {
   }
 
   /**
-   * Deletes a note by sending it to the native Windows Recycle Bin.
+   * Deletes a note by sending it to the native Windows Recycle Bin. Its attachments stay where they are.
    */
   async deleteNote(vaultRoot: string, noteRelPath: string): Promise<Result<void>> {
     const resolved = resolveInsideVault(vaultRoot, noteRelPath);
@@ -82,27 +82,8 @@ export class NoteService {
     // Remove pin if pinned
     await this.orderService.setPin(vaultRoot, noteRelPath, false);
 
-    // Recycle unreferenced image attachments used only by this note (fail-safe)
-    if (this.indexClient) {
-      try {
-        const unrefRes = await this.indexClient.getUnreferencedAttachments([noteRelPath]);
-        if (unrefRes.ok && unrefRes.value.length > 0) {
-          for (const attPath of unrefRes.value) {
-            const attResolved = resolveInsideVault(vaultRoot, attPath);
-            if (attResolved.ok && fs.existsSync(attResolved.value)) {
-              try {
-                await sendToRecycleBin(attResolved.value);
-              } catch (trashErr) {
-                console.warn(`[NoteService] Failed to trash image attachment ${attPath}:`, trashErr);
-              }
-            }
-          }
-        }
-      } catch (attErr) {
-        console.warn(`[NoteService] Fail-safe: could not query unreferenced attachments:`, attErr);
-      }
-    }
-
+    // Attachments are never deleted with a note, even when no other note uses them (SYSTEM.md).
+    // Only the note goes to the Recycle Bin.
     const res = await sendToRecycleBin(resolved.value);
     if (res.ok) {
       void this.indexClient?.noteDeleted(noteRelPath);

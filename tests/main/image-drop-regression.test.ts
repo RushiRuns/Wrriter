@@ -51,208 +51,94 @@ describe('Image Drop & Attachment Lifecycle Regression Suite', () => {
     }
   });
 
-  describe('Attachment Deletion Rule & Recycling', () => {
-    it('recycles unreferenced image attachments when note is deleted', async () => {
-      // Create note and image file
+  describe('Attachments are never deleted with a note or a folder', () => {
+    // The index offers images as "no note uses this": deleting a note or folder must not act on it
+    const indexOffering = (images: string[], folderNotes: string[] = []): any => ({
+      getUnreferencedAttachments: vi.fn().mockResolvedValue(ok(images)),
+      getNotePathsInFolder: vi.fn().mockResolvedValue(ok(folderNotes)),
+      noteDeleted: vi.fn().mockResolvedValue(ok(undefined))
+    });
+
+    it('deleting a note sends only the note to the Recycle Bin and keeps its image', async () => {
       const notePath = 'SoloNote.md';
-      const noteFullPath = path.join(vaultRoot, notePath);
       const imageRelPath = 'attachments/solo-photo.png';
       const imageFullPath = path.join(vaultRoot, imageRelPath);
-
-      await fs.promises.writeFile(noteFullPath, `![Solo](attachments/solo-photo.png)`, 'utf8');
+      await fs.promises.writeFile(path.join(vaultRoot, notePath), `![Solo](attachments/solo-photo.png)`, 'utf8');
       await fs.promises.writeFile(imageFullPath, 'fake-png-bytes', 'utf8');
+      const indexClient = indexOffering([imageRelPath]);
 
-      const mockIndexClient: any = {
-        getUnreferencedAttachments: vi.fn().mockResolvedValue(ok([imageRelPath])),
-        noteDeleted: vi.fn().mockResolvedValue(ok(undefined))
-      };
+      const delRes = await new NoteService({ safeWriter, indexClient }).deleteNote(vaultRoot, notePath);
 
-      const noteService = new NoteService({
-        safeWriter,
-        indexClient: mockIndexClient
-      });
-
-      const delRes = await noteService.deleteNote(vaultRoot, notePath);
       expect(delRes.ok).toBe(true);
-
-      // Both note and unreferenced image must be sent to Recycle Bin
-      expect(trashedPaths.some((p) => p.endsWith('SoloNote.md'))).toBe(true);
-      expect(trashedPaths.some((p) => p.endsWith('solo-photo.png'))).toBe(true);
-      expect(fs.existsSync(imageFullPath)).toBe(false);
-    });
-
-    it('does NOT recycle image attachment if another surviving note references it', async () => {
-      const noteAPath = 'NoteA.md';
-      const noteBPath = 'NoteB.md';
-      const imageRelPath = 'attachments/shared-photo.png';
-      const imageFullPath = path.join(vaultRoot, imageRelPath);
-
-      await fs.promises.writeFile(path.join(vaultRoot, noteAPath), `![Shared](attachments/shared-photo.png)`, 'utf8');
-      await fs.promises.writeFile(path.join(vaultRoot, noteBPath), `![Shared](attachments/shared-photo.png)`, 'utf8');
-      await fs.promises.writeFile(imageFullPath, 'shared-bytes', 'utf8');
-
-      // Index returns empty list because NoteB still references shared-photo.png
-      const mockIndexClient: any = {
-        getUnreferencedAttachments: vi.fn().mockResolvedValue(ok([])),
-        noteDeleted: vi.fn().mockResolvedValue(ok(undefined))
-      };
-
-      const noteService = new NoteService({
-        safeWriter,
-        indexClient: mockIndexClient
-      });
-
-      const delRes = await noteService.deleteNote(vaultRoot, noteAPath);
-      expect(delRes.ok).toBe(true);
-
-      // NoteA is trashed, but shared-photo.png is NOT trashed
-      expect(trashedPaths.some((p) => p.endsWith('NoteA.md'))).toBe(true);
-      expect(trashedPaths.some((p) => p.endsWith('shared-photo.png'))).toBe(false);
+      expect(trashedPaths).toHaveLength(1);
+      expect(trashedPaths[0]).toMatch(/SoloNote\.md$/);
       expect(fs.existsSync(imageFullPath)).toBe(true);
+      expect(fs.readFileSync(imageFullPath, 'utf8')).toBe('fake-png-bytes');
     });
 
-    it('preserves shared attachment on duplicate note deletion until last referencing note is deleted', async () => {
-      const originalNote = 'Original.md';
-      const duplicatedNote = 'Original Copy.md';
-      const imageRelPath = 'attachments/duplicated-photo.png';
-      const imageFullPath = path.join(vaultRoot, imageRelPath);
+    it('does not even ask the index which images are unused', async () => {
+      await fs.promises.writeFile(path.join(vaultRoot, 'A.md'), 'text', 'utf8');
+      const indexClient = indexOffering([]);
 
-      await fs.promises.writeFile(path.join(vaultRoot, originalNote), `![Doc](attachments/duplicated-photo.png)`, 'utf8');
-      await fs.promises.writeFile(path.join(vaultRoot, duplicatedNote), `![Doc](attachments/duplicated-photo.png)`, 'utf8');
-      await fs.promises.writeFile(imageFullPath, 'photo-bytes', 'utf8');
+      await new NoteService({ safeWriter, indexClient }).deleteNote(vaultRoot, 'A.md');
 
-      let referencingNotes = [originalNote, duplicatedNote];
-      const mockIndexClient: any = {
-        noteDeleted: vi.fn().mockResolvedValue(ok(undefined)),
-        getUnreferencedAttachments: vi.fn().mockImplementation(async (deletedNotes: string[]) => {
-          referencingNotes = referencingNotes.filter((n) => !deletedNotes.includes(n));
-          if (referencingNotes.length === 0) {
-            return ok([imageRelPath]);
-          }
-          return ok([]);
-        })
-      };
+      expect(indexClient.getUnreferencedAttachments).not.toHaveBeenCalled();
+    });
 
-      const noteService = new NoteService({
-        safeWriter,
-        indexClient: mockIndexClient
-      });
+    it('keeps an image that both a note and its duplicate use, after both are deleted', async () => {
+      const imageFullPath = path.join(vaultRoot, 'attachments', 'shared.png');
+      await fs.promises.writeFile(imageFullPath, 'shared', 'utf8');
+      await fs.promises.writeFile(path.join(vaultRoot, 'Orig.md'), '![](attachments/shared.png)', 'utf8');
+      await fs.promises.writeFile(path.join(vaultRoot, 'Orig 2.md'), '![](attachments/shared.png)', 'utf8');
+      const noteService = new NoteService({ safeWriter, indexClient: indexOffering(['attachments/shared.png']) });
 
-      // 1. Delete original note: attachment is NOT recycled because duplicated note still exists
-      const del1 = await noteService.deleteNote(vaultRoot, originalNote);
-      expect(del1.ok).toBe(true);
+      await noteService.deleteNote(vaultRoot, 'Orig.md');
+      await noteService.deleteNote(vaultRoot, 'Orig 2.md');
+
       expect(fs.existsSync(imageFullPath)).toBe(true);
-      expect(trashedPaths.some((p) => p.endsWith('duplicated-photo.png'))).toBe(false);
-
-      // 2. Delete duplicate note: now no surviving notes reference the image -> recycled
-      const del2 = await noteService.deleteNote(vaultRoot, duplicatedNote);
-      expect(del2.ok).toBe(true);
-      expect(trashedPaths.some((p) => p.endsWith('duplicated-photo.png'))).toBe(true);
-      expect(fs.existsSync(imageFullPath)).toBe(false);
+      expect(trashedPaths.every((p) => p.endsWith('.md'))).toBe(true);
     });
 
-    it('recycles unreferenced images across all deleted notes on folder delete', async () => {
+    it('keeps non-image attachments too', async () => {
+      const pdf = path.join(vaultRoot, 'attachments', 'report.pdf');
+      await fs.promises.writeFile(pdf, 'pdf-bytes', 'utf8');
+      await fs.promises.writeFile(path.join(vaultRoot, 'R.md'), '[report](attachments/report.pdf)', 'utf8');
+
+      await new NoteService({ safeWriter, indexClient: indexOffering(['attachments/report.pdf']) }).deleteNote(vaultRoot, 'R.md');
+
+      expect(fs.existsSync(pdf)).toBe(true);
+    });
+
+    it('deleting a folder sends only the folder to the Recycle Bin and keeps the images of its notes', async () => {
       const folderPath = 'ProjectDocs';
-      const fullFolderPath = path.join(vaultRoot, folderPath);
-      await fs.promises.mkdir(fullFolderPath, { recursive: true });
-
+      await fs.promises.mkdir(path.join(vaultRoot, folderPath), { recursive: true });
       const note1 = 'ProjectDocs/Chapter1.md';
       const note2 = 'ProjectDocs/Chapter2.md';
-      const img1Rel = 'attachments/chapter1.png';
-      const img2Rel = 'attachments/chapter2.png';
-      const img1Full = path.join(vaultRoot, img1Rel);
-      const img2Full = path.join(vaultRoot, img2Rel);
-
+      const img1Full = path.join(vaultRoot, 'attachments', 'chapter1.png');
+      const img2Full = path.join(vaultRoot, 'attachments', 'chapter2.png');
       await fs.promises.writeFile(path.join(vaultRoot, note1), `![](../attachments/chapter1.png)`, 'utf8');
       await fs.promises.writeFile(path.join(vaultRoot, note2), `![](../attachments/chapter2.png)`, 'utf8');
       await fs.promises.writeFile(img1Full, 'c1', 'utf8');
       await fs.promises.writeFile(img2Full, 'c2', 'utf8');
+      const indexClient = indexOffering(['attachments/chapter1.png', 'attachments/chapter2.png'], [note1, note2]);
 
-      const mockIndexClient: any = {
-        getNotePathsInFolder: vi.fn().mockResolvedValue(ok([note1, note2])),
-        getUnreferencedAttachments: vi.fn().mockResolvedValue(ok([img1Rel, img2Rel]))
-      };
+      const delRes = await new FolderService({ indexClient }).deleteFolder(vaultRoot, folderPath);
 
-      const folderService = new FolderService({
-        indexClient: mockIndexClient
-      });
-
-      const delRes = await folderService.deleteFolder(vaultRoot, folderPath);
       expect(delRes.ok).toBe(true);
-
-      // Both images recycled
-      expect(trashedPaths.some((p) => p.endsWith('chapter1.png'))).toBe(true);
-      expect(trashedPaths.some((p) => p.endsWith('chapter2.png'))).toBe(true);
-      expect(fs.existsSync(img1Full)).toBe(false);
-      expect(fs.existsSync(img2Full)).toBe(false);
+      expect(trashedPaths).toHaveLength(1);
+      expect(trashedPaths[0]).toMatch(/ProjectDocs$/);
+      expect(fs.existsSync(img1Full)).toBe(true);
+      expect(fs.existsSync(img2Full)).toBe(true);
+      expect(indexClient.getUnreferencedAttachments).not.toHaveBeenCalled();
     });
 
-    it('fails safe: keeps attachments on disk if index query errors or is incomplete', async () => {
-      const notePath = 'ImportantNote.md';
-      const imageRelPath = 'attachments/safe-photo.png';
-      const imageFullPath = path.join(vaultRoot, imageRelPath);
+    it('deleting a note still works when there is no index', async () => {
+      await fs.promises.writeFile(path.join(vaultRoot, 'Plain.md'), 'text', 'utf8');
 
-      await fs.promises.writeFile(path.join(vaultRoot, notePath), `![Safe](attachments/safe-photo.png)`, 'utf8');
-      await fs.promises.writeFile(imageFullPath, 'critical-data', 'utf8');
+      const delRes = await new NoteService({ safeWriter }).deleteNote(vaultRoot, 'Plain.md');
 
-      // Mock index error or rebuilding state
-      const mockIndexClient: any = {
-        noteDeleted: vi.fn().mockResolvedValue(ok(undefined)),
-        getUnreferencedAttachments: vi.fn().mockResolvedValue(err({ kind: 'unexpected', message: 'Index is busy' }))
-      };
-
-      const noteService = new NoteService({
-        safeWriter,
-        indexClient: mockIndexClient
-      });
-
-      const delRes = await noteService.deleteNote(vaultRoot, notePath);
-      expect(delRes.ok).toBe(true); // Note deletion still succeeds
-
-      // Image was NOT recycled because of fail-safe
-      expect(trashedPaths.some((p) => p.endsWith('safe-photo.png'))).toBe(false);
-      expect(fs.existsSync(imageFullPath)).toBe(true);
-    });
-
-    it('fails safe: note deletion succeeds even if trashing an image throws an error', async () => {
-      const notePath = 'NoteWithLockedImage.md';
-      const imageRelPath = 'attachments/locked.png';
-      const imageFullPath = path.join(vaultRoot, imageRelPath);
-
-      await fs.promises.writeFile(path.join(vaultRoot, notePath), `![Locked](attachments/locked.png)`, 'utf8');
-      await fs.promises.writeFile(imageFullPath, 'locked-bytes', 'utf8');
-
-      const mockIndexClient: any = {
-        getUnreferencedAttachments: vi.fn().mockResolvedValue(ok([imageRelPath])),
-        noteDeleted: vi.fn().mockResolvedValue(ok(undefined))
-      };
-
-      const noteService = new NoteService({
-        safeWriter,
-        indexClient: mockIndexClient
-      });
-
-      // Temporarily mock trashItem to reject for the image file
-      const electron = await import('electron');
-      const originalTrash = electron.shell.trashItem;
-      (electron.shell.trashItem as any) = vi.fn(async (target: string) => {
-        if (target.includes('locked.png')) {
-          throw new Error('EPERM: file is locked by external process');
-        }
-        await fs.promises.rm(target, { recursive: true, force: true }).catch(() => {});
-      });
-
-      try {
-        const delRes = await noteService.deleteNote(vaultRoot, notePath);
-        // Note deletion itself must succeed
-        expect(delRes.ok).toBe(true);
-        // Note is gone
-        expect(fs.existsSync(path.join(vaultRoot, notePath))).toBe(false);
-        // Image remains on disk because trashing failed
-        expect(fs.existsSync(imageFullPath)).toBe(true);
-      } finally {
-        (electron.shell.trashItem as any) = originalTrash;
-      }
+      expect(delRes.ok).toBe(true);
+      expect(trashedPaths).toHaveLength(1);
     });
   });
 

@@ -208,6 +208,7 @@ export class FolderService {
 
   /**
    * Deletes a folder by sending it to the Windows Recycle Bin, returning the count of deleted notes.
+   * The attachments of its notes are not touched.
    */
   async deleteFolder(vaultRoot: string, folderRelPath: string): Promise<Result<{ noteCount: number }>> {
     const normalizedRel = folderRelPath.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
@@ -220,29 +221,8 @@ export class FolderService {
 
     const noteCount = await this.countNotes(resolved.value);
 
-    // Recycle unreferenced image attachments used only by notes in this deleted folder (fail-safe)
-    if (this.indexClient) {
-      try {
-        const notesRes = await this.indexClient.getNotePathsInFolder(normalizedRel);
-        if (notesRes.ok && notesRes.value.length > 0) {
-          const unrefRes = await this.indexClient.getUnreferencedAttachments(notesRes.value as string[]);
-          if (unrefRes.ok && unrefRes.value.length > 0) {
-            for (const attPath of unrefRes.value) {
-              const attResolved = resolveInsideVault(vaultRoot, attPath);
-              if (attResolved.ok && fs.existsSync(attResolved.value)) {
-                try {
-                  await sendToRecycleBin(attResolved.value);
-                } catch (trashErr) {
-                  console.warn(`[FolderService] Failed to trash image attachment ${attPath}:`, trashErr);
-                }
-              }
-            }
-          }
-        }
-      } catch (attErr) {
-        console.warn(`[FolderService] Fail-safe: could not query unreferenced attachments:`, attErr);
-      }
-    }
+    // Attachments are never deleted with a folder either: they live in the vault's attachments
+    // folder, outside this one, and stay there (SYSTEM.md).
 
     // Hard rule: deletion always goes to Windows Recycle Bin
     const recycleRes = await sendToRecycleBin(resolved.value);

@@ -149,6 +149,21 @@ export function toggleCalloutFoldTransaction(
 }
 
 /**
+ * Builds the editor state for a note that is opened for the first time in a tab.
+ *
+ * It is a brand-new state with the same plugins, so every plugin starts clean, the undo
+ * history included. Loading the note with setContent instead would keep the history of the
+ * note that was open before, and Ctrl+Z would bring that note's text back into this one.
+ */
+export function createFreshNoteState(current: EditorState, docJson: Record<string, unknown>): EditorState {
+  return EditorState.create({
+    schema: current.schema,
+    doc: current.schema.nodeFromJSON(docJson),
+    plugins: current.plugins
+  });
+}
+
+/**
  * Determines the next active tab when an active tab is closed (matching Chrome / VS Code behavior):
  * - If there is a tab to the right (now at closedIndex), switch to that tab.
  * - If the closed tab was the last tab on the right, switch to the tab to its left.
@@ -1287,7 +1302,7 @@ export const EditorHost: React.FC<EditorHostProps> = ({
     if (!activeNotePath) {
       setActiveTabPath(null);
       activePathRef.current = null;
-      editor.commands.clearContent();
+      editor.view.updateState(createFreshNoteState(editor.state, markdownToTipTapDoc('') as any));
       return;
     }
 
@@ -1395,8 +1410,8 @@ export const EditorHost: React.FC<EditorHostProps> = ({
         };
         tabsRef.current.set(activeNotePath, targetTab);
 
-        // Set content in live editor
-        editor.commands.setContent(docJson as any, { emitUpdate: false });
+        // Load the note into a fresh state so this tab starts with an empty undo history
+        editor.view.updateState(createFreshNoteState(editor.state, docJson as any));
         refreshFileChipsRef.current(editor, targetTab.path);
         editor.view.dispatch(
           editor.state.tr.setMeta(propertiesLinePluginKey, { tags, status })
@@ -1432,7 +1447,7 @@ export const EditorHost: React.FC<EditorHostProps> = ({
         // Target tab in memory but editorState cleared (e.g. quietly reloaded in place while in background)
         const rawText = targetTab.lastSavedText ?? (targetTab.originalBytes.length > 0 ? new TextDecoder().decode(targetTab.originalBytes) : '');
         const docJson = markdownToTipTapDoc(rawText);
-        editor.commands.setContent(docJson as any, { emitUpdate: false });
+        editor.view.updateState(createFreshNoteState(editor.state, docJson as any));
         refreshFileChipsRef.current(editor, targetTab.path);
         editor.view.dispatch(
           editor.state.tr.setMeta(propertiesLinePluginKey, {

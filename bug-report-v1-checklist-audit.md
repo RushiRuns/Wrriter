@@ -475,7 +475,7 @@ Each title starts with a ○ circle. Change it to ✅ when the issue is done. Ea
 
 ---
 
-### ○ 34. The tray icon image is corrupt
+### ✅ 34. The tray icon image is corrupt
 - **Category:** Partial
 - **Effort & complexity:** Effort: Small (under half a day). Complexity: Low. Swap in a real icon file from the design set and add a test that loads it.
 - **Checklist:** L423
@@ -483,6 +483,7 @@ Each title starts with a ○ circle. Change it to ✅ when the issue is done. Ea
 - **What happens:** The menu (New quick note, Open Wrriter, Quit), click-to-open and keep-running-on by default work. But the embedded icon PNG fails to decode (zlib "invalid distance code", bad chunk CRCs), so the tray icon is likely blank or invisible. There is no `.ico` or icon file in `build/`.
 - **Why it happens:** The PNG appears to be hand-written base64, and no test decodes it.
 - **How to fix:** Replace it with a real icon file from the design set and add a test that loads it.
+- **Done:** The icon is now drawn and encoded by `renderAppIconPng` (`main/platform/app-icon.ts`): a rounded square in the default yellow with three dark note lines, a valid 8-bit RGBA PNG at any size, always the same bytes. The tray uses it at 16 px with a 32 px picture for high-DPI screens (`createFromBuffer` and `addRepresentation`). The drag icon in `window-service.ts` had the same fault (its data chunk was cut short with a bad checksum, and the call that uses it swallows errors) and now uses the 32 px picture. Decision (Krishna): a simple generated icon now, replaced later by a designed one in this one place; no designed icon file exists in the project. Tests: `tests/main/app-icon.test.ts` decodes the icon with a strict PNG reader (`tests/main/png-test-helper.ts`: signature, every chunk checksum, header, inflate, pixels) and checks it is not blank; the tray and drag tests now check the picture they are given. Not yet checked by hand in the Windows tray. Left as it was: there is still no `.ico` or icon in `build/`, so the installer, the .exe and the taskbar entry use the default Electron icon; that needs a designed icon.
 
 ---
 

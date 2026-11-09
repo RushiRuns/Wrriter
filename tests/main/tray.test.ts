@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { ElectronTrayAdapter } from '../../src/main/platform/tray';
+import { decodePng } from './png-test-helper';
 
 vi.mock('electron', () => {
   let listeners = new Map<string, () => void>();
@@ -38,7 +39,14 @@ vi.mock('electron', () => {
       buildFromTemplate: vi.fn((template: any) => template)
     },
     nativeImage: {
-      createFromDataURL: vi.fn(() => ({}))
+      createFromBuffer: vi.fn((buffer: Buffer, options?: { scaleFactor?: number }) => ({
+        buffer,
+        scaleFactor: options?.scaleFactor ?? 1,
+        representations: [] as Array<{ scaleFactor: number; buffer: Buffer }>,
+        addRepresentation(rep: { scaleFactor: number; buffer: Buffer }) {
+          this.representations.push(rep);
+        }
+      }))
     }
   };
 });
@@ -48,6 +56,21 @@ describe('ElectronTrayAdapter (Platform Adapter)', () => {
 
   beforeEach(() => {
     adapter = new ElectronTrayAdapter();
+  });
+
+  it('creates the tray icon from valid pictures: 16 px, and 32 px for high-DPI screens', async () => {
+    const { nativeImage } = await import('electron');
+    adapter.createTray({ onOpenMainWindow: vi.fn(), onNewQuickNote: vi.fn(), onQuit: vi.fn() });
+
+    const made = vi.mocked(nativeImage.createFromBuffer).mock.results[0]?.value as any;
+    expect(made).toBeDefined();
+    const base = decodePng(made.buffer);
+    expect(base.width).toBe(16);
+    expect(base.height).toBe(16);
+    expect(made.scaleFactor).toBe(1);
+    expect(made.representations).toHaveLength(1);
+    expect(made.representations[0].scaleFactor).toBe(2);
+    expect(decodePng(made.representations[0].buffer).width).toBe(32);
   });
 
   it('creates the tray icon with tooltip and required context menu items', async () => {

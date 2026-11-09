@@ -6,6 +6,7 @@ import { BrowserWindow } from 'electron';
 import { WindowService } from '../../src/main/services/window-service';
 import { AppDataStore } from '../../src/main/store/app-data-store';
 import { IpcRouter } from '../../src/main/ipc/router';
+import { decodePng } from './png-test-helper';
 
 let mockStartDrag = vi.fn();
 
@@ -33,12 +34,17 @@ vi.mock('electron', () => {
     once = vi.fn();
   }
 
+  // The picture handed to Electron is read back as a strict PNG, so a broken image fails the test
   const mockNativeImage = {
-    createFromDataURL: vi.fn((dataUrl: string) => ({
-      isEmpty: () => false,
-      getSize: () => ({ width: 32, height: 32 }),
-      toDataURL: () => dataUrl
-    }))
+    createFromBuffer: vi.fn((buffer: Buffer) => {
+      const width = buffer.readUInt32BE(16);
+      const height = buffer.readUInt32BE(20);
+      return {
+        isEmpty: () => false,
+        getSize: () => ({ width, height }),
+        buffer
+      };
+    })
   };
 
   return {
@@ -138,6 +144,7 @@ describe('Note DragOut (Desktop and File Explorer Export)', () => {
     const size = callArg.icon.getSize();
     expect(size.width).toBe(32);
     expect(size.height).toBe(32);
+    expect(() => decodePng(callArg.icon.buffer)).not.toThrow();
 
     // Source of Truth: original file is 100% untouched
     expect(fs.existsSync(noteAbsPath)).toBe(true);

@@ -1,4 +1,5 @@
 import { Tray, Menu, nativeImage, type NativeImage } from 'electron';
+import { renderAppIconPng } from './app-icon';
 
 export interface TrayHandlers {
   onOpenMainWindow: () => void;
@@ -14,20 +15,12 @@ export interface TrayAdapter {
 }
 
 /**
- * Generates a clean 16x16 high-contrast monochrome tray icon for Windows taskbar.
- * 16x16 RGBA PNG base64 encoding.
+ * The tray icon: the Wrriter icon at 16 px for normal screens and at 32 px for high-DPI screens.
+ * It is drawn by renderAppIconPng, so the picture is always valid.
  */
 function createDefaultTrayIcon(): NativeImage {
-  // 16x16 PNG representing Wrriter's minimalist note icon
-  const iconBase64 =
-    'iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAAAJcEhZcwAA' +
-    'EnQAABJ0Ad5mPtUAAAAhdEVYdENyZWF0aW9uIFRpbWUAMjAyNi0xMC0yOCAxNDo0MDowMMn01QcAAAEPSURBVDhPY2AYBfQG' +
-    'jIyM/0EYm2YmBgYGCwaGf3B+FCPDTxDNwMAwDYihakFqmBgZ/jExMv4DYpD5MGA0A4QZGf4yMDD8AmFkJjZ5qBkMDAwMjAwM' +
-    'm/4zMv5F1wAxiZkJ7iomho9/GRj+Q7kMDL9RNKAYkM7I8BtkmQkDIwM/IwPDfzTNUAyUYGBg+M/EwLAbxGNg+Ae16x/EgTDD' +
-    'f1jWgyxA04wMMFwL9gYjwwcgZvgPAyB3IjMwAFl/GRl+A/Hvv4wMv/6ia8AmBqIeYGRkgFmOzcAMkM8h09Dk/4PMB5mOzYBM' +
-    'kFpGBgY4gIWPf0DqGBj+/UdXgKwB0qxg+AekGWZANiPjHzRNKMZgYAAAhz7i1e6v22EAAAAASUVORK5CYII=';
-
-  const image = nativeImage.createFromDataURL(`data:image/png;base64,${iconBase64}`);
+  const image = nativeImage.createFromBuffer(renderAppIconPng(16), { scaleFactor: 1 });
+  image.addRepresentation({ scaleFactor: 2, buffer: renderAppIconPng(32) });
   return image;
 }
 

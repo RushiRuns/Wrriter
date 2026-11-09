@@ -33,7 +33,7 @@ vi.mock('electron', () => ({
     buildFromTemplate: vi.fn(() => ({}))
   },
   nativeImage: {
-    createFromDataURL: vi.fn(() => ({}))
+    createFromBuffer: vi.fn(() => ({ addRepresentation: vi.fn() }))
   }
 }));
 

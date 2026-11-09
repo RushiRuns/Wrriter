@@ -216,6 +216,23 @@ export class WindowService {
   }
 
   /**
+   * Tells the other windows that a note was saved from one window, so they show the new text at once
+   * instead of at their next focus or backup check. The window that saved it is not told (it has
+   * the text, and telling it would only make it read the note again), and neither is a window that
+   * shows another vault. The file watcher cannot do this: it ignores Wrriter's own writes.
+   */
+  private broadcastNoteSaved(vault: KnownVault, notePath: string, savedFromWebContentsId: number | undefined): void {
+    for (const win of BrowserWindow.getAllWindows()) {
+      if (win.isDestroyed()) continue;
+      const id = win.webContents.id;
+      if (id === savedFromWebContentsId) continue;
+      const windowVault = this.windowVaults.get(id) ?? this.activeVault;
+      if (windowVault?.id !== vault.id) continue;
+      win.webContents.send('note:saved', { paths: [notePath] });
+    }
+  }
+
+  /**
    * Makes the editor calls of one window (a capture or pop-out window) go to the given vault, whatever
    * the vault of the main window is.
    */
@@ -518,9 +535,13 @@ export class WindowService {
         modified: res.value.mtimeMs
       });
     });
-    this.ipcRouter.register('note.save', (args, event) => {
+    this.ipcRouter.register('note.save', async (args, event) => {
       const vault = this.vaultFor(event);
-      return vault ? this.noteService.saveNote(vault.path, args.path, args.text) : err({ kind: 'vaultUnavailable' });
+      if (!vault) return err({ kind: 'vaultUnavailable' });
+      const res = await this.noteService.saveNote(vault.path, args.path, args.text);
+      // The other windows that show this note are told now
+      if (res.ok) this.broadcastNoteSaved(vault, args.path, event?.sender?.id);
+      return res;
     });
     this.ipcRouter.register('note.setPinned', (args) =>
       this.activeVault ? this.noteService.setPinned(this.activeVault.path, args.path, args.pinned) : err({ kind: 'vaultUnavailable' })

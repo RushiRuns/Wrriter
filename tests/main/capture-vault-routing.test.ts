@@ -20,6 +20,7 @@ vi.mock('electron', () => {
   }
   class MockBrowserWindow {
     static fromWebContents = vi.fn();
+    static getAllWindows = () => [] as unknown[];
     private _destroyed = false;
     webContents = new MockWebContents();
     isDestroyed = vi.fn(() => this._destroyed);

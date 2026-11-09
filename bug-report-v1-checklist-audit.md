@@ -543,7 +543,7 @@ Each title starts with a ○ circle. Change it to ✅ when the issue is done. Ea
 
 ---
 
-### ○ 39. Pop-out windows stay in sync by polling the disk, and the sync event is dead code
+### ✅ 39. Pop-out windows stay in sync by polling the disk, and the sync event is dead code
 - **Category:** Partial
 - **Effort & complexity:** Effort: Small (1 day). Complexity: Medium. Send `note:saved` from main after each save and reload from it in other windows without echo loops.
 - **Checklist:** L439, L474
@@ -552,6 +552,7 @@ Each title starts with a ○ circle. Change it to ✅ when the issue is done. Ea
 - **What happens:** The three entry points (note menu, tab menu, palette), one window per note, survive-main-close and no-restart-reopen are real. But "stays in step" is each editor polling the disk every 2.5 seconds and on focus. The `note:saved` event the preload and `MainWindow` listen for is never sent from main. If both windows have unsaved edits, the second gets a `Name (External).md` conflict copy. There is no multi-window test.
 - **Why it happens:** No main-process broadcast on save.
 - **How to fix:** Send `note:saved` from main after each save and let other windows reload from it.
+- **Done:** Part of this was already in place from earlier fixes: the editor's poll is only a 30 second backup (`EXTERNAL_CHECK_SAFETY_MS`), the preload turns `note:saved` into the window event, and the editor and `MainWindow` check at once when it arrives; main sent it for changes made outside Wrriter (file watcher) and for link-update jobs. What was missing was the case in the title: a save made in Wrriter itself. The `note.save` handler told no one, and the file watcher ignores Wrriter's own writes, so a save in one window reached the others only at their next focus or backup check. `WindowService` now sends `note:saved` with the saved path after every successful `note.save` (`broadcastNoteSaved`), to every other window that shows the same vault: not to the window that saved (no echo, no extra read), not to a window on another vault, and nothing when the save failed. Tests: `tests/main/note-saved-broadcast.test.ts` (several windows, with the editor's own `subscribeToNoteSaved` on each); a mock in `tests/main/capture-vault-routing.test.ts` got `getAllWindows`. Left as it was, on purpose: if both windows have unsaved edits, the second to save still keeps the other version as a `Name (External).md` copy, which protects text from being lost; it now shows when the first window saves, not up to 30 seconds later. Also not covered: quick notes saved by the capture window (`capture.saveQuickNote`) do not send the event. Not yet checked by hand with a real pop-out (type in one window, see the other change without clicking it).
 
 ---
 

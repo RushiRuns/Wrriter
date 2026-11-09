@@ -85,6 +85,18 @@ describe('AppDataStore', () => {
     expect(loaded).toEqual(fpState);
   });
 
+  it('keeps the back and forward histories in the first-paint cache', async () => {
+    const fpState = {
+      openTabs: ['Notes/B.md'],
+      activeTabPath: 'Notes/B.md',
+      firstPageNotes: [],
+      tabHistories: { 'Notes/B.md': { stack: ['Notes/A.md', 'Notes/B.md'], index: 1 } }
+    };
+    await store.saveFirstPaintState('vault-hist', fpState);
+
+    expect(await store.getFirstPaintState('vault-hist')).toEqual(fpState);
+  });
+
   it('returns logs directory path', () => {
     expect(store.getLogsDir()).toBe(path.join(tmpDir, 'logs'));
   });

@@ -72,6 +72,8 @@ Each of these exists exactly once. A second copy is a bug.
 | `attachments` | `shared/domain/attachments.ts` | Inline vs chip, Windows name sanitization, clash naming, note-relative paths, percent-encoding, file sizes | M4 | Built |
 | `dragDrop` | `shared/domain/drag-drop.ts` | Browser link and image parser, Explorer order formatting, note title derivation | M4 | Built |
 | `imagePaths` | `shared/domain/image-paths.ts` | Relative image and attachment paths, percent-encoding, rewrite on move | M3 | Built |
+| `tabHistory` | `shared/domain/tab-history.ts` | Back and forward history of a tab: clean saved or received data (only open tabs, broken entries dropped, 50-entry cap) and turn it into plain data to save | M2 | Built |
+| `tabNavigation` | `renderer/editor/tab-navigation.ts` | Which tab a note opens in, restored tabs, and moving a tab's history on a click, Back and Forward | M2 | Built |
 | `blockSplitter` | `shared/markdown/blocks.ts` | Split a note into blocks with their exact source text | M2 | Built |
 | `planSave` | `shared/markdown/save.ts` | Re-serialize only edited blocks, keep line endings, byte order mark and style | M2 | Built |
 | `lightIndexer` | `src/shared/markdown/light-index.ts` | Frontmatter, tags, wikilinks and first lines by pattern matching, for the index | M3 | Built |

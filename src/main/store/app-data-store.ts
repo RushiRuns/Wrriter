@@ -2,6 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { SafeWriter } from '../services/safe-writer';
 import { Result, ok, err } from '../../shared/result';
+import type { TabHistory } from '../../shared/domain/tab-history';
 
 export interface KnownVault {
   id: string;
@@ -90,6 +91,8 @@ export interface FirstPaintState {
     preview: string;
     modified: number;
   }>;
+  /** Back and forward history of each open tab. Missing in files saved by older versions. */
+  tabHistories?: Record<string, TabHistory>;
 }
 
 export class AppDataStore {

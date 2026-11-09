@@ -384,7 +384,8 @@ export class WindowService {
           : null,
         firstPaintNotes: this.firstPaintState?.firstPageNotes ?? [],
         openTabs: this.firstPaintState?.openTabs ?? [],
-        activeTabPath: this.firstPaintState?.activeTabPath ?? null
+        activeTabPath: this.firstPaintState?.activeTabPath ?? null,
+        ...(this.firstPaintState?.tabHistories ? { tabHistories: this.firstPaintState.tabHistories } : {})
       };
 
       return ok(state);
@@ -404,10 +405,13 @@ export class WindowService {
     // 2b. Set Open Tabs
     this.ipcRouter.register('window.setOpenTabs', async (args: SetOpenTabsArgs) => {
       if (this.activeVault) {
+        // A caller that sends no histories (an older one) leaves the saved ones as they are
+        const tabHistories = args.tabHistories ?? this.firstPaintState?.tabHistories;
         const updatedState: FirstPaintState = {
           openTabs: Array.from(args.openTabs),
           activeTabPath: args.activeTabPath,
-          firstPageNotes: this.firstPaintState?.firstPageNotes ?? []
+          firstPageNotes: this.firstPaintState?.firstPageNotes ?? [],
+          ...(tabHistories ? { tabHistories: { ...tabHistories } } : {})
         };
         this.firstPaintState = updatedState;
         void this.appDataStore.saveFirstPaintState(this.activeVault.id, updatedState);
@@ -847,7 +851,8 @@ export class WindowService {
           const updatedState: FirstPaintState = {
             openTabs: this.firstPaintState?.openTabs ?? [],
             activeTabPath: this.firstPaintState?.activeTabPath ?? null,
-            firstPageNotes
+            firstPageNotes,
+            ...(this.firstPaintState?.tabHistories ? { tabHistories: this.firstPaintState.tabHistories } : {})
           };
           this.firstPaintState = updatedState;
           await this.appDataStore.saveFirstPaintState(this.activeVault.id, updatedState);

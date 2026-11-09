@@ -348,7 +348,8 @@ export class CaptureService {
     await this.appDataStore.saveFirstPaintState(targetVault.id, {
       openTabs,
       activeTabPath: notePath,
-      firstPageNotes: firstPaint?.firstPageNotes ?? []
+      firstPageNotes: firstPaint?.firstPageNotes ?? [],
+      ...(firstPaint?.tabHistories ? { tabHistories: firstPaint.tabHistories } : {})
     });
 
     // 2. Open / focus main window

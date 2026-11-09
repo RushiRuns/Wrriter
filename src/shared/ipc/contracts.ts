@@ -1,4 +1,5 @@
 import { err, ok, type Result } from '../result';
+import { sanitizeTabHistories, type TabHistory } from '../domain/tab-history';
 import {
   isObject,
   validateBoolean,
@@ -53,6 +54,8 @@ export interface StartupState {
   readonly firstPaintNotes: readonly FirstPaintNoteSummary[];
   readonly openTabs?: readonly string[];
   readonly activeTabPath?: string | null;
+  /** Back and forward history of each open tab, by the path of the note the tab shows */
+  readonly tabHistories?: Readonly<Record<string, TabHistory>>;
 }
 
 // 1. window.*
@@ -67,6 +70,8 @@ export interface SetPaneWidthsArgs {
 export interface SetOpenTabsArgs {
   readonly openTabs: readonly string[];
   readonly activeTabPath: string | null;
+  /** Back and forward history of each open tab; left out by older callers */
+  readonly tabHistories?: Readonly<Record<string, TabHistory>>;
 }
 export type GetStartupStateArgs = Record<string, never>;
 export type OpenLogFolderArgs = Record<string, never>;
@@ -586,7 +591,10 @@ export const IPC_VALIDATORS: { readonly [K in IpcChannel]: Validator<IpcChannelT
     }
     const openTabs = (input['openTabs'] as unknown[]).filter((t): t is string => typeof t === 'string');
     const activeTabPath = typeof input['activeTabPath'] === 'string' ? input['activeTabPath'] : null;
-    return ok({ openTabs, activeTabPath });
+    if (input['tabHistories'] === undefined) return ok({ openTabs, activeTabPath });
+    // Broken histories are dropped, not refused: they must never stop the open tabs being saved
+    const tabHistories = Object.fromEntries(sanitizeTabHistories(input['tabHistories'], openTabs));
+    return ok({ openTabs, activeTabPath, tabHistories });
   },
 
   'vault.open': (input: unknown): Result<OpenVaultArgs> => {

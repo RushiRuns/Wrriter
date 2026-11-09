@@ -260,6 +260,8 @@ Removed and never created: the setting that pinned the auto-hiding bars (UI hand
 
 Per vault: the open tabs, the pane widths and the first page of the note list for the current folder. Used so the window paints at once before the index is open. A cache in practice: if it is missing, the window starts without it.
 
+Also per vault, the Back and Forward history of each open tab (`tabHistories`): for each tab, keyed by the path of the note it shows, the paths of the notes it has shown (at most 50, oldest dropped first) and its place in them. Paths only, never note text. The field is optional and the file has no version number: a file without it (saved by an older version) starts every tab with an empty history, and an older version reading a newer file ignores the field. Anything in it that is broken, or belongs to a tab that is not open, is dropped when it is read.
+
 ### Pending jobs list
 
 - One file per vault, written the safe way.

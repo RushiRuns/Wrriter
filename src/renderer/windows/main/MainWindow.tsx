@@ -40,7 +40,15 @@ import { QuickSwitcher } from '../../components/QuickSwitcher';
 import { SearchView } from '../../components/SearchView';
 import { commandRegistry, type Command } from '../../palette/command-registry';
 import { buildEditorPaletteCommands } from '../../palette/editor-commands';
-import { buildRestoredTabs, type RestoredTab } from '../../editor/tab-navigation';
+import { sanitizeTabHistories, serializeTabHistories } from '../../../shared/domain/tab-history';
+import {
+  buildRestoredTabs,
+  findStepIndex,
+  recordOpen,
+  recordStep,
+  type RestoredTab,
+  type TabHistory
+} from '../../editor/tab-navigation';
 import { matchesShortcut } from '../../../shared/shortcuts';
 import { formatDefaultTitle, deriveFileNameFromTitle } from '../../../shared';
 import { mergeLinkTargets, createLinkLookup, type LinkTarget } from '../../editor/link-targets';
@@ -171,7 +179,9 @@ export const MainWindow: React.FC = () => {
   const [quickSwitcherOpen, setQuickSwitcherOpen] = useState(false);
 
   // Per-tab navigation history and panes state
-  const tabHistoriesRef = useRef<Map<string, { stack: string[]; index: number }>>(new Map());
+  const tabHistoriesRef = useRef<Map<string, TabHistory>>(new Map());
+  // The notes that have a tab now, from the editor, so a click or a step to one only switches to it
+  const openTabPathsRef = useRef<readonly string[]>([]);
   const prevPaneWidthsRef = useRef<{ sidebarOpen: boolean; listWidth: number }>({
     sidebarOpen: true,
     listWidth: 320
@@ -404,16 +414,22 @@ export const MainWindow: React.FC = () => {
             setActiveVault(state.activeVault);
             setShowFirstRun(false);
             // Every tab that was open comes back, not only the active one
-            setRestoredTabs(
-              buildRestoredTabs({
-                openTabs: state.openTabs,
-                activeTabPath: state.activeTabPath,
-                knownTitles: state.firstPaintNotes
-              })
-            );
+            const restored = buildRestoredTabs({
+              openTabs: state.openTabs,
+              activeTabPath: state.activeTabPath,
+              knownTitles: state.firstPaintNotes
+            });
+            setRestoredTabs(restored);
+            // Each restored tab gets back its Back and Forward history; one with none saved starts
+            // at its own note
+            const restoredPaths = restored.map((t) => t.path);
+            const savedHistories = sanitizeTabHistories(state.tabHistories, restoredPaths);
+            for (const path of restoredPaths) {
+              tabHistoriesRef.current.set(path, savedHistories.get(path) ?? { stack: [path], index: 0 });
+            }
+            openTabPathsRef.current = restoredPaths;
             if (state.activeTabPath) {
               setSelectedNotePath(state.activeTabPath);
-              tabHistoriesRef.current.set(state.activeTabPath, { stack: [state.activeTabPath], index: 0 });
             }
           } else {
             setActiveVault(null);
@@ -855,49 +871,6 @@ export const MainWindow: React.FC = () => {
     }, 0);
   }, [selectedFolder, notes]);
 
-  // Per-tab navigation: canGoBack and canGoForward
-  const currentHistory = tabHistoriesRef.current.get(selectedNotePath ?? '');
-
-  const canGoBack = Boolean(
-    currentHistory &&
-      currentHistory.index > 0 &&
-      currentHistory.stack.slice(0, currentHistory.index).some((p) => notes.some((n) => n.path === p))
-  );
-
-  const canGoForward = Boolean(
-    currentHistory &&
-      currentHistory.index < currentHistory.stack.length - 1 &&
-      currentHistory.stack.slice(currentHistory.index + 1).some((p) => notes.some((n) => n.path === p))
-  );
-
-  const handleGoBack = useCallback(() => {
-    if (!currentHistory) return;
-    for (let i = currentHistory.index - 1; i >= 0; i--) {
-      const p = currentHistory.stack[i];
-      if (p && notes.some((n) => n.path === p)) {
-        currentHistory.index = i;
-        setSelectedNotePath(p);
-        const match = notes.find((n) => n.path === p);
-        if (match) setNoteTitle(match.title);
-        return;
-      }
-    }
-  }, [currentHistory, notes]);
-
-  const handleGoForward = useCallback(() => {
-    if (!currentHistory) return;
-    for (let i = currentHistory.index + 1; i < currentHistory.stack.length; i++) {
-      const p = currentHistory.stack[i];
-      if (p && notes.some((n) => n.path === p)) {
-        currentHistory.index = i;
-        setSelectedNotePath(p);
-        const match = notes.find((n) => n.path === p);
-        if (match) setNoteTitle(match.title);
-        return;
-      }
-    }
-  }, [currentHistory, notes]);
-
   const handleToggleBothPanes = useCallback(() => {
     if (sidebarOpen || listWidth > 0) {
       prevPaneWidthsRef.current = {
@@ -933,16 +906,7 @@ export const MainWindow: React.FC = () => {
           tabHistoriesRef.current.set(notePath, { stack: [notePath], index: 0 });
         }
       } else {
-        const prevPath = selectedNotePath;
-        if (prevPath && prevPath !== notePath) {
-          const hist = tabHistoriesRef.current.get(prevPath) ?? { stack: [prevPath], index: 0 };
-          const newStack = hist.stack.slice(0, hist.index + 1).concat(notePath);
-          const updatedHist = { stack: newStack, index: newStack.length - 1 };
-          tabHistoriesRef.current.delete(prevPath);
-          tabHistoriesRef.current.set(notePath, updatedHist);
-        } else if (!tabHistoriesRef.current.has(notePath)) {
-          tabHistoriesRef.current.set(notePath, { stack: [notePath], index: 0 });
-        }
+        recordOpen(tabHistoriesRef.current, selectedNotePath, notePath, openTabPathsRef.current);
         setSelectedNotePath(notePath);
         const match = notes.find((n) => n.path === notePath);
         if (match) setNoteTitle(match.title);
@@ -987,6 +951,38 @@ export const MainWindow: React.FC = () => {
     [vaultTitles, notes]
   );
   const linkLookup = useMemo(() => createLinkLookup(linkTargets), [linkTargets]);
+
+  // Per-tab navigation: canGoBack and canGoForward. A note in the history still exists if it is
+  // anywhere in the vault, not only in the folder on screen, so history that came back after a
+  // restart is not skipped as deleted.
+  const currentHistory = tabHistoriesRef.current.get(selectedNotePath ?? '');
+  const noteStillExists = useMemo(() => {
+    const known = new Set(linkTargets.map((t) => t.path));
+    return (p: string) => known.has(p);
+  }, [linkTargets]);
+  const canGoBack = findStepIndex(currentHistory, -1, noteStillExists) !== -1;
+  const canGoForward = findStepIndex(currentHistory, 1, noteStillExists) !== -1;
+
+  // Back and forward show the note in the current tab. The history moves to the new note's path
+  // with the tab (recordStep), so the next Back, or a Forward, finds it.
+  const stepHistory = useCallback(
+    (direction: -1 | 1) => {
+      if (!selectedNotePath) return;
+      const history = tabHistoriesRef.current.get(selectedNotePath);
+      const index = findStepIndex(history, direction, noteStillExists);
+      if (index === -1) return;
+      const target = recordStep(tabHistoriesRef.current, selectedNotePath, index, openTabPathsRef.current);
+      if (target === null) return;
+      replaceTargetRef.current = target;
+      setSelectedNotePath(target);
+      const match = linkTargets.find((t) => t.path === target);
+      if (match) setNoteTitle(match.title);
+    },
+    [selectedNotePath, noteStillExists, linkTargets]
+  );
+
+  const handleGoBack = useCallback(() => stepHistory(-1), [stepHistory]);
+  const handleGoForward = useCallback(() => stepHistory(1), [stepHistory]);
 
   // Handle external open in main window & note saved cross-window sync
   useEffect(() => {
@@ -2424,13 +2420,18 @@ export const MainWindow: React.FC = () => {
           }}
           onTabsUpdate={(tabsList, activePath) => {
             const paths = tabsList.map((t) => t.path);
-            const signature = `${activePath ?? ''}::${paths.join(',')}`;
+            openTabPathsRef.current = paths;
+            // Every move in a tab's history moves the tab to another note, so it comes through
+            // here with the new tab list; the histories are saved with the tabs
+            const tabHistories = serializeTabHistories(tabHistoriesRef.current, paths);
+            const signature = `${activePath ?? ''}::${paths.join(',')}::${JSON.stringify(tabHistories)}`;
             if (lastSavedTabsRef.current === signature) return;
             lastSavedTabsRef.current = signature;
             if (window.wrriter?.window?.setOpenTabs) {
               void window.wrriter.window.setOpenTabs({
                 openTabs: paths,
-                activeTabPath: activePath
+                activeTabPath: activePath,
+                tabHistories
               });
             }
           }}

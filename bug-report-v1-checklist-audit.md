@@ -301,7 +301,7 @@ Each title starts with a ○ circle. Change it to ✅ when the issue is done. Ea
 
 ---
 
-### ○ 21. Forward and a second Back do not work
+### ✅ 21. Forward and a second Back do not work
 - **Category:** Wrong
 - **Effort & complexity:** Effort: Medium (1 to 2 days). Complexity: High. History must be re-keyed by tab id, which touches navigation state across `MainWindow`. Easy to cause regressions.
 - **Checklist:** L301
@@ -309,6 +309,7 @@ Each title starts with a ○ circle. Change it to ✅ when the issue is done. Ea
 - **What happens:** After pressing Back, Forward stays dimmed and a second Back fails. History is also lost on restart. (Static reading; verify live.)
 - **Why it happens:** History is stored in a ref map keyed by the current note's path. A plain click re-keys it under the new path, and Back changes the selected path without moving the stack, so the stack is orphaned. The three history tests re-implement the logic on plain objects.
 - **How to fix:** Key history by tab id, not note path, and test it through `MainWindow`.
+- **Done:** Back, Forward and a second Back work, because a tab's history now moves to the new note's path on a click, Back and Forward (`recordOpen`, `recordStep` in `tab-navigation.ts`). History is saved per vault with the open tabs (`tabHistories` in the first-paint file) and comes back after a restart and after closing to the tray. History is still keyed by note path, not tab id (the editor has no tab id), so a tab opened as a new tab because it had unsaved text starts with a fresh history. Not yet checked by hand in the app.
 
 ---
 

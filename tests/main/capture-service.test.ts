@@ -267,6 +267,22 @@ describe('CaptureService (M4 Quick Capture & Pop-Out)', () => {
       expect(firstPaint?.activeTabPath).toBe(notePath);
     });
 
+    it('openInMainWindow keeps the back and forward histories already saved', async () => {
+      const histories = { 'Notes/B.md': { stack: ['Notes/A.md', 'Notes/B.md'], index: 1 } };
+      await appDataStore.saveFirstPaintState('vault-1', {
+        openTabs: ['Notes/B.md'],
+        activeTabPath: 'Notes/B.md',
+        firstPageNotes: [],
+        tabHistories: histories
+      });
+
+      await captureService.openQuickCapture();
+      await captureService.openInMainWindow('Inbox/Meeting.md');
+
+      const firstPaint = await appDataStore.getFirstPaintState('vault-1');
+      expect(firstPaint?.tabHistories).toEqual(histories);
+    });
+
     it('supports multiple pop-out windows (one per note)', async () => {
       const win1 = await captureService.openPopOut('Notes/Doc1.md');
       const win2 = await captureService.openPopOut('Notes/Doc2.md');

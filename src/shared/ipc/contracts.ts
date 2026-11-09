@@ -237,6 +237,7 @@ export interface AppSettingsContract {
   readonly captureHotkey: string;
   readonly captureVault: 'last-active' | string;
   readonly captureMode: 'on-demand' | 'ready';
+  readonly shutdownIndexWorkerOnIdle: boolean;
   readonly noteList: {
     readonly sortBy: 'manual' | 'modified' | 'created' | 'title';
     readonly showSortIcon: boolean;

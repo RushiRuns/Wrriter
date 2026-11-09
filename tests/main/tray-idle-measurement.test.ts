@@ -34,7 +34,8 @@ vi.mock('electron', () => ({
   },
   nativeImage: {
     createFromBuffer: vi.fn(() => ({ addRepresentation: vi.fn() }))
-  }
+  },
+  BrowserWindow: { getAllWindows: () => [] }
 }));
 
 describe('Tray Idle State & Index Worker Idle Shutdown Measurement (PERFORMANCE.md)', () => {
@@ -111,10 +112,11 @@ describe('Tray Idle State & Index Worker Idle Shutdown Measurement (PERFORMANCE.
     expect(watcherRunning).toBe(false);
   });
 
-  // NOTE: createMainWindow is replaced by a stub here, so the "reopen" times below only measure the work
-  // AppLifecycle does around it, NOT the real time to rebuild a window. The real time is written to
-  // logs/performance.log by the running app (Settings, Open log folder); read it in a packaged build.
-  it('measures memory and the lifecycle overhead of reopening (window creation is stubbed): with vs without index worker kept alive', async () => {
+  // NOTE: createMainWindow is replaced by a stub and the index client is a fake, so this test checks the
+  // behaviour (the worker stays alive or is shut down, and the reopen still works). It does NOT measure
+  // memory or the real time to rebuild a window: the running app writes those to logs/performance.log
+  // (Settings, Open log folder), to be read in a packaged build. See PERFORMANCE.md.
+  it('keeps or shuts down the index worker while idle in the tray, and reopens either way (window creation is stubbed)', async () => {
     let isWorkerAlive = false;
 
     const mockIndexClient = {
@@ -158,7 +160,6 @@ describe('Tray Idle State & Index Worker Idle Shutdown Measurement (PERFORMANCE.
 
     await windowService.pauseForTrayIdle(false);
     expect(isWorkerAlive).toBe(true); // Worker kept alive in background
-    const memIdleA = process.memoryUsage().heapUsed;
 
     const startRebuildA = performance.now();
     await lifecycleA.openMainWindow();
@@ -176,7 +177,6 @@ describe('Tray Idle State & Index Worker Idle Shutdown Measurement (PERFORMANCE.
 
     await windowService.pauseForTrayIdle(true);
     expect(isWorkerAlive).toBe(false); // Worker shut down
-    const memIdleB = process.memoryUsage().heapUsed;
 
     const startRebuildB = performance.now();
     await lifecycleB.openMainWindow();
@@ -186,10 +186,5 @@ describe('Tray Idle State & Index Worker Idle Shutdown Measurement (PERFORMANCE.
     // the window itself is a stub.
     expect(durationA).toBeLessThan(500);
     expect(durationB).toBeLessThan(500);
-
-    console.log('\n--- Idle in Tray & Index Worker Shutdown Measurements ---');
-    console.log(`Scenario A (Worker Kept Alive): Heap Idle: ${(memIdleA / 1024 / 1024).toFixed(2)} MB, Reopen overhead (stubbed window): ${durationA.toFixed(2)} ms`);
-    console.log(`Scenario B (Worker Shut Down):   Heap Idle: ${(memIdleB / 1024 / 1024).toFixed(2)} MB, Reopen overhead (stubbed window): ${durationB.toFixed(2)} ms`);
-    console.log('---------------------------------------------------------\n');
   });
 });

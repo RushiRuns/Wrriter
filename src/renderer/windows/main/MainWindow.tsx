@@ -201,6 +201,7 @@ export const MainWindow: React.FC = () => {
     captureHotkey: 'Ctrl+Alt+N',
     captureVault: 'last-active',
     captureMode: 'on-demand',
+    shutdownIndexWorkerOnIdle: false,
     noteList: {
       sortBy: 'manual',
       showSortIcon: false,

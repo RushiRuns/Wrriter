@@ -423,6 +423,29 @@ export const SettingsWindow: React.FC<SettingsWindowProps> = ({
                 </label>
               </div>
 
+              {/* Shut the index worker down while idle in the tray */}
+              <div className="wr-settings-section">
+                <label className={`wr-settings-toggle-row ${!keepRunning ? 'disabled' : ''}`}>
+                  <input
+                    type="checkbox"
+                    checked={currentSettings.shutdownIndexWorkerOnIdle}
+                    disabled={!keepRunning}
+                    className="wr-settings-checkbox"
+                    onChange={(e) => {
+                      void onSaveSettings({ shutdownIndexWorkerOnIdle: e.target.checked });
+                    }}
+                  />
+                  <div>
+                    <div className="wr-settings-label">
+                      Save memory while idle in the tray
+                    </div>
+                    <div className="wr-settings-desc">
+                      Stops the search and link index while only the tray is running, and starts it again when the window opens. Uses less memory, and search is ready a moment later after opening. Wikilink suggestions in the quick capture window are empty until then
+                    </div>
+                  </div>
+                </label>
+              </div>
+
               {/* Quick capture shortcut */}
               <div className="wr-settings-section">
                 <div className="wr-settings-label">Quick capture global shortcut</div>

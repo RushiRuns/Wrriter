@@ -23,6 +23,8 @@ export interface AppSettings {
   captureVault: 'last-active' | string;
   /** 'on-demand' makes the capture window at the shortcut; 'ready' keeps one hidden, ready to show */
   captureMode: 'on-demand' | 'ready';
+  /** Shut the index worker down while Wrriter sits in the tray, to save memory; it starts again when the window opens */
+  shutdownIndexWorkerOnIdle: boolean;
   noteList: {
     sortBy: 'manual' | 'modified' | 'created' | 'title';
     showSortIcon: boolean;
@@ -43,6 +45,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   captureHotkey: 'Ctrl+Alt+N',
   captureVault: 'last-active',
   captureMode: 'on-demand',
+  shutdownIndexWorkerOnIdle: false,
   noteList: {
     sortBy: 'manual',
     showSortIcon: false,

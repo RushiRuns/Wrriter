@@ -244,6 +244,19 @@ To measure: on the reference machine, packaged build, Windows Defender on, set e
 
 **Choice:** not recorded yet. Krishna decides after the numbers above are in. Until then the default is approach B (on demand).
 
+### Measuring the index worker idle shutdown
+
+Settings, System, "Save memory while idle in the tray" (off by default) stops the index worker when the main window closes to the tray, and starts it again when the window opens. It is only stopped when no other window (a pop-out or the quick capture window) is showing, because they use the index.
+
+The running app writes these lines to `logs/performance.log`:
+
+- `idle in the tray before opening: Wrriter used N MB (index worker kept running | shut down)`: written when the window is opened again from the tray, before anything is built, so it is the memory of Wrriter idle in the tray.
+- `index worker shut down while idle in the tray`, and `index worker started in N ms (after an idle shutdown | at startup)`: the real time to start the worker again. This is the start time to weigh against the memory saved. It is the start of the worker, not a full re-index.
+
+To measure: on the reference machine, packaged build, Windows Defender on, close the window to the tray, wait a minute, open it from the tray, and read the lines. Do it with the setting off and on, several times each. Record the numbers in `CHANGELOG_INTERNAL.md` with the machine and the Defender state, then record the choice here.
+
+**Choice:** not recorded yet. Krishna decides after the numbers are in. Until then the setting is off.
+
 ---
 
 ## Pre-Ship Checklist

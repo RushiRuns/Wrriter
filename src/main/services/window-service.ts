@@ -4,6 +4,7 @@ import * as os from 'os';
 import * as fs from 'fs';
 import { createDragExportCopy, pruneDragExports, DRAG_EXPORT_FOLDER } from './drag-export';
 import { renderAppIconPng } from '../platform/app-icon';
+import { appendPerformanceLine } from '../platform/performance-log';
 import { AppDataStore, type AppSettings, type WindowState, type KnownVault, type FirstPaintState } from '../store/app-data-store';
 import { JobsStore } from '../store/jobs-store';
 import { createSecureWindow } from '../windows/window-factory';
@@ -83,6 +84,8 @@ export class WindowService {
 
   private boundsSaveTimer: NodeJS.Timeout | null = null;
   private isIdleWorkStarted = false;
+  /** True after the index worker was shut down for the tray, until it has started again */
+  private indexShutDownWhileIdle = false;
   /** Counts tray pauses, so idle work that was still starting when one happened can see it and stop */
   private trayPauseCount = 0;
 
@@ -874,7 +877,7 @@ export class WindowService {
    * Pauses file watching, cancels timers, and optionally shuts down index worker
    * while Wrriter is idle in the Windows Notification Area (system tray).
    */
-  async pauseForTrayIdle(shutdownIndexWorker = false): Promise<void> {
+  async pauseForTrayIdle(shutdownIndexWorker = false): Promise<boolean> {
     // Idle work that is still starting up must not start a watcher after this
     this.trayPauseCount++;
     if (this.boundsSaveTimer) {
@@ -898,15 +901,40 @@ export class WindowService {
       this.activeWatcher = undefined;
     }
 
-    if (shutdownIndexWorker && this.indexClient) {
+    // The index worker is shut down only when no other window is showing: a pop-out or a capture
+    // window still uses it (a rename there rewrites links through the index)
+    let indexWorkerShutDown = false;
+    if (shutdownIndexWorker && this.indexClient && !this.hasOtherVisibleWindows()) {
       try {
         await this.indexClient.close();
+        indexWorkerShutDown = true;
       } catch {
         // Safe skip
       }
     }
+    if (indexWorkerShutDown) {
+      this.indexShutDownWhileIdle = true;
+      this.logPerformance('index worker shut down while idle in the tray');
+    }
 
     this.isIdleWorkStarted = false;
+    return indexWorkerShutDown;
+  }
+
+  /** A window other than the main window that is on screen (a pop-out, or the quick capture window) */
+  private hasOtherVisibleWindows(): boolean {
+    return BrowserWindow.getAllWindows().some(
+      (w) => w !== this.mainWindow && !w.isDestroyed() && w.isVisible()
+    );
+  }
+
+  /** Adds a line to the performance log (Settings, Open log folder). Never stops anything. */
+  private logPerformance(text: string): void {
+    try {
+      void appendPerformanceLine(this.appDataStore.getLogsDir(), text);
+    } catch {
+      // Not written
+    }
   }
 
   /**
@@ -923,12 +951,19 @@ export class WindowService {
       if (!this.activeVault) return;
       // 1. Start index worker (M3)
       if (this.indexClient && this.activeVault) {
+        const startedAt = performance.now();
         try {
           await this.indexClient.start(
             this.activeVault.id,
             this.activeVault.path,
             this.appDataStore.getAppDataDir(),
             ''
+          );
+          // The real time to start the worker, to weigh against the memory it saves while idle
+          const afterShutdown = this.indexShutDownWhileIdle;
+          this.indexShutDownWhileIdle = false;
+          this.logPerformance(
+            `index worker started in ${Math.round(performance.now() - startedAt)} ms (${afterShutdown ? 'after an idle shutdown' : 'at startup'})`
           );
         } catch {
           // Ignore index worker startup errors

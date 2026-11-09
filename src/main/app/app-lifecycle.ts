@@ -6,7 +6,7 @@ import { ElectronTrayAdapter, type TrayAdapter } from '../platform/tray';
 import { ElectronHotkeyAdapter, type HotkeyAdapter, type HotkeyRegistrationOutcome } from '../platform/hotkey';
 import { ElectronLoginItemAdapter, type LoginItemAdapter } from '../platform/login-item';
 import { startMainLagMonitor, stopMainLagMonitor } from '../platform/lag-monitor';
-import { appendPerformanceLine } from '../platform/performance-log';
+import { appendPerformanceLine, wrriterMemoryMb } from '../platform/performance-log';
 import { Result, ok, err } from '../../shared/result';
 import type { AppSettingsContract } from '../../shared/ipc/contracts';
 
@@ -42,7 +42,10 @@ export class AppLifecycle {
   private readonly tray: TrayAdapter;
   private readonly hotkey: HotkeyAdapter;
   private readonly loginItem: LoginItemAdapter;
-  private shutdownIndexWorkerOnIdle: boolean;
+  /** A value given when the lifecycle was made (tests); the saved setting is used when there is none */
+  private shutdownOverride: boolean | undefined;
+  /** Whether the index worker was shut down when the main window was last closed to the tray */
+  private indexWorkerShutDown = false;
   private onTriggerQuickNoteCustom?: (() => void) | undefined;
 
   private currentSettings: AppSettings | null = null;
@@ -60,7 +63,7 @@ export class AppLifecycle {
     this.tray = options.trayAdapter ?? new ElectronTrayAdapter();
     this.hotkey = options.hotkeyAdapter ?? new ElectronHotkeyAdapter();
     this.loginItem = options.loginItemAdapter ?? new ElectronLoginItemAdapter();
-    this.shutdownIndexWorkerOnIdle = options.shutdownIndexWorkerOnIdle ?? false;
+    this.shutdownOverride = options.shutdownIndexWorkerOnIdle;
     this.onTriggerQuickNoteCustom = options.onTriggerQuickNote;
   }
 
@@ -157,6 +160,18 @@ export class AppLifecycle {
     const reopenedFromTray = this.closedToTray;
     startMainLagMonitor();
 
+    // Nothing has been opened yet, so this is the memory of Wrriter idle in the tray. It is how the
+    // two choices (index worker kept or shut down) are compared in a packaged build.
+    if (reopenedFromTray) {
+      const idleMb = wrriterMemoryMb();
+      if (idleMb !== null) {
+        void appendPerformanceLine(
+          this.appDataStore.getLogsDir(),
+          `idle in the tray before opening: Wrriter used ${idleMb} MB (index worker ${this.indexWorkerShutDown ? 'shut down' : 'kept running'})`
+        );
+      }
+    }
+
     const win = await this.windowService.createMainWindow();
 
     // Wire close event on window to enforce destruction to tray
@@ -202,7 +217,9 @@ export class AppLifecycle {
   private async handleMainWindowClosedToTray(): Promise<void> {
     this.closedToTray = true;
     stopMainLagMonitor();
-    await this.windowService.pauseForTrayIdle(this.shutdownIndexWorkerOnIdle);
+    const shutDown = await this.windowService.pauseForTrayIdle(this.getShutdownIndexWorkerOnIdle());
+    // The window service keeps the worker when a pop-out or capture window is still showing
+    this.indexWorkerShutDown = Boolean(shutDown);
   }
 
   /**
@@ -280,6 +297,8 @@ export class AppLifecycle {
       return saved;
     }
     this.currentSettings = saved.value;
+    // A choice saved in Settings replaces any value given when the lifecycle was made
+    if (patch.shutdownIndexWorkerOnIdle !== undefined) this.shutdownOverride = undefined;
     return ok(saved.value as AppSettingsContract);
   }
 
@@ -302,11 +321,12 @@ export class AppLifecycle {
    * Sets whether the index worker should be terminated when the app is idle in the tray.
    */
   setShutdownIndexWorkerOnIdle(enabled: boolean): void {
-    this.shutdownIndexWorkerOnIdle = enabled;
+    this.shutdownOverride = enabled;
   }
 
+  /** Whether the index worker is shut down when the main window closes to the tray: the saved setting (off by default) */
   getShutdownIndexWorkerOnIdle(): boolean {
-    return this.shutdownIndexWorkerOnIdle;
+    return this.shutdownOverride ?? this.currentSettings?.shutdownIndexWorkerOnIdle ?? false;
   }
 
   getLastRebuildDurationMs(): number {

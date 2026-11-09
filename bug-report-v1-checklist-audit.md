@@ -582,7 +582,7 @@ Each title starts with a ○ circle. Change it to ✅ when the issue is done. Ea
 
 ---
 
-### ○ 42. Index worker idle shutdown is never turned on
+### ✅ 42. Index worker idle shutdown is never turned on
 - **Category:** Hollow
 - **Effort & complexity:** Effort: Small (1 day). Complexity: Low. Add the setting and wire it. The real memory measurement needs the packaged app.
 - **Checklist:** L429
@@ -591,6 +591,7 @@ Each title starts with a ○ circle. Change it to ✅ when the issue is done. Ea
 - **What happens:** `shutdownIndexWorkerOnIdle` is never passed in and has no setting or UI, so it is always false. The "memory saved vs start time" measurement is the vitest process's `heapUsed` with a mock index client. No choice by Krishna is recorded.
 - **Why it happens:** The option exists in code but nothing connects it.
 - **How to fix:** Add the setting, wire it, measure real memory in the packaged app, and record the decision.
+- **Done (wired), not yet measured:** 1) New setting `shutdownIndexWorkerOnIdle` (off by default) with a checkbox "Save memory while idle in the tray" in Settings, System (offered only while keep running in the background is on). `AppLifecycle` reads the saved setting at startup and takes a change at once, without a restart; the old constructor option now only overrides it in tests. 2) `WindowService.pauseForTrayIdle` shuts the worker down only when no other window is showing, and says whether it did (it now returns true or false). Without this, a pop-out or capture window left open after the main window is closed would lose the index (a rename there rewrites links through it). 3) The running app writes real numbers to `logs/performance.log`: the memory of all Wrriter processes idle in the tray before the next open, with whether the worker was shut down, and the real time the worker took to start again. 4) The old test that printed the vitest process's `heapUsed` with a fake index client now only checks behaviour, and says so. Tests: `tests/main/index-idle-shutdown.test.ts`. PERFORMANCE.md has a "Measuring the index worker idle shutdown" section. **Not done, needs you:** measure with the setting off and on in a packaged build as described there, record the numbers in CHANGELOG_INTERNAL.md, and record the choice (PERFORMANCE.md 35 says Krishna chooses). The default stays off until then. Known limit: with the setting on, wikilink suggestions in a quick capture window opened while idle are empty until the main window is opened (the Settings text says so).
 
 ---
 

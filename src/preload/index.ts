@@ -97,7 +97,19 @@ const api: WrriterApi = {
     getStatuses: () => invoke('index.getStatuses', {}),
     getTags: () => invoke('index.getTags', {}),
     getTagCounts: () => invoke('index.getTagCounts', {}),
-    getBacklinks: (args) => invoke('index.getBacklinks', args)
+    getBacklinks: (args) => invoke('index.getBacklinks', args),
+    onProgress: (callback) => {
+      const listener = (_e: unknown, data: Parameters<typeof callback>[0]) => callback(data);
+      ipcRenderer.on('index:progress', listener);
+      return () => ipcRenderer.removeListener('index:progress', listener);
+    }
+  },
+  job: {
+    onNotice: (callback) => {
+      const listener = (_e: unknown, data: Parameters<typeof callback>[0]) => callback(data);
+      ipcRenderer.on('job:notice', listener);
+      return () => ipcRenderer.removeListener('job:notice', listener);
+    }
   },
   tag: {
     rename: (args) => invoke('tag.rename', args)

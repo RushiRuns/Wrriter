@@ -139,6 +139,11 @@ export class WindowService {
       }
     });
 
+    // Index progress and job notices are shown by the windows (a small pill, and a notice when a
+    // job finishes), so they are sent to every open window as they happen
+    this.indexClient?.onProgress?.((progress) => this.sendToAllWindows('index:progress', progress));
+    options.jobService?.onNotice?.((notice) => this.sendToAllWindows('job:notice', notice));
+
     if (options.watcherAdapter) {
       this.watcherAdapter = options.watcherAdapter;
     }
@@ -165,6 +170,15 @@ export class WindowService {
 
   getMainWindow(): BrowserWindow | null {
     return this.mainWindow;
+  }
+
+  /** Sends a message to every window that is still open */
+  private sendToAllWindows(channel: string, payload: unknown): void {
+    for (const win of BrowserWindow.getAllWindows()) {
+      if (!win.isDestroyed()) {
+        win.webContents.send(channel, payload);
+      }
+    }
   }
 
   /**

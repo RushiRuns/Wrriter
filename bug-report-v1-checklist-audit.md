@@ -356,7 +356,7 @@ Each title starts with a ○ circle. Change it to ✅ when the issue is done. Ea
 
 ---
 
-### ○ 25. Progress messages are produced but never shown
+### ✅ 25. Progress messages are produced but never shown
 - **Category:** Hollow
 - **Effort & complexity:** Effort: Medium (2 to 3 days). Complexity: Medium. New IPC event plus a screen to show it. Where it shows is still an open decision (open item 15).
 - **Checklist:** L150, L351, L386
@@ -368,6 +368,7 @@ Each title starts with a ○ circle. Change it to ✅ when the issue is done. Ea
   - "Finished at next start, with a notice": the same dead notice path.
 - **Why it happens:** No IPC channel carries progress to the renderer, and the checklist ticked these while saying "where it shows waits on open item 15" (still undecided).
 - **How to fix:** Add an IPC event for index and job progress, show it somewhere (Krishna must decide where, open item 15), and format counts with thousands separators.
+- **Done:** Main now sends `index:progress` and `job:notice` to every open window (`WindowService` listens to `IndexClient.onProgress` and `JobService.onNotice`; the preload bridge adds `index.onProgress` and `job.onNotice`). Decision (Krishna, open item 15): progress shows in a small pill in the bottom right corner with no Cancel button, and the last message of a job (finished, or could not finish, including an interrupted job that finishes at the next start) shows as the usual pop-up notice. Counts are written with English thousands separators on every machine (`Indexing 12,400 of 50,000`, `Updating links 120 of 3,400`). A job that throws, or whose run returns an error, now ends with a message so the pill never stays on screen. Tests: `tests/main/progress-events.test.ts`, `tests/renderer/background-progress.test.tsx`. Not yet checked by hand in the app. Left as it was: the finish message still reads `Finished job <id>: updating links (3,400 files)`, which shows an internal job id and could be reworded.
 
 ---
 

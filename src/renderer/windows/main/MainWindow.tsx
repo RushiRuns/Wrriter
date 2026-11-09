@@ -41,6 +41,9 @@ import { SearchView } from '../../components/SearchView';
 import { commandRegistry, type Command } from '../../palette/command-registry';
 import { buildEditorPaletteCommands } from '../../palette/editor-commands';
 import { sanitizeTabHistories, serializeTabHistories } from '../../../shared/domain/tab-history';
+import type { IndexProgressEvent, JobNoticeEvent } from '../../../shared/ipc/contracts';
+import { BackgroundProgress } from '../../components/BackgroundProgress';
+import { afterIndexProgress, afterJobNotice, type BackgroundWork } from './background-progress';
 import {
   buildRestoredTabs,
   findStepIndex,
@@ -171,6 +174,7 @@ export const MainWindow: React.FC = () => {
   } | null>(null);
   const [newFolderNameInput, setNewFolderNameInput] = useState('');
   const [newFolderInputError, setNewFolderInputError] = useState<string | null>(null);
+  const [backgroundWork, setBackgroundWork] = useState<BackgroundWork | null>(null);
   const [noticeMessage, setNoticeMessage] = useState<string | null>(null);
   const handleDismissNotice = useCallback(() => {
     setNoticeMessage(null);
@@ -612,6 +616,25 @@ export const MainWindow: React.FC = () => {
       unsubCompleted?.();
     };
   }, [refreshFolders, refreshNotes]);
+
+  // Progress of indexing and of background jobs (link and tag updates) shows in a small pill.
+  // The last message of a job shows as the usual pop-up notice.
+  useEffect(() => {
+    const unsubIndex = window.wrriter?.index?.onProgress?.((progress: IndexProgressEvent) => {
+      setBackgroundWork((current) => afterIndexProgress(current, progress));
+    });
+
+    const unsubJob = window.wrriter?.job?.onNotice?.((notice: JobNoticeEvent) => {
+      setBackgroundWork((current) => afterJobNotice(current, notice).work);
+      const popUp = afterJobNotice(null, notice).notice;
+      if (popUp) setNoticeMessage(popUp);
+    });
+
+    return () => {
+      unsubIndex?.();
+      unsubJob?.();
+    };
+  }, []);
 
   // Import notes or folders action (ImportService)
   const handleImportNotes = useCallback(
@@ -2815,6 +2838,9 @@ export const MainWindow: React.FC = () => {
           </div>
         </div>
       )}
+
+      {/* Progress of indexing and background jobs */}
+      <BackgroundProgress message={backgroundWork?.message ?? null} />
 
       {/* Temporary Notice Banner */}
       {noticeMessage && (

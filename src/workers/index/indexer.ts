@@ -370,7 +370,8 @@ export class Indexer {
 
   private emitProgress(indexedCount: number, totalCount: number, isIndexing: boolean): void {
     if (!this.onProgress) return;
-    const message = `Indexing ${indexedCount.toLocaleString()} of ${totalCount.toLocaleString()}`;
+    // English grouping on every machine: 12,400 and never 12.400 or 1,24,000
+    const message = `Indexing ${indexedCount.toLocaleString('en-US')} of ${totalCount.toLocaleString('en-US')}`;
     this.onProgress({
       isIndexing,
       indexedCount,

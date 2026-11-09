@@ -7,6 +7,18 @@ import { IdGenerator, SystemIdGenerator } from '../../shared/id-generator';
 export interface JobServiceNotice {
   jobId: string;
   message: string;
+  /** progress while the job runs; finished or problem is its last message */
+  kind: 'progress' | 'finished' | 'problem';
+}
+
+/** What a job updates, for a message such as "Could not finish updating tags" */
+function noticeWord(jobType: string): string {
+  return jobType.toLowerCase().includes('tag') ? 'tags' : 'links';
+}
+
+/** 3400 as 3,400, the same on every machine whatever its regional settings */
+function formatCount(n: number): string {
+  return n.toLocaleString('en-US');
 }
 
 export class JobService {
@@ -42,10 +54,10 @@ export class JobService {
     };
   }
 
-  private dispatchNotice(jobId: string, message: string): void {
+  private dispatchNotice(jobId: string, message: string, kind: JobServiceNotice['kind']): void {
     for (const listener of this.noticeListeners) {
       try {
-        listener({ jobId, message });
+        listener({ jobId, message, kind });
       } catch {}
     }
   }
@@ -138,7 +150,7 @@ export class JobService {
           job.completedCount = completed;
           await this.store.updateProgress(job.vaultId, job.id, completed, 'running');
           const jobLabel = job.type.toLowerCase().includes('tag') ? 'Updating tags' : 'Updating links';
-          this.dispatchNotice(job.id, `${jobLabel} ${completed} of ${total}`);
+          this.dispatchNotice(job.id, `${jobLabel} ${formatCount(completed)} of ${formatCount(total)}`, 'progress');
         }
       });
 
@@ -154,20 +166,29 @@ export class JobService {
           const jobLabel = job.type.toLowerCase().includes('tag') ? 'tags' : 'links';
           this.dispatchNotice(
             job.id,
-            `Could not finish updating ${jobLabel}: ${failures.length} file${failures.length === 1 ? '' : 's'} not updated (${failures[0]!.reason})`
+            `Could not finish updating ${jobLabel}: ${failures.length} file${failures.length === 1 ? '' : 's'} not updated (${failures[0]!.reason})`,
+            'problem'
           );
         } else {
           job.status = 'completed';
           job.completedCount = job.files.length;
           await this.store.markCompleted(job.vaultId, job.id);
           const jobLabel = job.type.toLowerCase().includes('tag') ? 'updating tags' : 'updating links';
-          this.dispatchNotice(job.id, `Finished job ${job.id}: ${jobLabel} (${result.value.processed} files)`);
+          this.dispatchNotice(
+            job.id,
+            `Finished job ${job.id}: ${jobLabel} (${formatCount(result.value.processed)} files)`,
+            'finished'
+          );
         }
+      } else {
+        this.dispatchNotice(job.id, `Could not finish updating ${noticeWord(job.type)}`, 'problem');
       }
     } catch (err: any) {
       job.status = 'failed';
       job.error = err?.message ?? 'Unknown job error';
       await this.store.updateProgress(job.vaultId, job.id, job.completedCount, 'failed');
+      // The last message of every job, so a progress message is never left on screen
+      this.dispatchNotice(job.id, `Could not finish updating ${noticeWord(job.type)}`, 'problem');
     } finally {
       this.isProcessing = false;
     }

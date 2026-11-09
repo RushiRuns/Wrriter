@@ -108,6 +108,12 @@ export interface WrriterApi {
     getTags(): Promise<Result<readonly string[]>>;
     getTagCounts(): Promise<Result<readonly import('./contracts').IndexTagCount[]>>;
     getBacklinks(args: import('./contracts').IndexGetBacklinksArgs): Promise<Result<readonly import('./contracts').BacklinkRecord[]>>;
+    /** Progress while the index is built; returns a function that stops listening */
+    onProgress?(callback: (data: import('./contracts').IndexProgressEvent) => void): () => void;
+  };
+  readonly job?: {
+    /** Progress and finish messages of background jobs; returns a function that stops listening */
+    onNotice?(callback: (data: import('./contracts').JobNoticeEvent) => void): () => void;
   };
   readonly tag: {
     rename(args: import('./contracts').TagRenameArgs): Promise<Result<import('./contracts').TagRenameResult>>;

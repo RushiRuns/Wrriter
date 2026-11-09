@@ -372,6 +372,24 @@ export interface IndexStatus {
   readonly totalNotes: number;
 }
 
+/** Sent to every window as the index is built: "Indexing 12,400 of 50,000" (channel index:progress) */
+export interface IndexProgressEvent {
+  readonly isIndexing: boolean;
+  readonly indexedCount: number;
+  readonly totalCount: number;
+  readonly message: string;
+}
+
+/**
+ * Sent to every window by background jobs (channel job:notice). `progress` is "Updating links 120
+ * of 3,400" while the job runs; `finished` and `problem` are the last message of a job.
+ */
+export interface JobNoticeEvent {
+  readonly jobId: string;
+  readonly message: string;
+  readonly kind: 'progress' | 'finished' | 'problem';
+}
+
 export interface AttachmentSaveArgs {
   readonly notePath: string;
   readonly fileName: string;

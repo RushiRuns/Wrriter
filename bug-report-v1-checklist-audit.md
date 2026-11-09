@@ -556,7 +556,7 @@ Each title starts with a ○ circle. Change it to ✅ when the issue is done. Ea
 
 ---
 
-### ○ 40. Close to tray: windows made from capture have no tray handling, and the rebuild time is mocked
+### ✅ 40. Close to tray: windows made from capture have no tray handling, and the rebuild time is mocked
 - **Category:** Partial
 - **Effort & complexity:** Effort: Medium (1 day). Complexity: Medium. Route every main-window creation through one function, then time the real rebuild in the packaged app.
 - **Checklist:** L424
@@ -565,6 +565,7 @@ Each title starts with a ○ circle. Change it to ✅ when the issue is done. Ea
 - **What happens:** Destroying the window on close is real. The "under 500 ms" rebuild is timed with `createMainWindow` mocked, so it is not a real timing. `CaptureService.openInMainWindow` calls `createMainWindow()` directly, so that main window has no close-to-tray handler, ready-to-show wiring or lag monitor.
 - **Why it happens:** Window creation is split across two code paths.
 - **How to fix:** Route every main-window creation through one function, and time the real rebuild in the packaged app.
+- **Done:** 1) `AppLifecycle.openMainWindow` is now the only place a main window is made. `CaptureService` has a new `setMainWindowOpener`, and `main/index.ts` gives it `appLifecycle.openMainWindow`, so "Open in main window" in the capture window gets the close-to-tray handler, the show at `ready-to-show` (it no longer shows the window before it is ready), the lag monitor and the timing. Without an opener it still calls `createMainWindow` as before. 2) Two requests at the same moment (the tray and the capture window) wait for one window instead of making two, each with its own close handler. 3) The real time to open the window is no longer only held in memory: when the window is ready, the running app adds a line such as `main window ready in 312 ms (opened again after closing to the tray)` to `logs/performance.log` (Settings, Open log folder). 4) The two tests that time a reopen with `createMainWindow` stubbed (`tray-idle-measurement.test.ts`, `app-lifecycle.test.ts`) now say they measure only the lifecycle's own work. Tests: `tests/main/main-window-single-path.test.ts`; mocks in `vault-switch-wiring.test.ts` got the new method. **Not done, needs you:** the real "under 500 ms" number has not been measured. Close Wrriter to the tray, open it from the tray in a packaged build, and read the new line in `performance.log`; record it in the PERFORMANCE.md measurements and CHANGELOG_INTERNAL.md with the machine and whether Windows Defender was on.
 
 ---
 

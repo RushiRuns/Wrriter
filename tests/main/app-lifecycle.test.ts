@@ -206,7 +206,8 @@ describe('AppLifecycle (Tray, Hotkey, and One Running Copy)', () => {
     const rebuiltWin = await lifecycle.openMainWindow();
     expect(mockWindowService.createMainWindow).toHaveBeenCalled();
     expect(rebuiltWin).toBeDefined();
-    // Measured rebuild duration must be under 500 ms per PERFORMANCE.md
+    // createMainWindow is a stub in this test, so this is the overhead of the lifecycle's own work, not the
+    // real time to rebuild a window (that is written to logs/performance.log by the running app).
     expect(lifecycle.getLastRebuildDurationMs()).toBeLessThan(500);
   });
 

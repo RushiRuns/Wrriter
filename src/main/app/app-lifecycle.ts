@@ -1,4 +1,6 @@
 import { app, BrowserWindow } from 'electron';
+import * as fs from 'fs';
+import * as path from 'path';
 import { AppDataStore, type AppSettings } from '../store/app-data-store';
 import { WindowService } from '../services/window-service';
 import { SingleInstanceAdapter } from '../platform/single-instance';
@@ -47,6 +49,10 @@ export class AppLifecycle {
   private currentSettings: AppSettings | null = null;
   private isQuitting = false;
   private lastRebuildDurationMs = 0;
+  /** The window that is being made now, so a second request waits for it instead of making another */
+  private opening: Promise<BrowserWindow> | null = null;
+  /** True after the main window was closed to the tray, until it is opened again */
+  private closedToTray = false;
 
   constructor(options: AppLifecycleOptions) {
     this.appDataStore = options.appDataStore;
@@ -123,7 +129,9 @@ export class AppLifecycle {
   }
 
   /**
-   * Opens or rebuilds the main application window.
+   * Opens or rebuilds the main application window. This is the only place a main window is made:
+   * the tray, the hotkey fallback, a second launch and "Open in main window" in the capture
+   * window all come here, so each one gets the close-to-tray handling, the lag monitor and the timing.
    * If window was destroyed when closing to tray, rebuilds from saved state in < 500 ms.
    */
   async openMainWindow(): Promise<BrowserWindow> {
@@ -137,7 +145,17 @@ export class AppLifecycle {
       return existing;
     }
 
+    // A window is already being made: wait for it, so two requests never make two windows
+    if (this.opening) return this.opening;
+    this.opening = this.buildMainWindow().finally(() => {
+      this.opening = null;
+    });
+    return this.opening;
+  }
+
+  private async buildMainWindow(): Promise<BrowserWindow> {
     const startTime = performance.now();
+    const reopenedFromTray = this.closedToTray;
     startMainLagMonitor();
 
     const win = await this.windowService.createMainWindow();
@@ -157,9 +175,30 @@ export class AppLifecycle {
       win.show();
       win.focus();
       this.lastRebuildDurationMs = performance.now() - startTime;
+      this.closedToTray = false;
+      void this.recordRebuildTime(this.lastRebuildDurationMs, reopenedFromTray);
     });
 
     return win;
+  }
+
+  /**
+   * Writes the time the window took to be ready into the performance log (Open log folder in
+   * Settings), so the real time can be read in a packaged app. Never stops the window from opening.
+   */
+  private async recordRebuildTime(durationMs: number, reopenedFromTray: boolean): Promise<void> {
+    try {
+      const logsDir = this.appDataStore.getLogsDir();
+      await fs.promises.mkdir(logsDir, { recursive: true });
+      const kind = reopenedFromTray ? 'opened again after closing to the tray' : 'started';
+      await fs.promises.appendFile(
+        path.join(logsDir, 'performance.log'),
+        `${new Date().toISOString()} main window ready in ${Math.round(durationMs)} ms (${kind})
+`
+      );
+    } catch {
+      // A missing log must never matter to the user
+    }
   }
 
   /**
@@ -169,6 +208,7 @@ export class AppLifecycle {
    * - Optionally shuts down index worker to conserve memory
    */
   private async handleMainWindowClosedToTray(): Promise<void> {
+    this.closedToTray = true;
     stopMainLagMonitor();
     await this.windowService.pauseForTrayIdle(this.shutdownIndexWorkerOnIdle);
   }

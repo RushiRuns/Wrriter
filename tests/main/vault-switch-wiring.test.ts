@@ -81,6 +81,7 @@ vi.mock('../../src/main/services/capture-service', () => ({
     openQuickCapture = vi.fn();
     getQuickCaptureWindow = vi.fn(() => null);
     getPopOutWindows = vi.fn(() => []);
+    setMainWindowOpener = vi.fn();
   }
 }));
 

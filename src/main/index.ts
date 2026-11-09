@@ -123,6 +123,8 @@ const appLifecycle = new AppLifecycle({
 });
 
 windowService.setOnSaveSettings((patch) => appLifecycle.handleSaveSettings(patch));
+// "Open in main window" in the capture window makes the main window the same way the tray does
+captureService.setMainWindowOpener(() => appLifecycle.openMainWindow());
 windowService.setGetHotkeyStatus((acc) => appLifecycle.getHotkeyStatus(acc));
 
 app.whenReady().then(async () => {

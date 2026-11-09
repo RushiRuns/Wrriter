@@ -111,7 +111,10 @@ describe('Tray Idle State & Index Worker Idle Shutdown Measurement (PERFORMANCE.
     expect(watcherRunning).toBe(false);
   });
 
-  it('measures memory and restore duration: with vs without index worker kept alive', async () => {
+  // NOTE: createMainWindow is replaced by a stub here, so the "reopen" times below only measure the work
+  // AppLifecycle does around it, NOT the real time to rebuild a window. The real time is written to
+  // logs/performance.log by the running app (Settings, Open log folder); read it in a packaged build.
+  it('measures memory and the lifecycle overhead of reopening (window creation is stubbed): with vs without index worker kept alive', async () => {
     let isWorkerAlive = false;
 
     const mockIndexClient = {
@@ -179,13 +182,14 @@ describe('Tray Idle State & Index Worker Idle Shutdown Measurement (PERFORMANCE.
     await lifecycleB.openMainWindow();
     const durationB = performance.now() - startRebuildB;
 
-    // Both restore scenarios must complete in under 500 ms (PERFORMANCE.md target)
+    // The lifecycle's own work must stay small. This does not prove the 500 ms target (PERFORMANCE.md):
+    // the window itself is a stub.
     expect(durationA).toBeLessThan(500);
     expect(durationB).toBeLessThan(500);
 
     console.log('\n--- Idle in Tray & Index Worker Shutdown Measurements ---');
-    console.log(`Scenario A (Worker Kept Alive): Heap Idle: ${(memIdleA / 1024 / 1024).toFixed(2)} MB, Reopen Duration: ${durationA.toFixed(2)} ms`);
-    console.log(`Scenario B (Worker Shut Down):   Heap Idle: ${(memIdleB / 1024 / 1024).toFixed(2)} MB, Reopen Duration: ${durationB.toFixed(2)} ms`);
+    console.log(`Scenario A (Worker Kept Alive): Heap Idle: ${(memIdleA / 1024 / 1024).toFixed(2)} MB, Reopen overhead (stubbed window): ${durationA.toFixed(2)} ms`);
+    console.log(`Scenario B (Worker Shut Down):   Heap Idle: ${(memIdleB / 1024 / 1024).toFixed(2)} MB, Reopen overhead (stubbed window): ${durationB.toFixed(2)} ms`);
     console.log('---------------------------------------------------------\n');
   });
 });

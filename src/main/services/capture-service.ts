@@ -51,6 +51,8 @@ export class CaptureService {
   private readonly ipcRouter: IpcRouter;
   private readonly captureHtmlPath: string;
   private onOpenNoteInMain?: ((notePath: string) => void) | undefined;
+  /** Makes or shows the main window the way the rest of the app does (set by the app) */
+  private mainWindowOpener?: (() => Promise<BrowserWindow>) | undefined;
 
   private quickCaptureWindow: BrowserWindow | null = null;
   private popOutWindows = new Map<string, BrowserWindow>(); // notePath -> window
@@ -76,6 +78,14 @@ export class CaptureService {
 
   setOpenNoteInMainHandler(handler: (notePath: string) => void): void {
     this.onOpenNoteInMain = handler;
+  }
+
+  /**
+   * Sets how the main window is opened. The app gives its lifecycle here, so a main window opened
+   * from the capture window has the close-to-tray handling and the rest, like every other one.
+   */
+  setMainWindowOpener(opener: () => Promise<BrowserWindow>): void {
+    this.mainWindowOpener = opener;
   }
 
   setCaptureMode(mode: 'on-demand' | 'ready'): void {
@@ -382,9 +392,15 @@ export class CaptureService {
     }
 
     // 2. Open / focus main window
-    const mainWin = await this.windowService.createMainWindow();
-    mainWin.show();
-    mainWin.focus();
+    let mainWin: BrowserWindow;
+    if (this.mainWindowOpener) {
+      // Shows the window itself, when it is ready
+      mainWin = await this.mainWindowOpener();
+    } else {
+      mainWin = await this.windowService.createMainWindow();
+      mainWin.show();
+      mainWin.focus();
+    }
     if (notePath) {
       mainWin.webContents.send('note:opened-in-main', { path: notePath });
 

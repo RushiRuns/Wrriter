@@ -199,7 +199,7 @@ Each title starts with a ○ circle. Change it to ✅ when the issue is done. Ea
 
 ---
 
-### ○ 13. Frontmatter handling breaks on common tag forms
+### ✅ 13. Frontmatter handling breaks on common tag forms
 - **Category:** Partial
 - **Effort & complexity:** Effort: Medium (1 to 2 days). Complexity: Medium. YAML edge cases (unindented lists, scalar tags, line endings) each need a test, and the writer must not corrupt existing files.
 - **Checklist:** L358

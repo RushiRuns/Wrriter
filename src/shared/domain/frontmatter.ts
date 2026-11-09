@@ -142,13 +142,14 @@ export function parseFrontmatter(source: string): FrontmatterResult {
         }
         i++;
       } else if (valPart === '') {
-        // List form: read following indented lines starting with -
+        // List form: read the following lines starting with - (indented, or flush left as
+        // Obsidian writes them)
         tagsForm = 'list';
         i++;
         while (i < fmLines.length) {
           const nextLine = fmLines[i];
           if (nextLine === undefined) break;
-          const match = nextLine.match(/^[ \t]+-[ \t]+(.*)$/);
+          const match = nextLine.match(/^[ \t]*-[ \t]+(.*)$/);
           if (match && match[1]) {
             tags.push(match[1].trim().replace(/^['"]|['"]$/g, ''));
             i++;
@@ -174,7 +175,8 @@ export function parseFrontmatter(source: string): FrontmatterResult {
       while (i < fmLines.length) {
         const nextLine = fmLines[i];
         if (nextLine === undefined) break;
-        if (/^[ \t]+/.test(nextLine)) {
+        // Indented lines, and list items written flush left, belong to this key
+        if (/^[ \t]+/.test(nextLine) || /^-[ \t]/.test(nextLine)) {
           val += '\n' + nextLine;
           i++;
         } else {
@@ -224,9 +226,8 @@ export function updateFrontmatter(source: string, updates: FrontmatterUpdates): 
     return source;
   }
 
-  // Detect line ending
-  const isCrlf = source.includes('\r\n');
-  const eol = isCrlf ? '\r\n' : '\n';
+  // A note that has no frontmatter yet uses the first line ending it already has
+  const eol = /\r?\n/.exec(source)?.[0] ?? '\n';
 
   if (!parsed.hasFrontmatter) {
     // If no frontmatter and nothing to add, return source
@@ -254,11 +255,12 @@ export function updateFrontmatter(source: string, updates: FrontmatterUpdates): 
     return newLines.join(eol) + eol + source;
   }
 
-  // Update existing frontmatter lines
-  const lines = source.split(/\r?\n/);
+  // Update existing frontmatter lines. Each line keeps its own line ending, so a note with
+  // mixed endings keeps them, and only the lines that change are touched.
+  const lines = splitLinesKeepingEndings(source);
   let closeIdx = -1;
   for (let i = 1; i < lines.length; i++) {
-    const l = lines[i];
+    const l = lines[i]!.text;
     if (l === '---' || l === '...') {
       closeIdx = i;
       break;
@@ -269,24 +271,27 @@ export function updateFrontmatter(source: string, updates: FrontmatterUpdates): 
 
   const fmLines = lines.slice(1, closeIdx);
   const remainingLines = lines.slice(closeIdx);
+  // A line added to the frontmatter ends like the opening --- line
+  const newLineEol = lines[0]!.eol || eol;
+  const makeLine = (text: string, lineEol: string = newLineEol): SourceLine => ({ text, eol: lineEol });
 
   // 1. Update status
   if (updates.status !== undefined) {
     let found = false;
     for (let i = 0; i < fmLines.length; i++) {
-      const l = fmLines[i];
-      if (l && /^[ \t]*status[ \t]*:/.test(l)) {
+      const l = fmLines[i]!;
+      if (l.text && /^[ \t]*status[ \t]*:/.test(l.text)) {
         found = true;
         if (updates.status === null) {
           fmLines.splice(i, 1);
         } else {
-          fmLines[i] = `status: ${updates.status}`;
+          fmLines[i] = makeLine(`status: ${updates.status}`, l.eol);
         }
         break;
       }
     }
     if (!found && updates.status !== null) {
-      fmLines.push(`status: ${updates.status}`);
+      fmLines.push(makeLine(`status: ${updates.status}`));
     }
   }
 
@@ -294,63 +299,79 @@ export function updateFrontmatter(source: string, updates: FrontmatterUpdates): 
   if (updates.created !== undefined) {
     let found = false;
     for (let i = 0; i < fmLines.length; i++) {
-      const l = fmLines[i];
-      if (l && /^[ \t]*created[ \t]*:/.test(l)) {
+      const l = fmLines[i]!;
+      if (l.text && /^[ \t]*created[ \t]*:/.test(l.text)) {
         found = true;
         if (updates.created === null) {
           fmLines.splice(i, 1);
         } else {
-          fmLines[i] = `created: ${updates.created}`;
+          fmLines[i] = makeLine(`created: ${updates.created}`, l.eol);
         }
         break;
       }
     }
     if (!found && updates.created !== null) {
-      fmLines.push(`created: ${updates.created}`);
+      fmLines.push(makeLine(`created: ${updates.created}`));
     }
   }
 
   // 3. Update tags
   if (updates.tags !== undefined) {
     let tagsIdx = -1;
-    let isFlow = true;
-
     for (let i = 0; i < fmLines.length; i++) {
-      const l = fmLines[i];
-      if (l && /^[ \t]*tags[ \t]*:/.test(l)) {
+      if (/^[ \t]*tags[ \t]*:/.test(fmLines[i]!.text)) {
         tagsIdx = i;
-        isFlow = l.includes('[');
         break;
       }
     }
 
     if (tagsIdx !== -1) {
-      if (isFlow) {
-        // Flow format: tags: [a, b]
-        fmLines[tagsIdx] = `tags: [${updates.tags.join(', ')}]`;
+      const tagsLine = fmLines[tagsIdx]!;
+      const value = tagsLine.text.slice(tagsLine.text.indexOf(':') + 1).trim();
+
+      if (value !== '') {
+        // Flow form (tags: [a, b]) or a single value (tags: foo): one line, written as
+        // tags: [a, b]. A single value must not get list items under it; that is invalid YAML.
+        fmLines[tagsIdx] = makeLine(`tags: [${updates.tags.join(', ')}]`, tagsLine.eol);
       } else {
-        // List format: remove existing list lines under tags
+        // List form: replace the existing items, indented or flush left, keeping their style
         let endListIdx = tagsIdx + 1;
-        while (endListIdx < fmLines.length) {
-          const l = fmLines[endListIdx];
-          if (l && /^[ \t]+-[ \t]+/.test(l)) {
-            endListIdx++;
-          } else {
-            break;
-          }
+        while (endListIdx < fmLines.length && /^[ \t]*-[ \t]+/.test(fmLines[endListIdx]!.text)) {
+          endListIdx++;
         }
-        const newTagLines = updates.tags.map((t) => `  - ${t}`);
+        const firstItem = endListIdx > tagsIdx + 1 ? fmLines[tagsIdx + 1]!.text : '';
+        const indent = firstItem ? /^[ \t]*/.exec(firstItem)![0] : '  ';
+        const newTagLines = updates.tags.map((t) => makeLine(`${indent}- ${t}`, tagsLine.eol));
         fmLines.splice(tagsIdx + 1, endListIdx - (tagsIdx + 1), ...newTagLines);
       }
     } else if (updates.tags.length > 0) {
       // Tags not present: insert list tags (SCHEMA.md: A new key uses the list form)
-      fmLines.push('tags:');
+      fmLines.push(makeLine('tags:'));
       for (const t of updates.tags) {
-        fmLines.push(`  - ${t}`);
+        fmLines.push(makeLine(`  - ${t}`));
       }
     }
   }
 
-  const resultLines = ['---', ...fmLines, ...remainingLines];
-  return resultLines.join(eol);
+  return [lines[0]!, ...fmLines, ...remainingLines].map((l) => l.text + l.eol).join('');
+}
+
+interface SourceLine {
+  readonly text: string;
+  /** The line ending that follows this line ('' for the last line of the text) */
+  readonly eol: string;
+}
+
+/** Splits text into lines and remembers the exact line ending after each, so it can be rebuilt byte for byte. */
+function splitLinesKeepingEndings(source: string): SourceLine[] {
+  const result: SourceLine[] = [];
+  const lineEnd = /\r?\n/g;
+  let start = 0;
+  let match: RegExpExecArray | null;
+  while ((match = lineEnd.exec(source))) {
+    result.push({ text: source.slice(start, match.index), eol: match[0] });
+    start = match.index + match[0].length;
+  }
+  result.push({ text: source.slice(start), eol: '' });
+  return result;
 }

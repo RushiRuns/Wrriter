@@ -1316,6 +1316,33 @@
   color: var(--tx3);
 }
 
+/* The two controls in a code block header: the language label and the Copy pill */
+.clang[data-codeb-action],
+.pill[data-codeb-action] {
+  cursor: pointer;
+  transition: color var(--t-fast) var(--ease-move), box-shadow var(--t-fast) var(--ease-move);
+}
+
+.clang[data-codeb-action]:hover,
+.pill[data-codeb-action]:hover {
+  color: var(--tx);
+}
+
+.pill[data-codeb-action]:hover {
+  box-shadow: inset 0 0 0 1px var(--tx2);
+}
+
+/* The language list opens in the callout type list's look; it is longer, so it scrolls */
+.cb-lang-menu {
+  max-height: 280px;
+  overflow-y: auto;
+}
+
+.cb-lang-menu .co-type-item[aria-checked="true"] {
+  background: color-mix(in srgb, var(--tx) 8%, transparent);
+  font-weight: var(--fw-semi);
+}
+
 /* Links */
 .wl {
   display: inline-block;

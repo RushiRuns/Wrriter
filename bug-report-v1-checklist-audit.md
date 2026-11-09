@@ -714,7 +714,7 @@ Each title starts with a ○ circle. Change it to ✅ when the issue is done. Ea
 
 ---
 
-### ○ 51. Code block Copy button does nothing, and language cannot be changed
+### ✅ 51. Code block Copy button does nothing, and language cannot be changed
 - **Category:** Partial
 - **Effort & complexity:** Effort: Small (half a day to 1 day). Complexity: Low. Add a copy click handler and a language picker to the code block header.
 - **Checklist:** L267
@@ -722,6 +722,7 @@ Each title starts with a ○ circle. Change it to ✅ when the issue is done. Ea
 - **What happens:** The language header draws (uppercase, "TEXT" fallback), but the Copy pill has no click handler and the language can only be set with the ``` shortcut.
 - **Why it happens:** No handlers were attached to the header elements.
 - **How to fix:** Add a copy handler and a language picker.
+- **Done:** The Copy pill copies the text of its block to the clipboard and says "Copied" for 1.5 seconds (or "Copy failed" if the clipboard refuses). The language label opens a list under it (Plain text, JavaScript, TypeScript, Python, JSON, HTML, CSS, Bash, SQL, Markdown, YAML, Java, C#, C++, Go, Rust) in the same look as the callout type list, with the current language checked; a language the list does not know, such as mermaid, is kept and shown too. Choosing one sets the language and the note is written with it after the fence (Plain text writes a bare fence). Both controls also work from the keyboard (Tab to reach them, Enter or Space). The clicks are handled by a new `code-block-header.ts`, registered by `CodeBlockNode`; the header markup change is in `nodes.ts`, with a few style lines in `components.css`. A Dataview block keeps its "Not run" label with no copy action. Tests: `tests/renderer/code-block-header-regression.test.ts`. Not yet checked by hand in the app. Left as it was: the list holds common languages only, with no box to type another one (the ``` shortcut still accepts any name).
 
 ---
 

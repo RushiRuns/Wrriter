@@ -1,4 +1,5 @@
 import { Node, mergeAttributes } from '@tiptap/core';
+import { createCodeBlockHeaderPlugin } from './code-block-header';
 
 export const DocNode = Node.create({
   name: 'doc',
@@ -128,11 +129,22 @@ export const CodeBlockNode = Node.create({
       [
         'div',
         { class: 'ctop', contenteditable: 'false' },
-        ['span', { class: 'clang' }, displayLang],
-        isDataview ? ['span', { class: 'pill' }, 'Not run'] : ['span', { class: 'pill' }, 'Copy']
+        // The language label opens the language list, the Copy pill copies the code
+        // (see code-block-header.ts). A Dataview block is not run, so its pill is only a label.
+        [
+          'span',
+          { class: 'clang', 'data-codeb-action': 'language', role: 'button', tabindex: '0', title: 'Change language' },
+          displayLang
+        ],
+        isDataview
+          ? ['span', { class: 'pill' }, 'Not run']
+          : ['span', { class: 'pill', 'data-codeb-action': 'copy', role: 'button', tabindex: '0', title: 'Copy code' }, 'Copy']
       ],
       ['pre', { class: 'cbody mono' }, ['code', { class: lang ? `language-${lang}` : undefined }, 0]]
     ];
+  },
+  addProseMirrorPlugins() {
+    return [createCodeBlockHeaderPlugin()];
   },
   addCommands(): any {
     return {

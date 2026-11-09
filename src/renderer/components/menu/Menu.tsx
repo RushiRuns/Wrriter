@@ -25,6 +25,8 @@ export interface MenuProps {
   ariaLabel?: string;
   /** A right-click elsewhere closes it, and a right-click inside it does not open the browser menu */
   closeOnContextMenu?: boolean;
+  /** The menu this one opens from: it stays open while this one is */
+  parentMenuId?: string | undefined;
   children: React.ReactNode;
 }
 
@@ -36,10 +38,11 @@ export const Menu: React.FC<MenuProps> = ({
   style,
   ariaLabel,
   closeOnContextMenu = false,
+  parentMenuId,
   children
 }) => {
   const ref = useRef<HTMLUListElement | null>(null);
-  useMenuBehaviour({ isOpen, onClose, menuId, menuRef: ref, closeOnContextMenu });
+  useMenuBehaviour({ isOpen, onClose, menuId, menuRef: ref, closeOnContextMenu, parentMenuId });
 
   if (!isOpen) return null;
 
@@ -133,6 +136,10 @@ export interface MenuItemSpec {
   readonly isDanger?: boolean;
   readonly isDisabled?: boolean;
   readonly isDivider?: boolean;
+  /** A check mark at the right, on or off. Left out, there is none. */
+  readonly checked?: boolean;
+  /** The current value, in quiet text at the right (Sort by: Manual) */
+  readonly hint?: string;
   readonly onClick?: () => void;
   readonly children?: readonly MenuItemSpec[];
 }
@@ -153,7 +160,11 @@ const listItemStyle = (isDisabled: boolean, isDanger: boolean, extra?: React.CSS
 });
 
 /** The rows of a menu drawn from data, with a flyout for an item that has children */
-export const MenuList: React.FC<{ items: readonly MenuItemSpec[] }> = ({ items }) => {
+export const MenuList: React.FC<{
+  items: readonly MenuItemSpec[];
+  /** Which side a flyout opens on: beside the row when it fits (auto), or always to the left */
+  flyout?: 'auto' | 'left';
+}> = ({ items, flyout = 'auto' }) => {
   const { onClose } = useContext(MenuContext);
   const [activeSubmenuId, setActiveSubmenuId] = useState<string | null>(null);
   const [placement, setPlacement] = useState<{ id: string; openLeft: boolean; openUp: boolean } | null>(null);
@@ -182,7 +193,11 @@ export const MenuList: React.FC<{ items: readonly MenuItemSpec[] }> = ({ items }
   const openSubmenu = (item: MenuItemSpec, row: HTMLElement) => {
     const rect = row.getBoundingClientRect();
     const subHeight = (item.children?.length ?? 0) * 36 + 16;
-    setPlacement({ id: item.id, openLeft: rect.right + 210 > winWidth, openUp: rect.top + subHeight > winHeight });
+    setPlacement({
+      id: item.id,
+      openLeft: flyout === 'left' || rect.right + 210 > winWidth,
+      openUp: rect.top + subHeight > winHeight
+    });
     setActiveSubmenuId(item.id);
   };
 
@@ -206,6 +221,8 @@ export const MenuList: React.FC<{ items: readonly MenuItemSpec[] }> = ({ items }
             aria-expanded={hasChildren ? isSubmenuOpen : undefined}
             style={listItemStyle(isDisabled, isDanger, {
               position: 'relative',
+              // .vi clips its content, which cut the flyout off: it hung outside the row and was never seen
+              overflow: 'visible',
               backgroundColor: isSubmenuOpen ? 'var(--line)' : undefined
             })}
             onMouseEnter={(e) => {
@@ -219,9 +236,10 @@ export const MenuList: React.FC<{ items: readonly MenuItemSpec[] }> = ({ items }
             onClick={(e) => {
               if (isDisabled) return;
               if (hasChildren) {
+                // A click opens the flyout and keeps it open. It used to close an open flyout, and the
+                // pointer has already opened it by hovering, so a click looked like it did nothing.
                 e.stopPropagation();
-                if (isSubmenuOpen) setActiveSubmenuId(null);
-                else openSubmenu(item, e.currentTarget);
+                openSubmenu(item, e.currentTarget);
               } else {
                 onClose();
                 item.onClick?.();
@@ -237,8 +255,18 @@ export const MenuList: React.FC<{ items: readonly MenuItemSpec[] }> = ({ items }
                 {item.shortcut}
               </span>
             )}
+            {item.hint && (
+              <span style={{ marginLeft: 'auto', fontSize: 'var(--fs-small)', color: 'var(--tx3)' }}>{item.hint}</span>
+            )}
             {hasChildren && (
-              <ChevronRightIcon style={{ marginLeft: 'auto', width: 12, height: 12, opacity: 0.6 }} />
+              <ChevronRightIcon
+                style={{ marginLeft: item.hint ? 0 : 'auto', width: 12, height: 12, opacity: 0.6 }}
+              />
+            )}
+            {item.checked !== undefined && (
+              <span className={`ck ${item.checked ? 'on' : ''}`.trim()} style={{ marginLeft: 'auto' }}>
+                <CheckIcon />
+              </span>
             )}
 
             {hasChildren && isSubmenuOpen && (
@@ -302,6 +330,11 @@ export const MenuList: React.FC<{ items: readonly MenuItemSpec[] }> = ({ items }
                       >
                         {child.label}
                       </span>
+                      {child.checked !== undefined && (
+                        <span className={`ck ${child.checked ? 'on' : ''}`.trim()} style={{ marginLeft: 'auto' }}>
+                          <CheckIcon />
+                        </span>
+                      )}
                     </li>
                   );
                 })}

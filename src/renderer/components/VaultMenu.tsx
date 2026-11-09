@@ -395,6 +395,8 @@ export const VaultMenu: React.FC<VaultMenuProps> = ({
       {contextMenu && (
         <ContextMenu
           isOpen={true}
+          menuId="vault-context-menu"
+          parentMenuId="vault-menu"
           x={contextMenu.x}
           y={contextMenu.y}
           onClose={() => setContextMenu(null)}

@@ -23,6 +23,7 @@ import {
 } from '../../src/renderer/editor/extensions/heading-folding';
 import {
   createBlockHandlesPlugin,
+  blockHandlesPluginKey,
   getHandleTargets
 } from '../../src/renderer/editor/extensions/block-handles';
 import {
@@ -145,20 +146,24 @@ describe('The cursor never stays in folded text', () => {
 // ---------------------------------------------------------------------------------------------
 
 describe('Handles reach list items and blocks inside callouts and quotes', () => {
-  const widgetKeys = (d: PMNode, selectionPos?: number) => {
-    let state = EditorState.create({ schema, doc: d, plugins: [createBlockHandlesPlugin()] });
-    if (selectionPos !== undefined) {
-      state = state.apply(state.tr.setSelection(TextSelection.create(state.doc, selectionPos)));
-    }
+  /** The handle widgets the plugin draws with the caret at caretPos, and the block under the pointer if given */
+  const handles = (d: PMNode, caretPos: number, hoverPos?: number, folded?: number[]) => {
+    const plugins = [createBlockHandlesPlugin(), createHeadingFoldingPlugin()];
+    let state = EditorState.create({ schema, doc: d, plugins });
+    state = state.apply(state.tr.setSelection(TextSelection.create(state.doc, caretPos)));
+    for (const pos of folded ?? []) state = state.apply(state.tr.setMeta(headingFoldingPluginKey, { type: 'toggle', pos }));
+    if (hoverPos !== undefined) state = state.apply(state.tr.setMeta(blockHandlesPluginKey, { hover: hoverPos }));
     const plugin = state.plugins[0]!;
     const set = plugin.props.decorations!.call(plugin, state) as any;
-    const found = set.find() as any[];
-    return {
-      keys: found.map((x) => x.spec?.key).filter(Boolean) as string[],
-      classes: found
-        .filter((x) => x.type?.attrs?.class)
-        .map((x) => ({ from: x.from as number, cls: String(x.type.attrs.class) }))
-    };
+    return { keys: (set.find() as any[]).map((x) => x.spec?.key as string).filter(Boolean), state, plugin, set };
+  };
+  const itemPos = (d: PMNode, text: string): number => {
+    let found = -1;
+    d.descendants((n, pos) => {
+      if (n.type.name === 'listItem' && n.firstChild?.textContent === text && found === -1) found = pos;
+      return true;
+    });
+    return found;
   };
 
   it('gives every list item its own grip, nested items included, and the list none of its own', () => {
@@ -166,10 +171,6 @@ describe('Handles reach list items and blocks inside callouts and quotes', () =>
     const targets = getHandleTargets(d).filter((t) => t.kind === 'grip');
     expect(targets).toHaveLength(5);
     expect(targets.every((t) => d.nodeAt(t.pos)?.type.name === 'listItem')).toBe(true);
-
-    const { keys } = widgetKeys(d);
-    expect(keys.filter((k) => k.startsWith('grip-'))).toHaveLength(5);
-    expect(keys).not.toContain('grip-0'); // the list itself
   });
 
   it('gives task items a grip too', () => {
@@ -177,39 +178,76 @@ describe('Handles reach list items and blocks inside callouts and quotes', () =>
     expect(getHandleTargets(d).filter((t) => t.kind === 'grip')).toHaveLength(1);
   });
 
-  it('gives each block inside a callout a grip, beside the callout\'s own margin strip', () => {
+  it('draws a grip only for the list item holding the caret, none for the list or the other items', () => {
+    const d = doc(ul(li('one'), li('two', ul(li('two-a'))), li('three')));
+    const { keys } = handles(d, startOf(d, 'two') + 1);
+    expect(keys).toEqual([`grip-${itemPos(d, 'two')}`]);
+  });
+
+  it('draws the grip of the item under the pointer as well', () => {
+    const d = doc(ul(li('one'), li('two'), li('three')));
+    const { keys } = handles(d, startOf(d, 'two') + 1, itemPos(d, 'one'));
+    expect(keys.sort()).toEqual([`grip-${itemPos(d, 'one')}`, `grip-${itemPos(d, 'two')}`].sort());
+  });
+
+  it('inside a callout: its margin strip and the grip of the block holding the caret', () => {
     const d = doc(callout([p('first'), p('second')]));
-    const { keys } = widgetKeys(d);
+    const { keys } = handles(d, startOf(d, 'first') + 1);
     expect(keys).toContain('comargin-0');
-    const grips = keys.filter((k) => k.startsWith('grip-'));
-    expect(grips).toHaveLength(2);
+    expect(keys.filter((k) => k.startsWith('grip-'))).toEqual([`grip-${startOf(d, 'first') - 1}`]);
   });
 
-  it('gives each block inside a quote a grip, beside the quote\'s own', () => {
+  it('inside a quote: the quote\'s own grip and the grip of the block holding the caret', () => {
     const d = doc(quote([p('q1'), p('q2')]));
-    const { keys } = widgetKeys(d);
-    expect(keys.filter((k) => k.startsWith('grip-'))).toHaveLength(3); // the quote and its two paragraphs
+    const { keys } = handles(d, startOf(d, 'q2') + 1);
+    expect(keys.filter((k) => k.startsWith('grip-')).sort()).toEqual(['grip-0', `grip-${startOf(d, 'q2') - 1}`].sort());
   });
 
-  it('still gives a heading only its fold arrow, never a grip', () => {
+  it('a heading gets only its fold arrow, never a grip', () => {
     const d = doc(h('Title'), p('text'));
-    const { keys } = widgetKeys(d);
-    expect(keys).toContain('hfold-0');
-    expect(keys).not.toContain('grip-0');
+    const { keys } = handles(d, startOf(d, 'Title') + 1);
+    expect(keys).toEqual(['hfold-0-o']);
   });
 
-  it('marks the innermost block holding the caret as active, not the one around it', () => {
+  it('a folded heading keeps its arrow when the caret is somewhere else', () => {
+    const d = doc(h('A'), p('a1'), h('B'), p('b1'));
+    const { keys } = handles(d, startOf(d, 'b1') + 1, undefined, [0]);
+    expect(keys).toContain('hfold-0-f');
+  });
+
+  it('a note of ten thousand blocks has a handful of decorations, not twenty thousand', () => {
+    const blocks = Array.from({ length: 10000 }, (_, i) => p(`Block ${i}`));
+    const d = doc(...blocks);
+    const middle = d.child(0).nodeSize * 5000 + 2;
+    const started = performance.now();
+    const { set } = handles(d, middle, d.child(0).nodeSize * 7000);
+    expect((set.find() as any[]).length).toBeLessThanOrEqual(3);
+    expect(performance.now() - started).toBeLessThan(500);
+  });
+
+  it('the same decorations come back while nothing they depend on has changed', () => {
     const d = doc(ul(li('one'), li('two')));
-    const target = getHandleTargets(d).filter((t) => t.kind === 'grip')[1]!;
-    const { classes } = widgetKeys(d, startOf(d, 'two') + 1);
-    const active = classes.filter((c) => c.cls.includes('is-active-block'));
-    expect(active).toHaveLength(1);
-    expect(active[0]!.from).toBe(target.pos);
+    const first = handles(d, startOf(d, 'one') + 1);
+    const again = first.plugin.props.decorations!.call(first.plugin, first.state);
+    expect(again).toBe(first.set);
+  });
+
+  it('follows the pointer: hovering another block moves the handle there', () => {
+    const d = doc(p('one'), p('two'), p('three'));
+    const hover = d.child(0).nodeSize + d.child(1).nodeSize;
+    const { keys } = handles(d, 1, hover);
+    expect(keys).toContain(`grip-${hover}`);
   });
 
   it('styles the nested grips so they sit inside their container', () => {
     expect(css).toMatch(/\.grip-handle\.grip-nested\s*\{/);
     expect(css).toMatch(/\.grip-handle\.grip-item\s*\{/);
+  });
+
+  it('shows handles at once with a fade-in; they exist only where they are needed', () => {
+    expect(css).toMatch(/@keyframes wr-handle-in/);
+    expect(css).toMatch(/\.grip-handle\s*\{[^}]*animation:\s*wr-handle-in/);
+    expect(css).not.toMatch(/\.has-handle/);
   });
 });
 

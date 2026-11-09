@@ -1,6 +1,7 @@
 import { Node, mergeAttributes } from '@tiptap/core';
 import type { Node as PMNode } from '@tiptap/pm/model';
 import type { EditorView, NodeView } from '@tiptap/pm/view';
+import { flipGlide } from '../../motion';
 
 export interface ImageAttributes {
   src: string;
@@ -274,8 +275,15 @@ export function createImageNodeView(options: ImageNodeViewOptions): NodeView {
     dom,
     update(updated: PMNode): boolean {
       if (updated.type !== node.type) return false;
+      // Left, centre or right: the picture glides from where it was to where it is now
+      const alignmentChanged = updated.attrs['alignment'] !== node.attrs['alignment'];
+      const firstRect =
+        alignmentChanged && typeof (frame as any).getBoundingClientRect === 'function'
+          ? (frame as any).getBoundingClientRect()
+          : null;
       node = updated;
       render();
+      if (firstRect) flipGlide(frame as unknown as HTMLElement, firstRect);
       return true;
     },
     selectNode(): void {

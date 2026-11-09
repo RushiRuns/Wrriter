@@ -39,3 +39,5 @@ Thumbs.db
 /mockup images
 /tests/vault-gen
 
+test-results/
+playwright-report/

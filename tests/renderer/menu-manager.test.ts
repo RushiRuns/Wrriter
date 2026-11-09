@@ -91,6 +91,44 @@ describe('Only one menu is open at a time', () => {
   });
 });
 
+describe('A menu opened from inside another menu keeps its parent open', () => {
+  it('the vault menu stays open when the right-click menu of a vault opens', () => {
+    const closeVault = vi.fn();
+    const closeEditor = vi.fn();
+    openMenu('vault-menu', closeVault);
+    openMenu('editor-menu', closeEditor); // closes the vault menu
+    expect(closeVault).toHaveBeenCalledTimes(1);
+
+    const closeVault2 = vi.fn();
+    openMenu('vault-menu', closeVault2);
+    const closeChild = vi.fn();
+
+    openMenu('vault-context-menu', closeChild, 'vault-menu');
+
+    expect(closeVault2).not.toHaveBeenCalled();
+    expect(closeChild).not.toHaveBeenCalled();
+  });
+
+  it('still closes the other menus, and the child closes when something else opens', () => {
+    const closeNote = vi.fn();
+    const closeChild = vi.fn();
+    openMenu('note-context-menu', closeNote);
+    openMenu('vault-menu', vi.fn());
+    openMenu('vault-context-menu', closeChild, 'vault-menu');
+    expect(closeNote).toHaveBeenCalledTimes(1);
+
+    openMenu('editor-menu', vi.fn());
+    expect(closeChild).toHaveBeenCalledTimes(1);
+  });
+
+  it('tells listeners the parent is the menu that stays open', () => {
+    const listener = vi.fn();
+    onMenusClosed(listener);
+    openMenu('vault-context-menu', vi.fn(), 'vault-menu');
+    expect(listener).toHaveBeenCalledWith('vault-menu');
+  });
+});
+
 describe('useMenuBehaviour', () => {
   let listeners: Record<string, Array<(e: any) => void>> = {};
   beforeEach(() => {

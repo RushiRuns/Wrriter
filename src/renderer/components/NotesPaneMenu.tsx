@@ -1,6 +1,5 @@
-import React, { useState, useEffect } from 'react';
-import { CheckIcon, ChevronRightIcon } from './icons';
-import { Menu, MenuItem, MenuDivider } from './menu/Menu';
+import React from 'react';
+import { Menu, MenuItem, MenuDivider, MenuList } from './menu/Menu';
 
 export interface NotesPaneMenuProps {
   isOpen: boolean;
@@ -53,13 +52,6 @@ export const NotesPaneMenu: React.FC<NotesPaneMenuProps> = ({
   onImportNotes,
   onImportFolder
 }) => {
-  const [showSortSubmenu, setShowSortSubmenu] = useState(false);
-
-  // The sort choices start folded each time the menu opens
-  useEffect(() => {
-    if (!isOpen) setShowSortSubmenu(false);
-  }, [isOpen]);
-
   const sortLabel = SORT_OPTIONS.find((o) => o.id === sortBy)?.label ?? 'Manual';
 
   return (
@@ -78,47 +70,23 @@ export const NotesPaneMenu: React.FC<NotesPaneMenuProps> = ({
         listStyle: 'none'
       }}
     >
-      {/* 1. Sort by: opens the choices below it, and stays open */}
-      <li
-        className="vi"
-        style={{ ...ROW_STYLE, cursor: 'pointer', position: 'relative' }}
-        onClick={() => setShowSortSubmenu((s) => !s)}
-      >
-        <span className="vn">Sort by</span>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-          <span style={{ fontSize: 'var(--fs-small)', color: 'var(--tx3)' }}>{sortLabel}</span>
-          <ChevronRightIcon
-            style={{
-              width: 14,
-              height: 14,
-              color: 'var(--tx3)',
-              transform: showSortSubmenu ? 'rotate(90deg)' : 'none',
-              transition: 'transform var(--t-fast) var(--ease-move)'
-            }}
-          />
-        </div>
-      </li>
-
-      {showSortSubmenu && (
-        <div style={{ paddingLeft: 12, marginBottom: 4, display: 'flex', flexDirection: 'column', gap: 2 }}>
-          {SORT_OPTIONS.map((option) => (
-            <li
-              key={option.id}
-              className="vi"
-              style={{ ...ROW_STYLE, height: 28, borderRadius: 6, cursor: 'pointer' }}
-              onClick={() => {
-                onSortByChange(option.id);
-                setShowSortSubmenu(false);
-              }}
-            >
-              <span className="vn" style={{ fontSize: 'var(--fs-small)' }}>{option.label}</span>
-              <span className={`ck ${sortBy === option.id ? 'on' : ''}`}>
-                <CheckIcon />
-              </span>
-            </li>
-          ))}
-        </div>
-      )}
+      {/* 1. Sort by: a flyout beside the row, to the left so it stays over the notes list */}
+      <MenuList
+        flyout="left"
+        items={[
+          {
+            id: 'sort-by',
+            label: 'Sort by',
+            hint: sortLabel,
+            children: SORT_OPTIONS.map((option) => ({
+              id: `sort-${option.id}`,
+              label: option.label,
+              checked: sortBy === option.id,
+              onClick: () => onSortByChange(option.id)
+            }))
+          }
+        ]}
+      />
 
       {/* 2 to 5. The four Show settings: a choice switches it and the menu stays open */}
       <MenuItem label="Show sort icon" checked={showSortIcon} keepOpen onSelect={onToggleShowSortIcon} style={ROW_STYLE} />

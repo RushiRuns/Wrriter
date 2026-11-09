@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { Tooltip } from './Tooltip';
+import { DURATION_FAST, getEffectiveDuration, isReducedMotionActive } from '../motion';
 
 export interface TabItem {
   readonly path: string;
@@ -49,6 +50,14 @@ export const TabStrip: React.FC<TabStripProps> = ({
   // Locked tab widths when closing via mouse
   const [lockedWidths, setLockedWidths] = useState<Map<string, number> | null>(null);
 
+  // Tabs that are fading out before they close (tab closing, Fast)
+  const [closingPaths, setClosingPaths] = useState<ReadonlySet<string>>(new Set());
+  const closeTimers = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
+  useEffect(() => {
+    const timers = closeTimers.current;
+    return () => timers.forEach((timer) => clearTimeout(timer));
+  }, []);
+
   // Drag and drop states
   const [dragSourceIndex, setDragSourceIndex] = useState<number | null>(null);
   const [dropTargetIndex, setDropTargetIndex] = useState<number | null>(null);
@@ -75,7 +84,23 @@ export const TabStrip: React.FC<TabStripProps> = ({
       setLockedWidths(currentWidths);
     }
 
-    onCloseTab(path);
+    // The tab fades out and then closes. With reduced motion it closes at once.
+    if (isReducedMotionActive()) {
+      onCloseTab(path);
+      return;
+    }
+    if (closingPaths.has(path)) return;
+    setClosingPaths((current) => new Set(current).add(path));
+    const timer = setTimeout(() => {
+      closeTimers.current.delete(timer);
+      setClosingPaths((current) => {
+        const next = new Set(current);
+        next.delete(path);
+        return next;
+      });
+      onCloseTab(path);
+    }, getEffectiveDuration(DURATION_FAST));
+    closeTimers.current.add(timer);
   };
 
   // Mouse leave strip resets locked widths
@@ -146,7 +171,7 @@ export const TabStrip: React.FC<TabStripProps> = ({
               onDragEnd={handleDragEnd}
               className={`tstr-tab ${isActive ? 'active' : ''} ${isDragging ? 'dragging' : ''} ${
                 isTarget ? 'drop-target' : ''
-              }`}
+              } ${closingPaths.has(tab.path) ? 'closing' : ''}`}
               onClick={() => onSelectTab(tab.path)}
               onAuxClick={(e) => {
                 // Middle-click closes tab

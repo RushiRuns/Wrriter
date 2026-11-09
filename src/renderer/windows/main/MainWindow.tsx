@@ -366,9 +366,10 @@ export const MainWindow: React.FC = () => {
 
   // Close context menu and floating menus on outside click, escape, or close-all event
   useEffect(() => {
+    // The menus close themselves on a click outside (useMenuBehaviour). The editor menu is not closed
+    // here: its button opens it in the same click, and this listener would close it again at once.
     const handleOutside = () => {
       setNoteContextMenu(null);
-      setEditorMenuOpen(false);
     };
     const handleKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {

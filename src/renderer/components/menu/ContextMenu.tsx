@@ -11,6 +11,8 @@ export interface ContextMenuProps {
   items: readonly ContextMenuItem[];
   onClose: () => void;
   menuId?: string;
+  /** The menu this one opens from (a vault in the vault menu): that menu stays open */
+  parentMenuId?: string | undefined;
 }
 
 export const ContextMenu: React.FC<ContextMenuProps> = ({
@@ -19,7 +21,8 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
   y,
   items,
   onClose,
-  menuId = 'context-menu'
+  menuId = 'context-menu',
+  parentMenuId
 }) => {
   // Clamp within viewport
   const winWidth = typeof window !== 'undefined' ? window.innerWidth : 1200;
@@ -33,6 +36,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
       isOpen={isOpen}
       onClose={onClose}
       menuId={menuId}
+      parentMenuId={parentMenuId}
       className="ctx"
       closeOnContextMenu
       style={{

@@ -1821,8 +1821,21 @@
    UI Slice 5: Block Handles, Folding, and Drag & Drop
    -------------------------------------------------------------------------- */
 
-.has-handle {
+/* The block handles sit in the margin beside a block, so every block (and list item) is the place they
+   are measured from. The handles themselves exist only for the block under the pointer, the block
+   holding the caret and folded headings (block-handles.ts), so they are always shown and fade in. */
+.wrriter-prosemirror > *,
+.wrriter-prosemirror li {
   position: relative;
+}
+
+@keyframes wr-handle-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
 }
 
 /* Heading fold arrow (16 px, centered on first line, no grip ever) */
@@ -1841,8 +1854,8 @@
   padding: 0;
   border-radius: var(--r-s);
   cursor: grab;
-  opacity: 0;
-  transition: opacity var(--t-fast) var(--ease-move), color var(--t-fast) var(--ease-move);
+  animation: wr-handle-in var(--t-fast) var(--ease-arrive) both;
+  transition: color var(--t-fast) var(--ease-move);
   z-index: 5;
 }
 
@@ -1855,7 +1868,7 @@
 }
 
 .heading-fold-arrow.is-folded {
-  opacity: 1 !important;
+  opacity: 1;
 }
 
 .heading-fold-arrow.is-folded .fold-arrow-icon {
@@ -1878,22 +1891,14 @@
   padding: 0;
   border-radius: var(--r-s);
   cursor: grab;
-  opacity: 0;
-  transition: opacity var(--t-fast) var(--ease-move), color var(--t-fast) var(--ease-move);
+  animation: wr-handle-in var(--t-fast) var(--ease-arrive) both;
+  transition: color var(--t-fast) var(--ease-move);
   z-index: 5;
 }
 
 .grip-handle:hover {
   color: var(--tx);
   background: color-mix(in srgb, var(--tx) 6%, transparent);
-}
-
-/* Controls appear on hover and when caret / keyboard focus is in the block */
-.has-handle:hover .heading-fold-arrow,
-.has-handle.is-active-block .heading-fold-arrow,
-.has-handle:hover .grip-handle,
-.has-handle.is-active-block .grip-handle {
-  opacity: 1;
 }
 
 /* Invisible 24 px margin strip beside callouts that grabs */
@@ -1932,10 +1937,6 @@
 /* Folded for the drag: an open heading or callout shows as one row while it is carried */
 .wr-drag-hidden {
   display: none !important;
-}
-
-.wr-drag-folded .heading-fold-arrow {
-  opacity: 1;
 }
 
 .wr-drag-folded .heading-fold-arrow .fold-arrow-icon {
@@ -3050,6 +3051,18 @@
   }
 }
 
+/* Tab close at Fast 100 ms: the tab fades and shrinks a little, then the tab is closed */
+@keyframes wr-tab-close {
+  from {
+    opacity: 1;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(0.94);
+  }
+}
+
 /* Tab open entrance animation at Fast 100 ms */
 @keyframes wr-tab-open {
   from {
@@ -3060,6 +3073,11 @@
     opacity: 1;
     transform: scale(1);
   }
+}
+
+.tstr-tab.closing {
+  animation: wr-tab-close var(--t-fast) var(--ease-leave) forwards;
+  pointer-events: none;
 }
 
 .tstr-tab {

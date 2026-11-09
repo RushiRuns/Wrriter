@@ -48,43 +48,85 @@ const ITEM_TYPES = new Set(['listItem', 'taskItem']);
  */
 export function getHandleTargets(doc: ProseMirrorNode): HandleTarget[] {
   const targets: HandleTarget[] = [];
+  let index = 0;
+  doc.forEach((node, pos) => collectBlockTargets(node, pos, false, targets, index++));
+  return targets;
+}
 
-  const visitList = (list: ProseMirrorNode, listPos: number, nested: boolean) => {
+function collectBlockTargets(
+  node: ProseMirrorNode,
+  pos: number,
+  nested: boolean,
+  targets: HandleTarget[],
+  topIndex?: number
+): void {
+  const visitList = (list: ProseMirrorNode, listPos: number, listNested: boolean) => {
     list.forEach((item, offset) => {
-      const pos = listPos + 1 + offset;
-      targets.push({ pos, end: pos + item.nodeSize, kind: 'grip', nested, item: true });
+      const itemPos = listPos + 1 + offset;
+      targets.push({ pos: itemPos, end: itemPos + item.nodeSize, kind: 'grip', nested: listNested, item: true });
       // Items inside this item that are lists have their own items
       item.forEach((child, childOffset) => {
-        if (LIST_TYPES.has(child.type.name)) visitList(child, pos + 1 + childOffset, true);
+        if (LIST_TYPES.has(child.type.name)) visitList(child, itemPos + 1 + childOffset, true);
       });
     });
   };
 
-  const visitBlock = (node: ProseMirrorNode, pos: number, nested: boolean, topIndex?: number) => {
-    const type = node.type.name;
+  const visitBlock = (block: ProseMirrorNode, blockPos: number, blockNested: boolean, index?: number) => {
+    const type = block.type.name;
     if (ITEM_TYPES.has(type)) return; // reached through its list
     if (LIST_TYPES.has(type)) {
-      visitList(node, pos, nested);
+      visitList(block, blockPos, blockNested);
       return;
     }
     if (type === 'heading') {
       // A heading folds from its arrow. Inside a callout or a quote it has no handle.
-      if (!nested) targets.push({ pos, end: pos + node.nodeSize, kind: 'heading', nested, item: false, topIndex });
+      if (!blockNested) {
+        targets.push({ pos: blockPos, end: blockPos + block.nodeSize, kind: 'heading', nested: blockNested, item: false, topIndex: index });
+      }
       return;
     }
-    if (type === 'callout' && !nested) {
-      targets.push({ pos, end: pos + node.nodeSize, kind: 'callout', nested, item: false, topIndex });
+    if (type === 'callout' && !blockNested) {
+      targets.push({ pos: blockPos, end: blockPos + block.nodeSize, kind: 'callout', nested: blockNested, item: false, topIndex: index });
     } else {
-      targets.push({ pos, end: pos + node.nodeSize, kind: 'grip', nested, item: false, topIndex });
+      targets.push({ pos: blockPos, end: blockPos + block.nodeSize, kind: 'grip', nested: blockNested, item: false, topIndex: index });
     }
     if (type === 'callout' || type === 'blockquote') {
-      node.forEach((child, offset) => visitBlock(child, pos + 1 + offset, true));
+      block.forEach((child, offset) => visitBlock(child, blockPos + 1 + offset, true));
     }
   };
 
-  let index = 0;
-  doc.forEach((node, pos) => visitBlock(node, pos, false, index++));
-  return targets;
+  visitBlock(node, pos, nested, topIndex);
+}
+
+/**
+ * The handles of the top-level block holding pos: that block's own handle (a heading's arrow, a
+ * callout's strip, a grip) and the innermost block, list item or callout child around pos. Only these
+ * have handles on screen, so a note of ten thousand blocks has two or three decorations, not twenty
+ * thousand.
+ */
+export function getHandleTargetsAt(doc: ProseMirrorNode, pos: number): HandleTarget[] {
+  if (pos < 0 || pos > doc.content.size || doc.childCount === 0) return [];
+  const $pos = doc.resolve(pos);
+  let blockPos: number;
+  let block: ProseMirrorNode | null | undefined;
+  if ($pos.depth >= 1) {
+    blockPos = $pos.before(1);
+    block = $pos.node(1);
+  } else {
+    block = $pos.nodeAfter ?? $pos.nodeBefore;
+    if (!block) return [];
+    blockPos = $pos.nodeAfter ? pos : pos - block.nodeSize;
+  }
+
+  const targets: HandleTarget[] = [];
+  collectBlockTargets(block, blockPos, false, targets, $pos.index(0));
+
+  // pos is inside the block or at its start (a block that ends here belongs to the one before)
+  const containing = targets.filter((t) => pos >= t.pos && pos < t.end);
+  if (containing.length === 0) return [];
+  const innermost = containing.reduce((best, t) => (t.end - t.pos < best.end - best.pos ? t : best));
+  const own = containing.find((t) => !t.nested && !t.item);
+  return own && own !== innermost ? [own, innermost] : [innermost];
 }
 
 export interface BlockHandlesOptions {
@@ -92,100 +134,183 @@ export interface BlockHandlesOptions {
   onSetDragHintShown?: () => void;
 }
 
-export function createBlockHandlesPlugin(options?: BlockHandlesOptions): Plugin {
-  return new Plugin({
-    key: blockHandlesPluginKey,
+interface BlockHandlesState {
+  /** Start of the block under the pointer, or null */
+  hoveredPos: number | null;
+}
 
-        props: {
-          decorations(state) {
-            const decos: Decoration[] = [];
-            const targets = getHandleTargets(state.doc);
-            const foldingState = headingFoldingPluginKey.getState(state);
-            const foldedPositions = foldingState?.foldedPositions || new Set<number>();
+/**
+ * Handles are drawn only for the block under the pointer and the block holding the caret (and for
+ * folded headings, whose arrow stays visible). They used to be drawn for every block, which made
+ * twenty thousand decorations in a note of ten thousand blocks and slowed every key press and every
+ * Replace all (ProseMirror looks through all of them for each block it draws). Only one handle is ever
+ * visible, so nothing is lost.
+ */
+export function createBlockHandlesPlugin(options?: BlockHandlesOptions): Plugin<BlockHandlesState> {
+  void options;
+  let lastKey = '';
+  let lastDoc: ProseMirrorNode | null = null;
+  let lastSet: DecorationSet = DecorationSet.empty;
 
-            // The innermost block holding the caret is the active one, so its controls also show
-            // while typing in it (not those of the callout or list around it)
-            const caret = state.selection.from;
-            let active: HandleTarget | null = null;
-            for (const t of targets) {
-              if (caret >= t.pos && caret <= t.end && (!active || t.end - t.pos < active.end - active.pos)) active = t;
-            }
+  return new Plugin<BlockHandlesState>({
+    key: blockHandlesPluginKey as PluginKey<BlockHandlesState>,
 
-            for (const b of targets) {
-              const i = b.topIndex ?? -1;
-              const isActive = active === b;
+    state: {
+      init: () => ({ hoveredPos: null }),
+      apply(tr, prev) {
+        const meta = tr.getMeta(blockHandlesPluginKey) as { hover: number | null } | undefined;
+        if (meta) return { hoveredPos: meta.hover };
+        if (tr.docChanged && prev.hoveredPos !== null) return { hoveredPos: tr.mapping.map(prev.hoveredPos) };
+        return prev;
+      }
+    },
 
-              // Mark active block with is-active-block class so controls fade in on caret focus as well as hover
-              decos.push(
-                Decoration.node(b.pos, b.end, {
-                  class: isActive ? 'has-handle is-active-block' : 'has-handle'
-                })
-              );
+    view(view) {
+      // The pointer is followed over the whole column, not only the text: the handles sit in its margin
+      const area: HTMLElement = (view.dom.closest('.col') as HTMLElement | null) ?? (view.dom as HTMLElement);
+      let frame = 0;
+      let last: MouseEvent | null = null;
 
-              if (b.kind === 'heading') {
-                // Headings show ONLY fold arrow in the margin, NEVER a grip
-                const isFolded = foldedPositions.has(b.pos);
-                decos.push(
-                  Decoration.widget(
-                    b.pos + 1,
-                    () => {
-                      const btn = document.createElement('button');
-                      btn.type = 'button';
-                      btn.className = `heading-fold-arrow ${isFolded ? 'is-folded' : ''}`;
-                      btn.setAttribute('data-handle-type', 'heading');
-                      btn.setAttribute('data-pos', String(b.pos));
-                      btn.setAttribute('data-index', String(i));
-                      btn.setAttribute('aria-expanded', isFolded ? 'false' : 'true');
-                      btn.setAttribute('title', isFolded ? 'Unfold section (Click) / Drag to move' : 'Fold section (Click) / Drag to move');
-                      btn.innerHTML = FOLD_ARROW_SVG;
-                      return btn;
-                    },
-                    { side: -1, key: `hfold-${b.pos}` }
-                  )
-                );
-              } else if (b.kind === 'callout') {
-                // Callouts show NO grip. They have an invisible 24 px margin strip beside them that grabs
-                decos.push(
-                  Decoration.widget(
-                    b.pos + 1,
-                    () => {
-                      const strip = document.createElement('div');
-                      strip.className = 'co-margin-grab';
-                      strip.setAttribute('data-handle-type', 'callout');
-                      strip.setAttribute('data-pos', String(b.pos));
-                      strip.setAttribute('data-index', String(i));
-                      strip.setAttribute('title', 'Drag to move');
-                      return strip;
-                    },
-                    { side: -1, key: `comargin-${b.pos}` }
-                  )
-                );
-              } else {
-                // Other blocks (paragraphs, lists, code, tables, quotes, images, file chips) show 24 px grip
-                decos.push(
-                  Decoration.widget(
-                    b.pos + 1,
-                    () => {
-                      const grip = document.createElement('button');
-                      grip.type = 'button';
-                      grip.className = `grip-handle${b.item ? ' grip-item' : ''}${b.nested ? ' grip-nested' : ''}`;
-                      grip.setAttribute('data-handle-type', 'block');
-                      grip.setAttribute('data-pos', String(b.pos));
-                      grip.setAttribute('data-index', String(i));
-                      grip.setAttribute('title', 'Drag to move');
-                      grip.innerHTML = GRIP_ICON_SVG;
-                      return grip;
-                    },
-                    { side: -1, key: `grip-${b.pos}` }
-                  )
-                );
-              }
-            }
+      const setHover = (hover: number | null) => {
+        const current = blockHandlesPluginKey.getState(view.state) as BlockHandlesState | undefined;
+        if ((current?.hoveredPos ?? null) === hover) return;
+        view.dispatch(view.state.tr.setMeta(blockHandlesPluginKey, { hover }));
+      };
 
-            return DecorationSet.create(state.doc, decos);
+      const run = () => {
+        frame = 0;
+        const event = last;
+        if (!event) return;
+        const rect = view.dom.getBoundingClientRect();
+        const left = Math.min(Math.max(event.clientX, rect.left + 2), rect.right - 2);
+        const hit = view.posAtCoords({ left, top: event.clientY });
+        if (!hit) {
+          setHover(null);
+          return;
+        }
+        const targets = getHandleTargetsAt(view.state.doc, hit.pos);
+        setHover(targets.length > 0 ? targets[targets.length - 1]!.pos : null);
+      };
+
+      const onMove = (event: MouseEvent) => {
+        // Not while a button is down: a drag is going on and the handles must stay as they are
+        if (event.buttons !== 0) return;
+        last = event;
+        if (!frame) frame = requestAnimationFrame(run);
+      };
+      const onLeave = () => {
+        if (frame) cancelAnimationFrame(frame);
+        frame = 0;
+        setHover(null);
+      };
+
+      area.addEventListener('mousemove', onMove);
+      area.addEventListener('mouseleave', onLeave);
+      return {
+        destroy() {
+          area.removeEventListener('mousemove', onMove);
+          area.removeEventListener('mouseleave', onLeave);
+          if (frame) cancelAnimationFrame(frame);
+        }
+      };
+    },
+
+    props: {
+      decorations(state) {
+        const pluginState = blockHandlesPluginKey.getState(state) as BlockHandlesState | undefined;
+        const hoveredPos = pluginState?.hoveredPos ?? null;
+        const foldedPositions = headingFoldingPluginKey.getState(state)?.foldedPositions ?? new Set<number>();
+        const caret = state.selection.from;
+
+        // Nothing changed that the handles depend on: the same decorations as last time
+        const key = `${caret}|${hoveredPos}|${[...foldedPositions].join(',')}`;
+        if (state.doc === lastDoc && key === lastKey) return lastSet;
+
+        const wanted = new Map<number, HandleTarget>();
+        const add = (targets: HandleTarget[]) => targets.forEach((t) => wanted.set(t.pos, t));
+
+        add(getHandleTargetsAt(state.doc, caret));
+        if (hoveredPos !== null) {
+          add(getHandleTargetsAt(state.doc, hoveredPos));
+        }
+        // A folded heading keeps its arrow, so a folded section is never hidden without a sign
+        for (const pos of foldedPositions) {
+          const node = state.doc.nodeAt(pos);
+          if (node?.type.name === 'heading') {
+            wanted.set(pos, { pos, end: pos + node.nodeSize, kind: 'heading', nested: false, item: false, topIndex: state.doc.resolve(pos).index(0) });
           }
         }
-      });
+
+        const decos: Decoration[] = [];
+        for (const b of wanted.values()) {
+          const i = b.topIndex ?? -1;
+          if (b.kind === 'heading') {
+            // Headings show ONLY fold arrow in the margin, NEVER a grip
+            const isFolded = foldedPositions.has(b.pos);
+            decos.push(
+              Decoration.widget(
+                b.pos + 1,
+                () => {
+                  const btn = document.createElement('button');
+                  btn.type = 'button';
+                  btn.className = `heading-fold-arrow ${isFolded ? 'is-folded' : ''}`;
+                  btn.setAttribute('data-handle-type', 'heading');
+                  btn.setAttribute('data-pos', String(b.pos));
+                  btn.setAttribute('data-index', String(i));
+                  btn.setAttribute('aria-expanded', isFolded ? 'false' : 'true');
+                  btn.setAttribute('title', isFolded ? 'Unfold section (Click) / Drag to move' : 'Fold section (Click) / Drag to move');
+                  btn.innerHTML = FOLD_ARROW_SVG;
+                  return btn;
+                },
+                { side: -1, key: `hfold-${b.pos}-${isFolded ? 'f' : 'o'}` }
+              )
+            );
+          } else if (b.kind === 'callout') {
+            // Callouts show NO grip. They have an invisible 24 px margin strip beside them that grabs
+            decos.push(
+              Decoration.widget(
+                b.pos + 1,
+                () => {
+                  const strip = document.createElement('div');
+                  strip.className = 'co-margin-grab';
+                  strip.setAttribute('data-handle-type', 'callout');
+                  strip.setAttribute('data-pos', String(b.pos));
+                  strip.setAttribute('data-index', String(i));
+                  strip.setAttribute('title', 'Drag to move');
+                  return strip;
+                },
+                { side: -1, key: `comargin-${b.pos}` }
+              )
+            );
+          } else {
+            // Other blocks (paragraphs, lists, code, tables, quotes, images, file chips) show 24 px grip
+            decos.push(
+              Decoration.widget(
+                b.pos + 1,
+                () => {
+                  const grip = document.createElement('button');
+                  grip.type = 'button';
+                  grip.className = `grip-handle${b.item ? ' grip-item' : ''}${b.nested ? ' grip-nested' : ''}`;
+                  grip.setAttribute('data-handle-type', 'block');
+                  grip.setAttribute('data-pos', String(b.pos));
+                  grip.setAttribute('data-index', String(i));
+                  grip.setAttribute('title', 'Drag to move');
+                  grip.innerHTML = GRIP_ICON_SVG;
+                  return grip;
+                },
+                { side: -1, key: `grip-${b.pos}` }
+              )
+            );
+          }
+        }
+
+        lastDoc = state.doc;
+        lastKey = key;
+        lastSet = DecorationSet.create(state.doc, decos);
+        return lastSet;
+      }
+    }
+  });
 }
 
 export const BlockHandlesExtension = Extension.create<BlockHandlesOptions>({

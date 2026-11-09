@@ -1,5 +1,5 @@
 import { type Node as PMNode, type Schema, Slice, Fragment } from '@tiptap/pm/model';
-import { ReplaceStep } from '@tiptap/pm/transform';
+import { ReplaceStep, Transform } from '@tiptap/pm/transform';
 import { findPassThroughSpans } from '../../shared/markdown/pass-through';
 
 export interface FindOptions {
@@ -314,34 +314,74 @@ export function replaceAllMatches(
     return { replacedCount: 0, skippedCount, changed: false };
   }
 
-  // Process in descending order of 'from' so earlier positions are unaffected
-  const sorted = [...eligible].sort((a, b) => b.from - a.from);
-
+  // The replacement text for a match, with the formatting of the first character it replaces
   const defaultSlice = replacementText
     ? new Slice(Fragment.from(schema.text(replacementText)), 0, 0)
     : Slice.empty;
-
   const sliceCache = new Map<any, Slice>();
-  sliceCache.set(null, defaultSlice);
-
-  for (const match of sorted) {
-    if (replacementText) {
-      const marks = match.marks;
-      if (!marks || marks.length === 0) {
-        tr.step(new ReplaceStep(match.from, match.to, defaultSlice));
-      } else {
-        let cached = sliceCache.get(marks);
-        if (!cached) {
-          cached = new Slice(Fragment.from(schema.text(replacementText, marks as any)), 0, 0);
-          sliceCache.set(marks, cached);
-        }
-        tr.step(new ReplaceStep(match.from, match.to, cached));
-      }
-    } else {
-      tr.step(new ReplaceStep(match.from, match.to, Slice.empty));
+  const sliceFor = (match: FindMatch): Slice => {
+    if (!replacementText) return Slice.empty;
+    const marks = match.marks;
+    if (!marks || marks.length === 0) return defaultSlice;
+    let cached = sliceCache.get(marks);
+    if (!cached) {
+      cached = new Slice(Fragment.from(schema.text(replacementText, marks as any)), 0, 0);
+      sliceCache.set(marks, cached);
     }
+    return cached;
+  };
+
+  // One step for the whole job, not one per match. Thousands of steps are slow for everything that
+  // looks at a transaction afterwards (undo history, TipTap's changed ranges map every step through
+  // all the others), so only the top-level blocks that hold a match are rebuilt, each on a scratch
+  // copy, and the blocks between them are kept as they are (the very same nodes). The note is changed
+  // by a single replacement from the first changed block to the last, which is also one undo step.
+  const doc: PMNode = tr.doc;
+  const blockStarts: number[] = [];
+  doc.forEach((_node, pos) => blockStarts.push(pos));
+  const blockIndexAt = (pos: number): number => {
+    let low = 0;
+    let high = blockStarts.length - 1;
+    while (low < high) {
+      const mid = (low + high + 1) >> 1;
+      if (blockStarts[mid]! <= pos) low = mid;
+      else high = mid - 1;
+    }
+    return low;
+  };
+
+  const byBlock = new Map<number, FindMatch[]>();
+  for (const match of [...eligible].sort((x, y) => x.from - y.from)) {
+    const index = blockIndexAt(match.from);
+    const group = byBlock.get(index);
+    if (group) group.push(match);
+    else byBlock.set(index, [match]);
+  }
+  const changedBlocks = [...byBlock.keys()].sort((x, y) => x - y);
+  const firstBlock = changedBlocks[0]!;
+  const lastBlock = changedBlocks[changedBlocks.length - 1]!;
+
+  const rebuilt: PMNode[] = [];
+  for (let index = firstBlock; index <= lastBlock; index++) {
+    const block = doc.child(index);
+    const group = byBlock.get(index);
+    if (!group) {
+      rebuilt.push(block);
+      continue;
+    }
+    const blockPos = blockStarts[index]!;
+    const scratch = new Transform(doc.type.create(null, block));
+    // Last match first, so the positions of the earlier ones in the block stay right
+    for (let i = group.length - 1; i >= 0; i--) {
+      const match = group[i]!;
+      scratch.step(new ReplaceStep(match.from - blockPos, match.to - blockPos, sliceFor(match)));
+    }
+    rebuilt.push(scratch.doc.child(0));
   }
 
+  const rangeFrom = blockStarts[firstBlock]!;
+  const rangeTo = blockStarts[lastBlock]! + doc.child(lastBlock).nodeSize;
+  tr.step(new ReplaceStep(rangeFrom, rangeTo, new Slice(Fragment.fromArray(rebuilt), 0, 0)));
 
   return {
     replacedCount: eligible.length,

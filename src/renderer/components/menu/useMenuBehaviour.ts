@@ -10,6 +10,8 @@ export interface MenuBehaviourOptions {
   menuRef: RefObject<HTMLElement | null>;
   /** A right-click elsewhere also closes it (right-click menus) */
   closeOnContextMenu?: boolean;
+  /** The menu this one opens from: it stays open while this one is */
+  parentMenuId?: string | undefined;
 }
 
 /**
@@ -21,7 +23,8 @@ export function useMenuBehaviour({
   onClose,
   menuId,
   menuRef,
-  closeOnContextMenu = false
+  closeOnContextMenu = false,
+  parentMenuId
 }: MenuBehaviourOptions): void {
   // The latest onClose, so a new function each render does not reopen the menu's listeners
   const closeRef = useRef(onClose);
@@ -31,7 +34,7 @@ export function useMenuBehaviour({
     if (!isOpen) return;
 
     const close = () => closeRef.current();
-    const unregister = openMenu(menuId, close);
+    const unregister = openMenu(menuId, close, parentMenuId);
 
     const onOutside = (event: MouseEvent) => {
       if (menuRef.current && !menuRef.current.contains(event.target as Node)) close();
@@ -54,5 +57,5 @@ export function useMenuBehaviour({
       window.removeEventListener('keydown', onKey);
       unregister();
     };
-  }, [isOpen, menuId, menuRef, closeOnContextMenu]);
+  }, [isOpen, menuId, menuRef, closeOnContextMenu, parentMenuId]);
 }

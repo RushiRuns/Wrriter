@@ -2,6 +2,8 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as crypto from 'crypto';
 import { execFile } from 'child_process';
+import { Transform } from 'stream';
+import { pipeline } from 'stream/promises';
 import { Result, ok, err } from '../../shared/result';
 import { SafeWriter } from './safe-writer';
 import { resolveInsideVault } from './vault-reader';
@@ -28,6 +30,19 @@ try {
 } catch {
   // Headless test environment
 }
+
+/** The message of the error a copy ends with when it was stopped by a cancel */
+export const COPY_CANCELLED_MESSAGE = 'Copy cancelled';
+
+export interface SaveDroppedFileOptions {
+  /** Called as the file is copied, with the bytes copied so far and the size of the file */
+  readonly onProgress?: ((bytesDone: number, bytesTotal: number) => void) | undefined;
+  /** Aborting it stops the copy and removes the unfinished file */
+  readonly signal?: AbortSignal | undefined;
+}
+
+/** An unfinished copy left by a crash is removed after this long (ms) */
+const STALE_COPY_AGE_MS = 24 * 60 * 60 * 1000;
 
 export interface SavedAttachment {
   readonly fileName: string;
@@ -107,6 +122,8 @@ export class AttachmentService {
   private readonly copyFileToClipboard: (fullPath: string) => Promise<void>;
   /** Attachments folders already marked hidden by this service, so it is done once per vault */
   private readonly hiddenFolders = new Set<string>();
+  /** The last steps of saving a copied file (reuse, choosing the name, renaming) are done one at a time */
+  private finishQueue: Promise<unknown> = Promise.resolve();
 
   constructor(options: AttachmentServiceOptions) {
     this.hideFolder = options.hideFolder ?? hideFolderOnWindows;
@@ -124,12 +141,8 @@ export class AttachmentService {
    * 4. Writes atomically using SafeWriter.
    * 5. Returns note-relative, percent-encoded markdown syntax.
    */
-  async saveAttachment(
-    vaultRoot: string,
-    noteRelPath: string,
-    fileName: string,
-    buffer: Buffer
-  ): Promise<Result<SavedAttachment>> {
+  /** Makes sure the vault's attachments folder exists, and hides it on disk once per vault */
+  private async ensureAttachmentsDir(vaultRoot: string): Promise<Result<string>> {
     const attachmentsDir = path.join(vaultRoot, 'attachments');
     try {
       await fs.promises.mkdir(attachmentsDir, { recursive: true });
@@ -146,6 +159,18 @@ export class AttachmentService {
         console.warn('[AttachmentService] Could not hide the attachments folder:', hideError);
       }
     }
+    return ok(attachmentsDir);
+  }
+
+  async saveAttachment(
+    vaultRoot: string,
+    noteRelPath: string,
+    fileName: string,
+    buffer: Buffer
+  ): Promise<Result<SavedAttachment>> {
+    const dirRes = await this.ensureAttachmentsDir(vaultRoot);
+    if (!dirRes.ok) return dirRes;
+    const attachmentsDir = dirRes.value;
 
     const incomingHash = crypto.createHash('sha256').update(buffer).digest('hex');
 
@@ -384,12 +409,21 @@ export class AttachmentService {
 
   /**
    * Saves a local file dropped onto a note into the vault attachments folder.
+   *
+   * The file is copied in pieces into an unfinished file beside its final place, so it is never
+   * held in memory whole (a file over 2 GB works), progress is real, and a cancel removes the
+   * unfinished file. When the copy is complete, a file already stored with exactly the same bytes is
+   * reused; otherwise the unfinished file is renamed to its final name (numbered if the name is taken).
    */
   async saveDroppedFile(
     vaultRoot: string,
     noteRelPath: string,
-    sourcePath: string
+    sourcePath: string,
+    options: SaveDroppedFileOptions = {}
   ): Promise<Result<SavedAttachment>> {
+    const cancelled = () => err({ kind: 'unexpected' as const, message: COPY_CANCELLED_MESSAGE });
+
+    let size: number;
     try {
       const stat = await fs.promises.stat(sourcePath);
       if (stat.isDirectory()) {
@@ -399,12 +433,132 @@ export class AttachmentService {
           reason: 'Directories cannot be added as attachments to a note'
         });
       }
-
-      const buffer = await fs.promises.readFile(sourcePath);
-      const fileName = path.basename(sourcePath);
-      return this.saveAttachment(vaultRoot, noteRelPath, fileName, buffer);
+      size = stat.size;
     } catch (error: any) {
       return err({ kind: 'unexpected', message: error?.message || 'Failed to read dropped file' });
+    }
+    if (options.signal?.aborted) return cancelled();
+
+    const dirRes = await this.ensureAttachmentsDir(vaultRoot);
+    if (!dirRes.ok) return dirRes;
+    const attachmentsDir = dirRes.value;
+    await this.removeStaleCopies(attachmentsDir);
+
+    const tempPath = path.join(attachmentsDir, `.wr-copy-${crypto.randomBytes(6).toString('hex')}.tmp`);
+    const hash = crypto.createHash('sha256');
+    let bytesDone = 0;
+    const meter = new Transform({
+      transform(chunk, _encoding, callback) {
+        hash.update(chunk);
+        bytesDone += chunk.length;
+        options.onProgress?.(bytesDone, size);
+        callback(null, chunk);
+      }
+    });
+
+    try {
+      await pipeline(
+        fs.createReadStream(sourcePath),
+        meter,
+        fs.createWriteStream(tempPath),
+        options.signal ? { signal: options.signal } : {}
+      );
+    } catch (error: any) {
+      await fs.promises.rm(tempPath, { force: true }).catch(() => {});
+      if (options.signal?.aborted || error?.name === 'AbortError') return cancelled();
+      return err({ kind: 'unexpected', message: error?.message || 'Failed to copy dropped file' });
+    }
+
+    // The file is complete. If a cancel came in at the very end, nothing is left behind.
+    if (options.signal?.aborted) {
+      await fs.promises.rm(tempPath, { force: true }).catch(() => {});
+      return cancelled();
+    }
+
+    const fileName = path.basename(sourcePath);
+    const finish = this.finishQueue.then(() =>
+      this.finishCopiedFile(vaultRoot, noteRelPath, attachmentsDir, tempPath, fileName, hash.digest('hex'), size)
+    );
+    this.finishQueue = finish.catch(() => undefined);
+    return finish;
+  }
+
+  /** Removes unfinished copies that a crash left behind long ago */
+  private async removeStaleCopies(attachmentsDir: string): Promise<void> {
+    try {
+      const entries = await fs.promises.readdir(attachmentsDir, { withFileTypes: true });
+      for (const entry of entries) {
+        if (!entry.isFile() || !/^\.wr-copy-.*\.tmp$/.test(entry.name)) continue;
+        const full = path.join(attachmentsDir, entry.name);
+        const stat = await fs.promises.stat(full);
+        if (Date.now() - stat.mtimeMs > STALE_COPY_AGE_MS) {
+          await fs.promises.rm(full, { force: true });
+        }
+      }
+    } catch {
+      // Left for the next time
+    }
+  }
+
+  /**
+   * The last steps of saving a file that was copied to an unfinished file: reuse an identical stored
+   * file (and drop the unfinished one), or give it its final name and rename it into place.
+   */
+  private async finishCopiedFile(
+    vaultRoot: string,
+    noteRelPath: string,
+    attachmentsDir: string,
+    tempPath: string,
+    fileName: string,
+    contentHash: string,
+    size: number
+  ): Promise<Result<SavedAttachment>> {
+    const describe = (finalName: string): SavedAttachment => {
+      const relativePath = computeAttachmentRelativePath(noteRelPath, finalName);
+      const isImage = isInlineImageExtension(finalName);
+      return {
+        fileName: finalName,
+        relativePath,
+        encodedPath: encodeAttachmentPath(relativePath),
+        isImage,
+        size,
+        markdown: formatAttachmentMarkdown(finalName, relativePath, isImage)
+      };
+    };
+
+    try {
+      // 1. A stored file with exactly the same bytes is reused
+      const entries = await fs.promises.readdir(attachmentsDir, { withFileTypes: true });
+      for (const entry of entries) {
+        if (!entry.isFile() || entry.name.startsWith('.')) continue;
+        const entryPath = path.join(attachmentsDir, entry.name);
+        try {
+          const stat = await fs.promises.stat(entryPath);
+          if (stat.size === size && (await hashFile(entryPath)) === contentHash) {
+            await fs.promises.rm(tempPath, { force: true });
+            return ok(describe(entry.name));
+          }
+        } catch {
+          // Skip unreadable files
+        }
+      }
+
+      // 2. Otherwise it takes its own name, numbered if that name is taken, and the unfinished file is renamed into place
+      const sanitizedBase = sanitizeAttachmentName(fileName);
+      let finalFileName = sanitizedBase;
+      let clashIndex = 2;
+      while (fs.existsSync(path.join(attachmentsDir, finalFileName))) {
+        finalFileName = formatAttachmentClashName(sanitizedBase, clashIndex);
+        clashIndex++;
+      }
+      const finalPath = path.join(attachmentsDir, finalFileName);
+      await fs.promises.rename(tempPath, finalPath);
+      // The file watcher ignores Wrriter's own writes
+      this.safeWriter.rememberWrite(finalPath, 5000);
+      return ok(describe(finalFileName));
+    } catch (error: any) {
+      await fs.promises.rm(tempPath, { force: true }).catch(() => {});
+      return err({ kind: 'unexpected', message: error?.message || 'Failed to save dropped file' });
     }
   }
 

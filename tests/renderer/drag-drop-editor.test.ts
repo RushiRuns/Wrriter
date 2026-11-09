@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { Schema } from '@tiptap/pm/model';
 import { EditorState, type Transaction } from '@tiptap/pm/state';
 import { DropHandlerExtension } from '../../src/renderer/editor/extensions/drop-handler';
-import { ok } from '../../src/shared/result';
+import { err, ok } from '../../src/shared/result';
 
 describe('Editor Drop Handler Extension', () => {
   let noticeMessage = '';
@@ -356,14 +356,16 @@ describe('Editor Drop Handler Extension', () => {
     expect(progressHistory[progressHistory.length - 1]).toBeNull();
   });
 
-  it('cleans up progress timer and sets progress to null when canceled', async () => {
+  it('asks main to stop the copy and sets progress to null when canceled', async () => {
     const progressHistory: Array<any> = [];
     let resolveSave: (value: any) => void = () => {};
     const savePromise = new Promise((resolve) => {
       resolveSave = resolve;
     });
 
+    const cancelSave = vi.fn().mockResolvedValue(ok(undefined));
     (globalThis as any).window.wrriter.attachment.saveDroppedFile = vi.fn().mockImplementation(() => savePromise);
+    (globalThis as any).window.wrriter.attachment.cancelSave = cancelSave;
     (globalThis as any).window.wrriter.attachment.inspectPath = vi.fn().mockResolvedValue(
       ok({ isDirectory: false, size: 50 * 1024 * 1024, name: 'cancel-me.mp4' })
     );
@@ -396,20 +398,14 @@ describe('Editor Drop Handler Extension', () => {
 
     expect(progressHistory[0]?.onCancel).toBeDefined();
     progressHistory[0]?.onCancel();
+    expect(cancelSave).toHaveBeenCalledTimes(1);
 
-    resolveSave(
-      ok({
-        fileName: 'cancel-me.mp4',
-        relativePath: 'attachments/cancel-me.mp4',
-        encodedPath: 'attachments/cancel-me.mp4',
-        size: 50 * 1024 * 1024,
-        isImage: false,
-        markdown: '[cancel-me.mp4](attachments/cancel-me.mp4)'
-      })
-    );
+    // Main stopped the copy and removed the unfinished file
+    resolveSave(err({ kind: 'unexpected', message: 'Copy cancelled' }));
 
     await new Promise((resolve) => setTimeout(resolve, 50));
-    // No nodes should have been inserted since it was cancelled
+    // Nothing is inserted, and the progress is gone
     expect(getState().doc.textContent).toBe('Initial content.');
+    expect(progressHistory[progressHistory.length - 1]).toBeNull();
   });
 });

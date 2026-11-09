@@ -140,6 +140,8 @@ export interface WrriterApi {
     copyToClipboard(args: import('./contracts').AttachmentCopyToClipboardArgs): Promise<Result<void>>;
     inspectPath(args: import('./contracts').AttachmentInspectPathArgs): Promise<Result<import('./contracts').AttachmentInspectPathResult>>;
     saveDroppedFile(args: import('./contracts').AttachmentSaveDroppedFileArgs): Promise<Result<import('./contracts').AttachmentSaveResult>>;
+    cancelSave(args: import('./contracts').AttachmentCancelSaveArgs): Promise<Result<void>>;
+    onSaveProgress(callback: (data: import('./contracts').AttachmentSaveProgressEvent) => void): () => void;
     importDroppedPath(args: import('./contracts').AttachmentImportDroppedPathArgs): Promise<Result<import('./contracts').AttachmentImportDroppedPathResult>>;
     downloadImage(args: import('./contracts').AttachmentDownloadImageArgs): Promise<Result<import('./contracts').AttachmentDownloadImageResult>>;
   };

@@ -466,6 +466,19 @@ export interface AttachmentInspectPathResult {
 export interface AttachmentSaveDroppedFileArgs {
   readonly notePath: string;
   readonly sourcePath: string;
+  /** Names this copy, so progress can be reported for it and it can be cancelled */
+  readonly jobId?: string | undefined;
+}
+
+export interface AttachmentCancelSaveArgs {
+  readonly jobId: string;
+}
+
+/** Sent from main to the window while a dropped file is being copied */
+export interface AttachmentSaveProgressEvent {
+  readonly jobId: string;
+  readonly bytesDone: number;
+  readonly bytesTotal: number;
 }
 
 export interface AttachmentImportDroppedPathArgs {
@@ -595,6 +608,7 @@ export interface IpcChannelTable {
   'attachment.copyToClipboard': { args: AttachmentCopyToClipboardArgs; result: void };
   'attachment.inspectPath': { args: AttachmentInspectPathArgs; result: AttachmentInspectPathResult };
   'attachment.saveDroppedFile': { args: AttachmentSaveDroppedFileArgs; result: AttachmentSaveResult };
+  'attachment.cancelSave': { args: AttachmentCancelSaveArgs; result: void };
   'attachment.importDroppedPath': { args: AttachmentImportDroppedPathArgs; result: AttachmentImportDroppedPathResult };
   'attachment.downloadImage': { args: AttachmentDownloadImageArgs; result: AttachmentDownloadImageResult };
   'import.start': { args: ImportStartArgs; result: ImportResultSummary | null };
@@ -1032,7 +1046,20 @@ export const IPC_VALIDATORS: { readonly [K in IpcChannel]: Validator<IpcChannelT
     if (!notePath.ok) return notePath;
     const sourcePath = validateNonEmptyString('sourcePath', input['sourcePath']);
     if (!sourcePath.ok) return sourcePath;
+    const jobId = input['jobId'];
+    if (jobId !== undefined) {
+      const j = validateNonEmptyString('jobId', jobId);
+      if (!j.ok) return j;
+      return ok({ notePath: notePath.value, sourcePath: sourcePath.value, jobId: j.value });
+    }
     return ok({ notePath: notePath.value, sourcePath: sourcePath.value });
+  },
+
+  'attachment.cancelSave': (input: unknown): Result<AttachmentCancelSaveArgs> => {
+    if (!isObject(input)) return err({ kind: 'validation', field: 'args', reason: 'expected object' });
+    const jobId = validateNonEmptyString('jobId', input['jobId']);
+    if (!jobId.ok) return jobId;
+    return ok({ jobId: jobId.value });
   },
 
   'attachment.importDroppedPath': (input: unknown): Result<AttachmentImportDroppedPathArgs> => {

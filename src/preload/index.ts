@@ -142,6 +142,12 @@ const api: WrriterApi = {
     copyToClipboard: (args) => invoke('attachment.copyToClipboard', args),
     inspectPath: (args) => invoke('attachment.inspectPath', args),
     saveDroppedFile: (args) => invoke('attachment.saveDroppedFile', args),
+    cancelSave: (args) => invoke('attachment.cancelSave', args),
+    onSaveProgress: (callback) => {
+      const listener = (_e: unknown, data: Parameters<typeof callback>[0]) => callback(data);
+      ipcRenderer.on('attachment:save-progress', listener);
+      return () => ipcRenderer.removeListener('attachment:save-progress', listener);
+    },
     importDroppedPath: (args) => invoke('attachment.importDroppedPath', args),
     downloadImage: (args) => invoke('attachment.downloadImage', args)
   },

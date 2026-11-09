@@ -1,6 +1,6 @@
 import { Extension } from '@tiptap/core';
 import { Plugin, PluginKey } from '@tiptap/pm/state';
-import type { EditorView } from '@tiptap/pm/view';
+import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view';
 import type { Node as PMNode } from '@tiptap/pm/model';
 import { markdownToTipTapDoc } from '../markdown-converter';
 import { htmlToCleanMarkdown } from './paste-handler';
@@ -30,6 +30,59 @@ export interface DropHandlerOptions {
 }
 
 export const dropHandlerPluginKey = new PluginKey('dropHandler');
+
+/**
+ * Holds the "Copying ..." marks shown in the note at the place where files were dropped, while they
+ * are copied. A mark follows the edits made meanwhile, so the files land where the drop was, not at a
+ * position worked out once when the drop happened.
+ */
+export const dropPlaceholderKey = new PluginKey<DecorationSet>('dropPlaceholder');
+
+interface DropPlaceholderMeta {
+  readonly add?: { readonly id: string; readonly pos: number; readonly label: string };
+  readonly remove?: string;
+}
+
+function dropPlaceholderPlugin(): Plugin<DecorationSet> {
+  return new Plugin<DecorationSet>({
+    key: dropPlaceholderKey,
+    state: {
+      init: () => DecorationSet.empty,
+      apply(tr, set) {
+        let next = set.map(tr.mapping, tr.doc);
+        const meta = tr.getMeta(dropPlaceholderKey) as DropPlaceholderMeta | undefined;
+        if (meta?.add) {
+          const { id, pos, label } = meta.add;
+          const toDOM = () => {
+            const el = document.createElement('span');
+            el.className = 'wr-drop-placeholder';
+            el.contentEditable = 'false';
+            el.textContent = `Copying ${label}\u2026`;
+            return el;
+          };
+          next = next.add(tr.doc, [Decoration.widget(pos, toDOM, { id, side: -1, key: `drop-${id}` })]);
+        }
+        if (meta?.remove) {
+          const id = meta.remove;
+          next = next.remove(next.find(undefined, undefined, (spec) => spec['id'] === id));
+        }
+        return next;
+      }
+    },
+    props: {
+      decorations(state) {
+        return dropPlaceholderKey.getState(state);
+      }
+    }
+  });
+}
+
+/** Where the mark of a drop is now in the note, or null if it is gone */
+function findDropPlaceholder(state: any, id: string): number | null {
+  const set = dropPlaceholderKey.getState(state);
+  const found = set?.find(undefined, undefined, (spec: any) => spec['id'] === id) ?? [];
+  return found.length > 0 ? found[0]!.from : null;
+}
 
 /**
  * Calculates the exact placement position for dropping an image block:
@@ -474,6 +527,29 @@ export const DropHandlerExtension = Extension.create<DropHandlerOptions>({
               const coords = view.posAtCoords({ left: event.clientX, top: event.clientY });
               const dropPos = coords ? coords.pos : view.state.selection.from;
 
+              // A mark in the note shows where the files will land. It follows the edits made meanwhile.
+              const dropId = `drop-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+              const firstPlacement = calculateImageDropPlacement(view.state.doc, dropPos);
+              const markPos =
+                firstPlacement.action === 'replaceParagraph'
+                  ? firstPlacement.pos + 1
+                  : firstPlacement.action === 'splitParagraph' && firstPlacement.splitPos !== undefined
+                    ? firstPlacement.splitPos
+                    : firstPlacement.pos;
+              const markLabel = files.length === 1 ? files[0]!.name : `${files.length} files`;
+              view.dispatch(
+                view.state.tr
+                  .setMeta(dropPlaceholderKey, { add: { id: dropId, pos: markPos, label: markLabel } })
+                  .setMeta('addToHistory', false)
+              );
+              const removeMark = () => {
+                try {
+                  view.dispatch(view.state.tr.setMeta(dropPlaceholderKey, { remove: dropId }).setMeta('addToHistory', false));
+                } catch {
+                  // The editor is gone
+                }
+              };
+
               void (async () => {
                 const validFileItems: { file: File; sourcePath: string; isDir: boolean; size: number; name: string }[] = [];
 
@@ -511,7 +587,10 @@ export const DropHandlerExtension = Extension.create<DropHandlerOptions>({
                 }
 
                 const nonDirItems = validFileItems.filter((item) => !item.isDir);
-                if (nonDirItems.length === 0) return;
+                if (nonDirItems.length === 0) {
+                  removeMark();
+                  return;
+                }
 
                 // Check for file over 500 MB (confirmation dialog)
                 const FIVE_HUNDRED_MB = 500 * 1024 * 1024;
@@ -520,127 +599,139 @@ export const DropHandlerExtension = Extension.create<DropHandlerOptions>({
                 const processFiles = async (itemsToSave: typeof nonDirItems) => {
                   const nodesToInsert: any[] = [];
                   let isAborted = false;
-                  let progressTimer: any = null;
+                  let currentJobId: string | null = null;
+                  let currentIndex = 0;
+                  let currentName = '';
+                  let showProgress = false;
+                  const total = itemsToSave.length;
 
-                  const cancelProgress = () => {
-                    isAborted = true;
-                    if (progressTimer) {
-                      clearInterval(progressTimer);
-                      progressTimer = null;
-                    }
-                    options.onProgressChange?.(null);
+                  const api = (window as any).wrriter?.attachment;
+                  const percentFor = (done: number, of: number) => {
+                    const fraction = of > 0 ? Math.min(1, done / of) : 0;
+                    // 100% is shown only when the file is really in
+                    return Math.min(99, Math.round(((currentIndex + fraction) / total) * 100));
                   };
 
-                  for (let i = 0; i < itemsToSave.length; i++) {
-                    if (isAborted) break;
-                    const item = itemsToSave[i]!;
-                    const basePercent = Math.round((i / itemsToSave.length) * 100);
-                    const targetPercent = Math.round(((i + 1) / itemsToSave.length) * 100);
-                    const shouldShowProgress = item.size > 20 * 1024 * 1024 || itemsToSave.length > 1;
-
-                    if (shouldShowProgress) {
-                      let currentProgress = basePercent;
+                  // The real bytes copied, as main reports them for the file being copied
+                  const stopListening: (() => void) | undefined = api?.onSaveProgress?.(
+                    (event: { jobId: string; bytesDone: number; bytesTotal: number }) => {
+                      if (!showProgress || isAborted || event.jobId !== currentJobId) return;
                       options.onProgressChange?.({
-                        fileName: item.name,
-                        percent: currentProgress,
+                        fileName: currentName,
+                        percent: percentFor(event.bytesDone, event.bytesTotal),
                         onCancel: cancelProgress
                       });
-
-                      const maxSimulated = basePercent + Math.round((targetPercent - basePercent) * 0.9);
-                      progressTimer = setInterval(() => {
-                        if (isAborted) {
-                          if (progressTimer) {
-                            clearInterval(progressTimer);
-                            progressTimer = null;
-                          }
-                          return;
-                        }
-                        if (currentProgress < maxSimulated) {
-                          currentProgress = Math.min(maxSimulated, currentProgress + 5);
-                          options.onProgressChange?.({
-                            fileName: item.name,
-                            percent: currentProgress,
-                            onCancel: cancelProgress
-                          });
-                        }
-                      }, 150);
                     }
+                  );
 
-                    try {
-                      let saved: any = null;
-                      if (item.sourcePath && (window as any).wrriter?.attachment?.saveDroppedFile) {
-                        const saveRes = await (window as any).wrriter.attachment.saveDroppedFile({
-                          notePath,
-                          sourcePath: item.sourcePath
-                        });
-                        if (saveRes.ok) {
-                          saved = saveRes.value;
-                        }
-                      } else {
-                        const buf = await item.file.arrayBuffer();
-                        const bytes = new Uint8Array(buf);
-                        const saveRes = await (window as any).wrriter?.attachment?.save?.({
-                          notePath,
-                          fileName: item.name,
-                          bytes
-                        });
-                        if (saveRes?.ok) {
-                          saved = saveRes.value;
-                        }
-                      }
+                  // Cancel stops the copy in main, which removes the unfinished file. Files that were
+                  // already copied stay and are inserted.
+                  function cancelProgress() {
+                    isAborted = true;
+                    if (currentJobId) void api?.cancelSave?.({ jobId: currentJobId });
+                    options.onProgressChange?.(null);
+                  }
 
-                      if (saved) {
-                        const isImage = isInlineImageExtension(saved.fileName);
-                        if (isImage) {
-                          const imageType = view.state.schema.nodes['image'];
-                          if (imageType) {
-                            nodesToInsert.push(
-                              imageType.create({
-                                src: saved.relativePath,
-                                alt: saved.fileName,
-                                alignment: 'center'
-                              })
-                            );
-                          }
-                        } else {
-                          const fchipType = view.state.schema.nodes['fileChip'];
-                          if (fchipType) {
-                            nodesToInsert.push(
-                              fchipType.create(fileChipAttrsFor(saved))
-                            );
-                          }
-                        }
-                      }
-                    } catch {
-                      // Skip failed item
-                    } finally {
-                      if (progressTimer) {
-                        clearInterval(progressTimer);
-                        progressTimer = null;
-                      }
-                      if (!isAborted && shouldShowProgress) {
+                  try {
+                    for (let i = 0; i < itemsToSave.length; i++) {
+                      if (isAborted) break;
+                      const item = itemsToSave[i]!;
+                      currentIndex = i;
+                      currentName = item.name;
+                      currentJobId = `${dropId}-${i}`;
+                      showProgress = item.size > 20 * 1024 * 1024 || itemsToSave.length > 1;
+
+                      if (showProgress) {
                         options.onProgressChange?.({
                           fileName: item.name,
-                          percent: targetPercent,
+                          percent: percentFor(0, item.size),
                           onCancel: cancelProgress
                         });
                       }
+
+                      try {
+                        let saved: any = null;
+                        if (item.sourcePath && api?.saveDroppedFile) {
+                          const saveRes = await api.saveDroppedFile({
+                            notePath,
+                            sourcePath: item.sourcePath,
+                            jobId: currentJobId
+                          });
+                          if (saveRes.ok) {
+                            saved = saveRes.value;
+                          }
+                        } else {
+                          const buf = await item.file.arrayBuffer();
+                          const bytes = new Uint8Array(buf);
+                          const saveRes = await api?.save?.({
+                            notePath,
+                            fileName: item.name,
+                            bytes
+                          });
+                          if (saveRes?.ok) {
+                            saved = saveRes.value;
+                          }
+                        }
+
+                        if (saved) {
+                          const isImage = isInlineImageExtension(saved.fileName);
+                          if (isImage) {
+                            const imageType = view.state.schema.nodes['image'];
+                            if (imageType) {
+                              nodesToInsert.push(
+                                imageType.create({
+                                  src: saved.relativePath,
+                                  alt: saved.fileName,
+                                  alignment: 'center'
+                                })
+                              );
+                            }
+                          } else {
+                            const fchipType = view.state.schema.nodes['fileChip'];
+                            if (fchipType) {
+                              nodesToInsert.push(
+                                fchipType.create(fileChipAttrsFor(saved))
+                              );
+                            }
+                          }
+                        }
+                      } catch {
+                        // Skip failed item
+                      } finally {
+                        if (!isAborted && showProgress) {
+                          options.onProgressChange?.({
+                            fileName: item.name,
+                            percent: Math.round(((i + 1) / total) * 100),
+                            onCancel: cancelProgress
+                          });
+                        }
+                      }
                     }
+                  } finally {
+                    stopListening?.();
+                    options.onProgressChange?.(null);
                   }
 
-                  options.onProgressChange?.(null);
-
-                  if (nodesToInsert.length > 0 && !isAborted) {
-                    let tr = view.state.tr;
-                    let currentPos = dropPos;
-
-                    for (const node of nodesToInsert) {
-                      tr = tr.insert(currentPos, node);
-                      currentPos += node.nodeSize;
+                  // Every file that was copied is inserted, one step for Ctrl+Z, where the mark of the drop is now
+                  try {
+                    let tr = view.state.tr.setMeta(dropPlaceholderKey, { remove: dropId });
+                    if (nodesToInsert.length > 0) {
+                      const where = findDropPlaceholder(view.state, dropId) ?? view.state.selection.from;
+                      const placement = calculateImageDropPlacement(view.state.doc, where);
+                      const first = applyImageBlockInsertion(tr, view.state.schema, placement, nodesToInsert[0], view.state.doc);
+                      tr = first.tr;
+                      let nextPos = first.insertedPos + nodesToInsert[0].nodeSize;
+                      for (const node of nodesToInsert.slice(1)) {
+                        tr = tr.insert(nextPos, node);
+                        nextPos += node.nodeSize;
+                      }
+                      tr = tr.scrollIntoView();
+                    } else {
+                      tr = tr.setMeta('addToHistory', false);
                     }
-
-                    tr = tr.scrollIntoView();
                     view.dispatch(tr);
+                  } catch {
+                    // The editor is gone (the note was closed while the files copied)
                   }
                 };
 
@@ -656,6 +747,8 @@ export const DropHandlerExtension = Extension.create<DropHandlerOptions>({
                       const remaining = nonDirItems.filter((i) => i !== largeItem);
                       if (remaining.length > 0) {
                         void processFiles(remaining);
+                      } else {
+                        removeMark();
                       }
                     }
                   );
@@ -718,7 +811,8 @@ export const DropHandlerExtension = Extension.create<DropHandlerOptions>({
             return false;
           }
         }
-      })
+      }),
+      dropPlaceholderPlugin()
     ];
   }
 });

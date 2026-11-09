@@ -1878,6 +1878,18 @@
 }
 
 /* Thin drop indicator line sliding between positions at Fast */
+/* The mark shown in the note while a dropped file is copied */
+.wr-drop-placeholder {
+  display: inline-block;
+  padding: 2px var(--s-2);
+  border-radius: var(--r-sm, 4px);
+  background: var(--tile);
+  color: var(--tx3);
+  font-size: var(--fs-small);
+  user-select: none;
+  pointer-events: none;
+}
+
 .wr-drop-indicator {
   position: absolute;
   left: 0;

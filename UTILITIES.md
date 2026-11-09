@@ -170,7 +170,8 @@ Record every request here as it is written, so a second one is not added for the
 | `attachment.open` | `{ notePath: string, path: string }` | `void` | M4 | Built |
 | `attachment.showInExplorer` | `{ notePath: string, path: string }` | `void` | M4 | Built |
 | `attachment.inspectPath` | `{ path: string }` | `AttachmentInspectPathResult` | M4 | Built |
-| `attachment.saveDroppedFile` | `{ notePath: string, sourcePath: string }` | `AttachmentSaveResult` | M4 | Built |
+| `attachment.saveDroppedFile` | `{ notePath: string, sourcePath: string, jobId?: string }` | `AttachmentSaveResult` | M4 | Built |
+| `attachment.cancelSave` | `{ jobId: string }` | `void` | M4 | Built |
 | `attachment.importDroppedPath` | `{ targetFolder: string, sourcePath: string }` | `AttachmentImportDroppedPathResult` | M4 | Built |
 | `attachment.downloadImage` | `{ notePath: string, url: string, altText?: string }` | `AttachmentDownloadImageResult` | M4 | Built |
 

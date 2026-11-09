@@ -500,7 +500,7 @@ Each title starts with a ○ circle. Change it to ✅ when the issue is done. Ea
 
 ---
 
-### ○ 36. Drop progress is a fake timer, and Cancel leaves an orphaned file
+### ✅ 36. Drop progress is a fake timer, and Cancel leaves an orphaned file
 - **Category:** Hollow
 - **Effort & complexity:** Effort: Medium (2 days). Complexity: Medium. Stream the copy with real byte progress, support cancel with cleanup, and map the drop position through later edits.
 - **Checklist:** L453
@@ -509,6 +509,7 @@ Each title starts with a ○ circle. Change it to ✅ when the issue is done. Ea
 - **What happens:** The progress bar is a `setInterval` adding 5% every 150 ms up to 90%. The copy is a single read, hash and write with no byte progress. Cancel only sets a flag, so the nodes are not inserted but the file is still copied into `attachments/` and left orphaned. Files over 2 GB fail to read. There is no placeholder for non-image files, and the insert position is the stale `dropPos`. The drop line, ordering, 500 MB confirmation, folder message and one-step Ctrl+Z are real.
 - **Why it happens:** The copy does not report progress or accept a cancel.
 - **How to fix:** Copy with a stream, report real bytes, delete the partial file on cancel, and map the drop position through later edits.
+- **Done:** `AttachmentService.saveDroppedFile` now copies in pieces (a read stream through a meter that hashes and counts bytes, into a hidden unfinished file `attachments/.wr-copy-<random>.tmp`), so a file is never held in memory whole and files over 2 GB work. Only when the copy is complete is it finished one file at a time: a stored file with exactly the same bytes is reused (and the unfinished one removed), otherwise it is renamed to its final name, numbered if taken. A cancel (or an error) removes the unfinished file, so nothing is left behind; unfinished files older than a day (a crash) are removed at the next drop. The window names each copy with a `jobId`; `attachment.saveDroppedFile` takes it (optional) and sends `attachment:save-progress` with the real bytes (at most about ten a second, and always the last), and the new request `attachment.cancelSave` stops that copy. The fake timer in `drop-handler.ts` is gone: the progress bar follows the bytes (a share per file plus the bytes of the one being copied, 100% only when the file is in). A "Copying ..." mark is shown in the note at the place of the drop at once, for any file, and follows later edits, so the files are inserted where the drop was (placement rule re-applied there), in one step for Ctrl+Z. Decision (Krishna): Cancel keeps the files that already finished and inserts them; it only stops the one being copied and the ones after it. Tests: `tests/main/attachment-streaming-save.test.ts`, `tests/renderer/drop-progress-regression.test.ts`; `tests/renderer/drag-drop-editor.test.ts` cancel test rewritten for the new rule. Not yet checked by hand with a large file. Left as it was: a failed copy shows no message (as before).
 
 ---
 

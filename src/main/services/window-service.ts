@@ -46,7 +46,12 @@ export interface WindowServiceOptions {
   getHotkeyStatus?: ((accelerator?: string) => { registered: boolean; accelerator: string; error?: string }) | undefined;
 }
 
+/** Progress of a file being copied is sent to the window at most this often (ms) */
+const SAVE_PROGRESS_INTERVAL_MS = 100;
+
 export class WindowService {
+  /** Copies of dropped files that are running, by the job id the window gave them, so a cancel can stop them */
+  private readonly saveJobs = new Map<string, AbortController>();
   private readonly appDataStore: AppDataStore;
   private readonly ipcRouter: IpcRouter;
   private readonly vaultService: VaultService;
@@ -721,11 +726,37 @@ export class WindowService {
       this.attachmentService.inspectPath(args.path)
     );
 
-    this.ipcRouter.register('attachment.saveDroppedFile', async (args) =>
-      this.activeVault
-        ? this.attachmentService.saveDroppedFile(this.activeVault.path, args.notePath, args.sourcePath)
-        : err({ kind: 'vaultUnavailable' })
-    );
+    this.ipcRouter.register('attachment.saveDroppedFile', async (args, event) => {
+      if (!this.activeVault) return err({ kind: 'vaultUnavailable' });
+      const jobId = args.jobId;
+      if (!jobId) {
+        return this.attachmentService.saveDroppedFile(this.activeVault.path, args.notePath, args.sourcePath);
+      }
+
+      // A named copy reports its real progress to the window and can be cancelled
+      const controller = new AbortController();
+      this.saveJobs.set(jobId, controller);
+      let lastSent = 0;
+      try {
+        return await this.attachmentService.saveDroppedFile(this.activeVault.path, args.notePath, args.sourcePath, {
+          signal: controller.signal,
+          onProgress: (bytesDone, bytesTotal) => {
+            const now = Date.now();
+            // At most about ten updates a second, and always the last one
+            if (now - lastSent < SAVE_PROGRESS_INTERVAL_MS && bytesDone < bytesTotal) return;
+            lastSent = now;
+            event?.sender?.send('attachment:save-progress', { jobId, bytesDone, bytesTotal });
+          }
+        });
+      } finally {
+        this.saveJobs.delete(jobId);
+      }
+    });
+
+    this.ipcRouter.register('attachment.cancelSave', async (args) => {
+      this.saveJobs.get(args.jobId)?.abort();
+      return ok(undefined);
+    });
 
     this.ipcRouter.register('attachment.importDroppedPath', async (args) =>
       this.activeVault

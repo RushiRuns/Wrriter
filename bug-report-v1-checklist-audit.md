@@ -289,7 +289,7 @@ Each title starts with a ○ circle. Change it to ✅ when the issue is done. Ea
 
 ---
 
-### ○ 20. Only the active tab comes back after a restart
+### ✅ 20. Only the active tab comes back after a restart
 - **Category:** Partial
 - **Effort & complexity:** Effort: Medium (1 to 2 days). Complexity: Medium. Restore the whole saved tab list at startup and draw it in first paint without loading every note.
 - **Checklist:** L299

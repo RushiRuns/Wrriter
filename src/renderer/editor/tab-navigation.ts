@@ -36,6 +36,35 @@ export function planTabOpen(input: TabOpenInput): TabOpenPlan {
   return { kind: 'replace', replaceIndex: currentIndex };
 }
 
+export interface RestoredTab {
+  readonly path: string;
+  readonly title: string;
+}
+
+/**
+ * The tabs to draw again after a restart: every note that was open when Wrriter closed, in the
+ * saved order. The note that was active is always among them. A tab's title is the note's title
+ * when the first-page summaries know it, and otherwise its file name.
+ */
+export function buildRestoredTabs(input: {
+  openTabs: readonly string[] | undefined;
+  activeTabPath: string | null | undefined;
+  knownTitles?: readonly { readonly path: string; readonly title: string }[] | undefined;
+}): RestoredTab[] {
+  const paths: string[] = [];
+  const add = (value: unknown): void => {
+    if (typeof value === 'string' && value !== '' && !paths.includes(value)) paths.push(value);
+  };
+  for (const saved of input.openTabs ?? []) add(saved);
+  add(input.activeTabPath);
+
+  const titles = new Map((input.knownTitles ?? []).map((n) => [n.path, n.title]));
+  return paths.map((path) => ({
+    path,
+    title: titles.get(path) || path.slice(path.lastIndexOf('/') + 1).replace(/\.md$/i, '')
+  }));
+}
+
 /** A copy of the tabs with one of them moved to the given position (the others keep their order) */
 export function moveToIndex<T>(tabs: ReadonlyMap<string, T>, key: string, index: number): Map<string, T> {
   const entries = Array.from(tabs.entries());

@@ -161,6 +161,9 @@ describe('Pane Spacing Contract (M1/M2)', () => {
     expect(editorHostSource).toContain('onTitleChangeRef = useRef');
     expect(editorHostSource).toContain('onNoticeRef = useRef');
     expect(editorHostSource).toContain('onTabsUpdateRef = useRef');
-    expect(editorHostSource).toContain('if (prevPath === activeNotePath && tabsRef.current.has(activeNotePath))');
+    // The guard is unchanged for a loaded note; a restored tab that was never opened is let through to load
+    expect(editorHostSource).toMatch(
+      /prevPath === activeNotePath\s*&&\s*tabsRef\.current\.has\(activeNotePath\)\s*&&\s*!tabsRef\.current\.get\(activeNotePath\)\?\.isStub/
+    );
   });
 });

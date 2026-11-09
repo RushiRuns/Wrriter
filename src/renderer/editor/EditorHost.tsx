@@ -192,6 +192,8 @@ export function getNextActiveTabAfterClose(
 
 export interface TabSession {
   readonly path: string;
+  /** True for a tab restored after a restart whose note has not been opened yet: only its place in the strip exists */
+  isStub?: boolean;
   title: string;
   editorState: EditorState | null;
   scrollTop: number;
@@ -231,6 +233,11 @@ export interface EditorHostProps {
    * tab (a plain click), false means it gets a new tab (Ctrl+click, middle-click).
    */
   shouldReplaceCurrentTab?: (notePath: string) => boolean;
+  /**
+   * The tabs that were open when Wrriter last closed. Each one is drawn at once; a note is only
+   * read from disk when its tab is opened.
+   */
+  restoredTabs?: readonly { path: string; title: string }[];
   hideTabStrip?: boolean;
   isQuickCapture?: boolean;
 }
@@ -247,6 +254,7 @@ export const EditorHost: React.FC<EditorHostProps> = ({
   onNoteSummaryChange,
   onFollowLink,
   shouldReplaceCurrentTab,
+  restoredTabs,
   hideTabStrip = false,
   isQuickCapture = false
 }) => {
@@ -1303,6 +1311,56 @@ export const EditorHost: React.FC<EditorHostProps> = ({
     };
   }, [saveTabSession, notifyTabs, isQuickCapture]);
 
+  // Tabs restored after a restart. Declared before the effect below so the tabs exist when the
+  // active note is opened, which keeps it in its saved place in the strip.
+  useEffect(() => {
+    if (!restoredTabs || restoredTabs.length === 0 || isQuickCapture) return;
+
+    let added = false;
+    for (const restored of restoredTabs) {
+      if (tabsRef.current.has(restored.path)) continue;
+      tabsRef.current.set(restored.path, {
+        path: restored.path,
+        isStub: true,
+        title: restored.title,
+        editorState: null,
+        scrollTop: 0,
+        isDirty: false,
+        originalBytes: new Uint8Array(0),
+        initialFileName: restored.path.split('/').pop() ?? restored.path,
+        initialTitle: restored.title
+      });
+      added = true;
+    }
+    if (added) notifyTabs();
+
+    // A saved tab whose note was deleted or moved while Wrriter was closed is dropped quietly.
+    // The active note is left to the normal open, which reads it anyway.
+    let cancelled = false;
+    void (async () => {
+      const read = window.wrriter?.note?.read;
+      if (!read) return;
+      const candidates = restoredTabs.map((t) => t.path).filter((p) => p !== activePathRef.current);
+      for (let i = 0; i < candidates.length; i += 8) {
+        const results = await Promise.all(
+          candidates.slice(i, i + 8).map(async (p) => ({ p, res: await read({ path: p }) }))
+        );
+        if (cancelled) return;
+        let removed = false;
+        for (const { p, res } of results) {
+          if (!res.ok && res.error.kind === 'notFound' && tabsRef.current.get(p)?.isStub) {
+            tabsRef.current.delete(p);
+            removed = true;
+          }
+        }
+        if (removed) notifyTabs();
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [restoredTabs, isQuickCapture, notifyTabs]);
+
   // Handle activeNotePath changes (load, switch tabs, save previous)
   useEffect(() => {
     const editor = editorRef.current;
@@ -1318,7 +1376,11 @@ export const EditorHost: React.FC<EditorHostProps> = ({
       const prevPath = activeTabPath;
 
       // If the target tab is already loaded and active, avoid redundant re-renders or resets
-      if (prevPath === activeNotePath && tabsRef.current.has(activeNotePath)) {
+      if (
+        prevPath === activeNotePath &&
+        tabsRef.current.has(activeNotePath) &&
+        !tabsRef.current.get(activeNotePath)?.isStub
+      ) {
         return;
       }
 
@@ -1372,7 +1434,8 @@ export const EditorHost: React.FC<EditorHostProps> = ({
       // 2. Check if destination tab already exists in memory
       let targetTab = tabsRef.current.get(activeNotePath);
 
-      if (!targetTab) {
+      // A tab restored after a restart has no text yet: it is read from disk now, in its place
+      if (!targetTab || targetTab.isStub) {
         let rawText = '';
         let originalBytes: Uint8Array = new Uint8Array(0);
         const fileName = activeNotePath.split('/').pop() ?? activeNotePath;
@@ -1562,6 +1625,8 @@ export const EditorHost: React.FC<EditorHostProps> = ({
   const checkExternalChanges = useCallback(async () => {
     for (const tab of tabsRef.current.values()) {
       if (!window.wrriter?.note?.read) continue;
+      // A restored tab that was never opened has nothing here to compare
+      if (tab.isStub) continue;
       const res = await window.wrriter.note.read({ path: tab.path });
       if (!res.ok) {
         if (tab.originalBytes.length > 0 && !(tab as any)._deletedNotified) {

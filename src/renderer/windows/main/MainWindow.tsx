@@ -40,6 +40,7 @@ import { QuickSwitcher } from '../../components/QuickSwitcher';
 import { SearchView } from '../../components/SearchView';
 import { commandRegistry, type Command } from '../../palette/command-registry';
 import { buildEditorPaletteCommands } from '../../palette/editor-commands';
+import { buildRestoredTabs, type RestoredTab } from '../../editor/tab-navigation';
 import { matchesShortcut } from '../../../shared/shortcuts';
 import { formatDefaultTitle, deriveFileNameFromTitle } from '../../../shared';
 import { mergeLinkTargets, createLinkLookup, type LinkTarget } from '../../editor/link-targets';
@@ -133,6 +134,8 @@ export const MainWindow: React.FC = () => {
   const [notes, setNotes] = useState<readonly NoteListItem[]>([]);
   const [totalVaultNotesCount, setTotalVaultNotesCount] = useState<number>(0);
   const [selectedNotePath, setSelectedNotePath] = useState<string | null>(null);
+  // The tabs that were open when Wrriter last closed, given to the editor once at startup
+  const [restoredTabs, setRestoredTabs] = useState<readonly RestoredTab[]>([]);
   const [noteTitle, setNoteTitle] = useState('Welcome to Wrriter');
   const [noteContent, setNoteContent] = useState('');
   const [noteDate, setNoteDate] = useState<number>(Date.now());
@@ -400,6 +403,14 @@ export const MainWindow: React.FC = () => {
           if (state.activeVault) {
             setActiveVault(state.activeVault);
             setShowFirstRun(false);
+            // Every tab that was open comes back, not only the active one
+            setRestoredTabs(
+              buildRestoredTabs({
+                openTabs: state.openTabs,
+                activeTabPath: state.activeTabPath,
+                knownTitles: state.firstPaintNotes
+              })
+            );
             if (state.activeTabPath) {
               setSelectedNotePath(state.activeTabPath);
               tabHistoriesRef.current.set(state.activeTabPath, { stack: [state.activeTabPath], index: 0 });
@@ -2388,6 +2399,7 @@ export const MainWindow: React.FC = () => {
           availableNotes={linkTargets}
           onFollowLink={handleFollowLink}
           shouldReplaceCurrentTab={shouldReplaceCurrentTab}
+          restoredTabs={restoredTabs}
           onTitleChange={(title) => {
             setNoteTitle(title);
             setNotes((prev) => prev.map((n) => (n.path === selectedNotePath ? { ...n, title } : n)));

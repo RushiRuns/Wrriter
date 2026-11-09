@@ -1075,6 +1075,8 @@ export const EditorHost: React.FC<EditorHostProps> = ({
           onSetDragHintShown: handleSetDragHintShown
         }),
         SlashMenuExtension.configure({
+          getActiveNotePath: () => attachmentNotePath(activePathRef.current, isQuickCapture),
+          onNotice: (message) => onNoticeRef.current?.(message),
           onStateChange: (state) => setSlashMenuState(state)
         }),
         FloatingToolbarExtension.configure({

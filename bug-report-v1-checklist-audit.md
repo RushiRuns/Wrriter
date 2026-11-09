@@ -683,7 +683,7 @@ Each title starts with a ○ circle. Change it to ✅ when the issue is done. Ea
 
 ---
 
-### ○ 49. Slash menu details
+### ✅ 49. Slash menu details
 - **Category:** Partial
 - **Effort & complexity:** Effort: Medium (1 to 2 days). Complexity: Low. Several small fixes: hover, scroll into view, flip check, placeholders and image import through the attachment service.
 - **Checklist:** L290
@@ -692,6 +692,7 @@ Each title starts with a ○ circle. Change it to ✅ when the issue is done. Ea
 - **What happens:** Twelve items in four groups, filtering, key wrap, the no-match state and flip-above are real. Gaps: no inserted block gets a placeholder; Image inserts a base64 data URL read by `FileReader` instead of using the attachment pipeline (a huge data URI lands in the note); mouse hover does not move the selection (`onMouseEnter` is empty); arrow-key selection never scrolls into view (the menu is capped at 388 px and 12 items plus 4 headers is taller); flip-above uses a fixed 400 px threshold without checking room above.
 - **Why it happens:** Unfinished handler and no scroll-into-view call.
 - **How to fix:** Fill in the hover handler, call `scrollIntoView` on the selected item, use the attachment service for images, and measure space before flipping.
+- **Done:** Hovering an item now selects it (`onMouseMove` calls `setSlashMenuSelection`; mouse move and not mouse enter, so a list scrolling under a resting pointer does not steal the selection). The selected item scrolls into view with `scrollIntoView({ block: 'nearest' })`, and the list returns to the top, group title included, on the first item. The menu flips above only when it does not fit below and there is more room above, using its real height (`estimateSlashMenuHeight`, `shouldFlipAbove`) in place of the fixed 400 px. Image saves the picked file with `attachment.save` (the attachment pipeline, original file name, centred) and puts the short path in the note, never a base64 data URL; a failed save inserts nothing and shows a notice, and closing the picker removes its hidden input. Decision (Krishna, recommended option): the Table item inserts an empty table whose header cells show the grey "Column" placeholder, as the UI hand-off says. The other blocks already had placeholders from issue 47. Tests: `tests/renderer/slash-menu-details-regression.test.tsx`. Not yet checked by hand in the app. Left as they were: a Quote has no placeholder (the hand-off lists none), the list height is not shrunk when neither side has room for it, and the image is saved under the note it was inserted in even if the tab changes while the file is read.
 
 ---
 

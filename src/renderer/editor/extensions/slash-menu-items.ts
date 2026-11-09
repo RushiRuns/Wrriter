@@ -12,6 +12,47 @@ export interface SlashMenuItem {
   readonly action: (editor: Editor) => void;
 }
 
+/** What the slash menu extension keeps for the item actions (see SlashMenuExtension) */
+interface SlashMenuStorage {
+  getActiveNotePath?: () => string;
+  onNotice?: (message: string) => void;
+}
+
+const slashMenuStorage = (editor: Editor): SlashMenuStorage =>
+  (editor.storage as unknown as { slashMenu?: SlashMenuStorage }).slashMenu ?? {};
+
+/**
+ * Saves the picked picture as an attachment of the note, the way paste and drop do, and puts its
+ * path in the note. The picture itself is never put in the note, only the short path to it.
+ */
+async function insertPickedImage(
+  editor: Editor,
+  file: { name: string; arrayBuffer(): Promise<ArrayBuffer> }
+): Promise<void> {
+  const { getActiveNotePath, onNotice } = slashMenuStorage(editor);
+  try {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const res = await (window as any).wrriter?.attachment?.save?.({
+      notePath: getActiveNotePath?.() ?? '',
+      fileName: file.name,
+      bytes
+    });
+    if (res?.ok && res.value) {
+      editor.chain().focus().insertContent([
+        {
+          type: 'image',
+          attrs: { src: res.value.relativePath, alt: res.value.fileName, alignment: 'center' }
+        },
+        { type: 'paragraph' }
+      ]).run();
+      return;
+    }
+  } catch {
+    // Falls through to the notice below
+  }
+  onNotice?.(`Could not add ${file.name}. The image was not inserted.`);
+}
+
 export const SLASH_MENU_ITEMS: readonly SlashMenuItem[] = [
   // Group 1: Text
   {
@@ -111,22 +152,14 @@ export const SLASH_MENU_ITEMS: readonly SlashMenuItem[] = [
       if (!schema.nodes['table'] || !schema.nodes['tableRow'] || !schema.nodes['tableHeader'] || !schema.nodes['tableCell'] || !schema.nodes['paragraph']) {
         return;
       }
+      // An empty table, like every block the menu inserts. The header cells say "Column" in grey
+      // (the placeholder extension draws it).
       const pNode = schema.nodes['paragraph'];
-      const headerRow = schema.nodes['tableRow'].create(null, [
-        schema.nodes['tableHeader'].create(null, pNode.create(null, schema.text('Column 1'))),
-        schema.nodes['tableHeader'].create(null, pNode.create(null, schema.text('Column 2'))),
-        schema.nodes['tableHeader'].create(null, pNode.create(null, schema.text('Column 3')))
-      ]);
-      const dataRow1 = schema.nodes['tableRow'].create(null, [
-        schema.nodes['tableCell'].create(null, pNode.create(null, schema.text('Item 1'))),
-        schema.nodes['tableCell'].create(null, pNode.create(null, schema.text('Description'))),
-        schema.nodes['tableCell'].create(null, pNode.create(null, schema.text('Value')))
-      ]);
-      const dataRow2 = schema.nodes['tableRow'].create(null, [
-        schema.nodes['tableCell'].create(null, pNode.create(null, schema.text('Item 2'))),
-        schema.nodes['tableCell'].create(null, pNode.create(null, schema.text('Description'))),
-        schema.nodes['tableCell'].create(null, pNode.create(null, schema.text('Value')))
-      ]);
+      const headerCell = () => schema.nodes['tableHeader']!.create(null, pNode.create());
+      const bodyCell = () => schema.nodes['tableCell']!.create(null, pNode.create());
+      const headerRow = schema.nodes['tableRow'].create(null, [headerCell(), headerCell(), headerCell()]);
+      const dataRow1 = schema.nodes['tableRow'].create(null, [bodyCell(), bodyCell(), bodyCell()]);
+      const dataRow2 = schema.nodes['tableRow'].create(null, [bodyCell(), bodyCell(), bodyCell()]);
       const tableNode = schema.nodes['table'].create(null, [headerRow, dataRow1, dataRow2]);
       editor.chain().focus().insertContent([tableNode.toJSON(), { type: 'paragraph' }]).run();
     }
@@ -209,36 +242,20 @@ export const SLASH_MENU_ITEMS: readonly SlashMenuItem[] = [
     iconName: 'SlashImageIcon',
     paletteCommand: 'wrriter:insert-image',
     action: (editor) => {
-      if (typeof document !== 'undefined') {
-        const input = document.createElement('input');
-        input.type = 'file';
-        input.accept = 'image/*';
-        input.style.display = 'none';
-        input.onchange = () => {
-          const file = input.files?.[0];
-          if (file) {
-            const reader = new FileReader();
-            reader.onload = (e) => {
-              const dataUrl = e.target?.result as string;
-              if (dataUrl) {
-                editor.chain().focus().insertContent([
-                  { type: 'image', attrs: { src: dataUrl, alt: file.name } },
-                  { type: 'paragraph' }
-                ]).run();
-              }
-            };
-            reader.readAsDataURL(file);
-          }
-          input.remove();
-        };
-        document.body.appendChild(input);
-        input.click();
-      } else {
-        editor.chain().focus().insertContent([
-          { type: 'image', attrs: { src: 'attachments/image.png' } },
-          { type: 'paragraph' }
-        ]).run();
-      }
+      if (typeof document === 'undefined') return;
+      const input = document.createElement('input');
+      input.type = 'file';
+      input.accept = 'image/*';
+      input.style.display = 'none';
+      input.onchange = () => {
+        const file = input.files?.[0];
+        input.remove();
+        if (file) void insertPickedImage(editor, file);
+      };
+      // Closing the picker without a choice must not leave the hidden input in the page
+      input.oncancel = () => input.remove();
+      document.body.appendChild(input);
+      input.click();
     }
   }
 ];

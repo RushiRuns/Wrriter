@@ -1,6 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import type { Editor } from '@tiptap/core';
-import type { SlashMenuState } from '../editor/extensions/slash-menu';
+import { setSlashMenuSelection, type SlashMenuState } from '../editor/extensions/slash-menu';
 import type { SlashMenuItem } from '../editor/extensions/slash-menu-items';
 import {
   SlashHeadingIcon,
@@ -41,11 +41,26 @@ export const SlashMenu: React.FC<SlashMenuProps> = ({
     return () => window.removeEventListener('mousedown', handleOutsideClick);
   }, [onClose]);
 
+  // Keep the selected item in view when the arrow keys move it past the edge of the list
+  const selectedIndex = menuState?.isOpen ? menuState.selectedIndex : -1;
+  const itemCount = menuState?.filterResult.items.length ?? 0;
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container || selectedIndex < 0) return;
+    if (selectedIndex === 0) {
+      // The first item: show the first group title above it too
+      const list = container.querySelector<HTMLElement>('.sml');
+      if (list) list.scrollTop = 0;
+      return;
+    }
+    container.querySelector<HTMLElement>('.smi.sel')?.scrollIntoView({ block: 'nearest' });
+  }, [selectedIndex, itemCount]);
+
   if (!menuState || !menuState.isOpen || !editor) {
     return null;
   }
 
-  const { filterResult, selectedIndex, coords } = menuState;
+  const { filterResult, coords } = menuState;
   const { items, activeGroups, hasMatches } = filterResult;
 
   const handleSelectItem = (item: SlashMenuItem) => {
@@ -132,9 +147,10 @@ export const SlashMenu: React.FC<SlashMenuProps> = ({
                       type="button"
                       className={`smi ${isSelected ? 'sel' : ''}`}
                       onClick={() => handleSelectItem(item)}
-                      onMouseEnter={() => {
-                        // hover updates selection
-                      }}
+                      // Moving the mouse over an item selects it. This is mouse move and not mouse
+                      // enter, so a list that scrolls under a resting pointer (arrow keys) does not
+                      // hand the selection to whatever item passes beneath it.
+                      onMouseMove={() => setSlashMenuSelection(editor.view, globalIdx)}
                       role="menuitem"
                       aria-selected={isSelected}
                     >

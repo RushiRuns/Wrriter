@@ -34,6 +34,8 @@ function placeholderFor(node: ProseMirrorNode, parent: ProseMirrorNode, isLastTo
           return 'To-do';
         case 'callout':
           return 'Write a note';
+        case 'tableHeader':
+          return 'Column';
         case 'doc':
           return isLastTopLevel ? LAST_LINE_PLACEHOLDER : null;
         default:

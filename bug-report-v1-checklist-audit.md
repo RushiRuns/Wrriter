@@ -157,7 +157,7 @@ Each title starts with a ○ circle. Change it to ✅ when the issue is done. Ea
 
 ---
 
-### ○ 10. Link-update jobs leave the index stale and rewrite more than they should
+### ✅ 10. Link-update jobs leave the index stale and rewrite more than they should
 - **Category:** Partial
 - **Effort & complexity:** Effort: Large (4 to 6 days). Complexity: High. Several separate defects: index notification, link resolution by full target, code fence skipping, background execution and affected-file lookup from the index.
 - **Checklist:** L383, L384, L385

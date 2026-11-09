@@ -21,7 +21,9 @@ const tmpRoot = vi.hoisted(() => {
 
 const captured = vi.hoisted(() => ({
   windowServiceOptions: null as any,
-  handleActiveVaultChanged: vi.fn(async (_vault: unknown) => {})
+  linkServiceOptions: null as any,
+  handleActiveVaultChanged: vi.fn(async (_vault: unknown) => {}),
+  broadcastNotesChanged: vi.fn((_files: string[]) => {})
 }));
 
 vi.mock('electron', () => ({
@@ -45,8 +47,17 @@ vi.mock('../../src/main/services/window-service', () => ({
       captured.windowServiceOptions = options;
     }
     handleActiveVaultChanged = captured.handleActiveVaultChanged;
+    broadcastNotesChanged = captured.broadcastNotesChanged;
     setOnSaveSettings() {}
     setGetHotkeyStatus() {}
+  }
+}));
+
+vi.mock('../../src/main/services/link-service', () => ({
+  LinkService: class {
+    constructor(options: unknown) {
+      captured.linkServiceOptions = options;
+    }
   }
 }));
 
@@ -124,6 +135,14 @@ describe('Opening or switching a vault reaches the main process (production wiri
     const passed = captured.handleActiveVaultChanged.mock.calls[0]?.[0] as { id: string; path: string };
     expect(passed.id).toBe(res.value.vaultId);
     expect(path.resolve(passed.path)).toBe(path.resolve(vaultA));
+  });
+
+  it('sends notes rewritten by link jobs to WindowService so open windows refresh them', () => {
+    expect(typeof captured.linkServiceOptions.onNotesRewritten).toBe('function');
+
+    captured.linkServiceOptions.onNotesRewritten(['a.md', 'b/c.md']);
+
+    expect(captured.broadcastNotesChanged).toHaveBeenCalledWith(['a.md', 'b/c.md']);
   });
 
   it('tells WindowService about the new vault when switching vaults', async () => {

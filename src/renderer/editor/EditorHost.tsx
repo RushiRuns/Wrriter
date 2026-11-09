@@ -149,6 +149,16 @@ export function toggleCalloutFoldTransaction(
 }
 
 /**
+ * Runs `onNotesChanged` when the main process reports that notes changed on disk (the preload
+ * turns its `note:saved` message into this window event). Returns a function that stops it.
+ */
+export function subscribeToNoteSaved(target: EventTarget, onNotesChanged: () => void): () => void {
+  const listener = (): void => onNotesChanged();
+  target.addEventListener('wrriter:note-saved', listener);
+  return () => target.removeEventListener('wrriter:note-saved', listener);
+}
+
+/**
  * Builds the editor state for a note that is opened for the first time in a tab.
  *
  * It is a brand-new state with the same plugins, so every plugin starts clean, the undo
@@ -1619,10 +1629,16 @@ export const EditorHost: React.FC<EditorHostProps> = ({
     };
 
     window.addEventListener('focus', handleFocus);
+    // Main says notes were rewritten (a link update job): show them now, not at the next poll
+    const unsubscribeNoteSaved = subscribeToNoteSaved(window, () => {
+      void performCheck();
+      resetInterval();
+    });
     resetInterval();
 
     return () => {
       window.removeEventListener('focus', handleFocus);
+      unsubscribeNoteSaved();
       if (interval) clearInterval(interval);
     };
   }, [checkExternalChanges]);

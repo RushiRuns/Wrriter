@@ -166,6 +166,20 @@ export class WindowService {
   }
 
   /**
+   * Tells every open window that these notes changed on disk, so an open tab shows the new
+   * text now instead of at the next poll. The preload turns this into a `wrriter:note-saved`
+   * event in the window.
+   */
+  broadcastNotesChanged(paths: readonly string[]): void {
+    if (paths.length === 0) return;
+    for (const win of BrowserWindow.getAllWindows()) {
+      if (!win.isDestroyed()) {
+        win.webContents.send('note:saved', { paths: [...paths] });
+      }
+    }
+  }
+
+  /**
    * Creates the primary application window adhering strictly to Startup requirements:
    * 1. Read settings before window creation.
    * 2. Determine effective theme and create window hidden with the theme's background colour.

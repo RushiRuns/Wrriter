@@ -51,7 +51,9 @@ const linkService = new LinkService({
   jobService,
   indexClient,
   vaultReader,
-  safeWriter
+  safeWriter,
+  // windowService is created below; this only runs later, once a job has rewritten notes
+  onNotesRewritten: (files) => windowService.broadcastNotesChanged(files)
 });
 const vaultService = new VaultService({
   appDataStore,

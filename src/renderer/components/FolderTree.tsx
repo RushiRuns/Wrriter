@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { onMenusClosed } from './menu/menu-manager';
 import type { FolderNode } from '../../shared/ipc/contracts';
 import {
   FolderClosedIcon,
@@ -106,19 +107,15 @@ export const FolderTree: React.FC<FolderTreeProps> = ({
         setCreateFolderError(null);
       }
     };
-    const handleCloseAll = (e: Event) => {
-      const customEvent = e as CustomEvent<{ except?: string }>;
-      if (
-        customEvent.detail?.except !== 'folder-context-menu' &&
-        customEvent.detail?.except !== 'context-menu'
-      ) {
+    const handleCloseAll = (except?: string) => {
+      if (except !== 'folder-context-menu' && except !== 'context-menu') {
         setContextMenu(null);
       }
     };
 
     window.addEventListener('click', handleOutside);
     window.addEventListener('keydown', handleKeyDown);
-    window.addEventListener('wrriter:close-all-menus', handleCloseAll);
+    const stopMenusClosed = onMenusClosed(handleCloseAll);
 
     const handleWindowDragEnd = () => {
       setDropTargetFolder(null);
@@ -150,7 +147,7 @@ export const FolderTree: React.FC<FolderTreeProps> = ({
     return () => {
       window.removeEventListener('click', handleOutside);
       window.removeEventListener('keydown', handleKeyDown);
-      window.removeEventListener('wrriter:close-all-menus', handleCloseAll);
+      stopMenusClosed();
       window.removeEventListener('wrriter:move-folder-dialog', handleMoveFolderDialogEvent);
       window.removeEventListener('dragend', handleWindowDragEnd);
       window.removeEventListener('drop', handleWindowDragEnd);

@@ -1,5 +1,6 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect } from 'react';
 import { CheckIcon, ChevronRightIcon } from './icons';
+import { Menu, MenuItem, MenuDivider } from './menu/Menu';
 
 export interface NotesPaneMenuProps {
   isOpen: boolean;
@@ -19,6 +20,22 @@ export interface NotesPaneMenuProps {
   onImportFolder?: () => void;
 }
 
+const SORT_OPTIONS: ReadonlyArray<{ id: NotesPaneMenuProps['sortBy']; label: string }> = [
+  { id: 'manual', label: 'Manual' },
+  { id: 'modified', label: 'Date modified' },
+  { id: 'title', label: 'Title' }
+];
+
+/** The look of a row of this menu: 32 px, 8 px corners, label at the left and the check mark at the right */
+const ROW_STYLE: React.CSSProperties = {
+  height: 32,
+  padding: '0 8px',
+  borderRadius: 8,
+  display: 'flex',
+  alignItems: 'center',
+  justifyContent: 'space-between'
+};
+
 export const NotesPaneMenu: React.FC<NotesPaneMenuProps> = ({
   isOpen,
   onClose,
@@ -37,67 +54,19 @@ export const NotesPaneMenu: React.FC<NotesPaneMenuProps> = ({
   onImportFolder
 }) => {
   const [showSortSubmenu, setShowSortSubmenu] = useState(false);
-  const menuRef = useRef<HTMLUListElement | null>(null);
 
+  // The sort choices start folded each time the menu opens
   useEffect(() => {
-    if (!isOpen) {
-      setShowSortSubmenu(false);
-      return;
-    }
+    if (!isOpen) setShowSortSubmenu(false);
+  }, [isOpen]);
 
-    const handleOutsideClick = (e: MouseEvent) => {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
-        onClose();
-      }
-    };
-
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        onClose();
-      }
-    };
-
-    const handleCloseAll = (e: Event) => {
-      const customEvent = e as CustomEvent<{ except?: string }>;
-      if (customEvent.detail?.except !== 'notes-pane-menu') {
-        onClose();
-      }
-    };
-
-    // Register after current tick to avoid immediate closing from trigger click
-    const timer = setTimeout(() => {
-      window.addEventListener('click', handleOutsideClick);
-      window.addEventListener('keydown', handleKeyDown);
-      window.addEventListener('wrriter:close-all-menus', handleCloseAll);
-    }, 0);
-
-    return () => {
-      clearTimeout(timer);
-      window.removeEventListener('click', handleOutsideClick);
-      window.removeEventListener('keydown', handleKeyDown);
-      window.removeEventListener('wrriter:close-all-menus', handleCloseAll);
-    };
-  }, [isOpen, onClose]);
-
-  if (!isOpen) return null;
-
-  const getSortLabel = () => {
-    switch (sortBy) {
-      case 'manual':
-        return 'Manual';
-      case 'modified':
-        return 'Date modified';
-      case 'title':
-        return 'Title';
-      default:
-        return 'Manual';
-    }
-  };
+  const sortLabel = SORT_OPTIONS.find((o) => o.id === sortBy)?.label ?? 'Manual';
 
   return (
-    <ul
-      ref={menuRef}
-      className="lmenu"
+    <Menu
+      isOpen={isOpen}
+      onClose={onClose}
+      menuId="notes-pane-menu"
       style={{
         position: 'absolute',
         top: 44,
@@ -108,28 +77,16 @@ export const NotesPaneMenu: React.FC<NotesPaneMenuProps> = ({
         padding: 'var(--s-2)',
         listStyle: 'none'
       }}
-      onClick={(e) => e.stopPropagation()}
     >
-      {/* 1. Sort by item with submenu toggle */}
+      {/* 1. Sort by: opens the choices below it, and stays open */}
       <li
         className="vi"
-        style={{
-          cursor: 'pointer',
-          position: 'relative',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          height: 32,
-          padding: '0 8px',
-          borderRadius: 8
-        }}
+        style={{ ...ROW_STYLE, cursor: 'pointer', position: 'relative' }}
         onClick={() => setShowSortSubmenu((s) => !s)}
       >
         <span className="vn">Sort by</span>
         <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-          <span style={{ fontSize: 'var(--fs-small)', color: 'var(--tx3)' }}>
-            {getSortLabel()}
-          </span>
+          <span style={{ fontSize: 'var(--fs-small)', color: 'var(--tx3)' }}>{sortLabel}</span>
           <ChevronRightIcon
             style={{
               width: 14,
@@ -142,220 +99,39 @@ export const NotesPaneMenu: React.FC<NotesPaneMenuProps> = ({
         </div>
       </li>
 
-      {/* Submenu for Sort Options */}
       {showSortSubmenu && (
-        <div
-          style={{
-            paddingLeft: 12,
-            marginBottom: 4,
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 2
-          }}
-        >
-          <li
-            className="vi"
-            style={{
-              cursor: 'pointer',
-              height: 28,
-              padding: '0 8px',
-              borderRadius: 6,
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between'
-            }}
-            onClick={() => {
-              onSortByChange('manual');
-              setShowSortSubmenu(false);
-            }}
-          >
-            <span className="vn" style={{ fontSize: 'var(--fs-small)' }}>Manual</span>
-            <span className={`ck ${sortBy === 'manual' ? 'on' : ''}`}>
-              <CheckIcon />
-            </span>
-          </li>
-          <li
-            className="vi"
-            style={{
-              cursor: 'pointer',
-              height: 28,
-              padding: '0 8px',
-              borderRadius: 6,
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between'
-            }}
-            onClick={() => {
-              onSortByChange('modified');
-              setShowSortSubmenu(false);
-            }}
-          >
-            <span className="vn" style={{ fontSize: 'var(--fs-small)' }}>Date modified</span>
-            <span className={`ck ${sortBy === 'modified' ? 'on' : ''}`}>
-              <CheckIcon />
-            </span>
-          </li>
-          <li
-            className="vi"
-            style={{
-              cursor: 'pointer',
-              height: 28,
-              padding: '0 8px',
-              borderRadius: 6,
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between'
-            }}
-            onClick={() => {
-              onSortByChange('title');
-              setShowSortSubmenu(false);
-            }}
-          >
-            <span className="vn" style={{ fontSize: 'var(--fs-small)' }}>Title</span>
-            <span className={`ck ${sortBy === 'title' ? 'on' : ''}`}>
-              <CheckIcon />
-            </span>
-          </li>
+        <div style={{ paddingLeft: 12, marginBottom: 4, display: 'flex', flexDirection: 'column', gap: 2 }}>
+          {SORT_OPTIONS.map((option) => (
+            <li
+              key={option.id}
+              className="vi"
+              style={{ ...ROW_STYLE, height: 28, borderRadius: 6, cursor: 'pointer' }}
+              onClick={() => {
+                onSortByChange(option.id);
+                setShowSortSubmenu(false);
+              }}
+            >
+              <span className="vn" style={{ fontSize: 'var(--fs-small)' }}>{option.label}</span>
+              <span className={`ck ${sortBy === option.id ? 'on' : ''}`}>
+                <CheckIcon />
+              </span>
+            </li>
+          ))}
         </div>
       )}
 
-      {/* 2. Show sort icon */}
-      <li
-        className="vi"
-        style={{
-          cursor: 'pointer',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          height: 32,
-          padding: '0 8px',
-          borderRadius: 8
-        }}
-        onClick={onToggleShowSortIcon}
-      >
-        <span className="vn">Show sort icon</span>
-        <span className={`ck ${showSortIcon ? 'on' : ''}`}>
-          <CheckIcon />
-        </span>
-      </li>
+      {/* 2 to 5. The four Show settings: a choice switches it and the menu stays open */}
+      <MenuItem label="Show sort icon" checked={showSortIcon} keepOpen onSelect={onToggleShowSortIcon} style={ROW_STYLE} />
+      <MenuItem label="Show previews" checked={showPreviews} keepOpen onSelect={onToggleShowPreviews} style={ROW_STYLE} />
+      <MenuItem label="Show dates" checked={showDates} keepOpen onSelect={onToggleShowDates} style={ROW_STYLE} />
+      <MenuItem label="Show images" checked={showImages} keepOpen onSelect={onToggleShowImages} style={ROW_STYLE} />
 
-      {/* 3. Show previews */}
-      <li
-        className="vi"
-        style={{
-          cursor: 'pointer',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          height: 32,
-          padding: '0 8px',
-          borderRadius: 8
-        }}
-        onClick={onToggleShowPreviews}
-      >
-        <span className="vn">Show previews</span>
-        <span className={`ck ${showPreviews ? 'on' : ''}`}>
-          <CheckIcon />
-        </span>
-      </li>
+      <MenuDivider style={{ margin: '6px 0' }} />
 
-      {/* 4. Show dates */}
-      <li
-        className="vi"
-        style={{
-          cursor: 'pointer',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          height: 32,
-          padding: '0 8px',
-          borderRadius: 8
-        }}
-        onClick={onToggleShowDates}
-      >
-        <span className="vn">Show dates</span>
-        <span className={`ck ${showDates ? 'on' : ''}`}>
-          <CheckIcon />
-        </span>
-      </li>
-
-      {/* 5. Show images */}
-      <li
-        className="vi"
-        style={{
-          cursor: 'pointer',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          height: 32,
-          padding: '0 8px',
-          borderRadius: 8
-        }}
-        onClick={onToggleShowImages}
-      >
-        <span className="vn">Show images</span>
-        <span className={`ck ${showImages ? 'on' : ''}`}>
-          <CheckIcon />
-        </span>
-      </li>
-
-      {/* Divider */}
-      <li className="vmd" style={{ height: 1, margin: '6px 0', backgroundColor: 'var(--line)' }} />
-
-      {/* 6. New folder */}
-      <li
-        className="vi"
-        style={{
-          cursor: 'pointer',
-          height: 32,
-          padding: '0 8px',
-          borderRadius: 8
-        }}
-        onClick={() => {
-          onClose();
-          onNewFolder();
-        }}
-      >
-        <span className="vn">New folder</span>
-      </li>
-
-      {/* 7. Import notes */}
-      {onImportNotes && (
-        <li
-          className="vi"
-          style={{
-            cursor: 'pointer',
-            height: 32,
-            padding: '0 8px',
-            borderRadius: 8
-          }}
-          onClick={() => {
-            onClose();
-            onImportNotes();
-          }}
-        >
-          <span className="vn">Import notes...</span>
-        </li>
-      )}
-
-      {/* 8. Import folder */}
-      {onImportFolder && (
-        <li
-          className="vi"
-          style={{
-            cursor: 'pointer',
-            height: 32,
-            padding: '0 8px',
-            borderRadius: 8
-          }}
-          onClick={() => {
-            onClose();
-            onImportFolder();
-          }}
-        >
-          <span className="vn">Import folder...</span>
-        </li>
-      )}
-    </ul>
+      {/* 6 to 8. Actions: a choice closes the menu */}
+      <MenuItem label="New folder" onSelect={onNewFolder} style={ROW_STYLE} />
+      {onImportNotes && <MenuItem label="Import notes..." onSelect={onImportNotes} style={ROW_STYLE} />}
+      {onImportFolder && <MenuItem label="Import folder..." onSelect={onImportFolder} style={ROW_STYLE} />}
+    </Menu>
   );
 };

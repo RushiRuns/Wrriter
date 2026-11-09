@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { onMenusClosed } from './menu/menu-manager';
 import type { IndexTagCount } from '../../shared/ipc/contracts';
 import {
   buildTagTree,
@@ -95,11 +96,11 @@ export const TagTree: React.FC<TagTreeProps> = ({
 
     window.addEventListener('click', handleOutside);
     window.addEventListener('keydown', handleKeyDown);
-    window.addEventListener('wrriter:close-all-menus', handleCloseAll);
+    const stopMenusClosed = onMenusClosed(handleCloseAll);
     return () => {
       window.removeEventListener('click', handleOutside);
       window.removeEventListener('keydown', handleKeyDown);
-      window.removeEventListener('wrriter:close-all-menus', handleCloseAll);
+      stopMenusClosed();
     };
   }, [actionModal]);
 

@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
+import { closeAllMenus } from './menu/menu-manager';
 import { commandRegistry, type CommandMatch } from '../palette/command-registry';
 
 export interface CommandPaletteProps {
@@ -27,7 +28,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose 
     if (isOpen) {
       setQuery('');
       setSelectedIndex(0);
-      window.dispatchEvent(new CustomEvent('wrriter:close-all-menus'));
+      closeAllMenus();
       setTimeout(() => {
         inputRef.current?.focus();
       }, 0);

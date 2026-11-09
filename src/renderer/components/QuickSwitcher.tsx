@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
+import { closeAllMenus } from './menu/menu-manager';
 import {
   matchQuickSwitcher,
   type QuickSwitcherItem,
@@ -35,7 +36,7 @@ export const QuickSwitcher: React.FC<QuickSwitcherProps> = ({
     if (isOpen) {
       setQuery('');
       setSelectedIndex(0);
-      window.dispatchEvent(new CustomEvent('wrriter:close-all-menus'));
+      closeAllMenus();
 
       void (async () => {
         if (window.wrriter?.index?.getTitleList) {

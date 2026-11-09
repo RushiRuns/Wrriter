@@ -6,6 +6,7 @@ import {
   filterSlashItems,
   type SlashMenuItem
 } from '../../src/renderer/editor/extensions/slash-menu-items';
+import { openMenu, resetMenuManager } from '../../src/renderer/components/menu/menu-manager';
 
 // Test schema matching TipTap nodes and marks
 const testSchema = new Schema({
@@ -326,18 +327,15 @@ describe('UI Slice 4: Menus, Slash Menu, and Floating Toolbar', () => {
   });
 
   describe('Universal Menu Rules: One Menu Open at a Time', () => {
-    it('dispatches wrriter:close-all-menus so opening any menu closes all others', () => {
-      let openMenu: string | null = 'vault-menu';
+    it('opening any menu closes the one that was open', () => {
+      resetMenuManager();
+      const closeVault = vi.fn();
+      openMenu('vault-menu', closeVault);
 
-      const handleCloseAll = (e: CustomEvent<{ except?: string }>) => {
-        if (e.detail?.except !== openMenu) {
-          openMenu = null;
-        }
-      };
+      // When the editor menu opens, the vault menu is closed
+      openMenu('editor-menu', vi.fn());
 
-      // When editor menu opens, dispatch close all except 'editor-menu'
-      handleCloseAll(new CustomEvent('wrriter:close-all-menus', { detail: { except: 'editor-menu' } }));
-      expect(openMenu).toBeNull(); // Vault menu was closed!
+      expect(closeVault).toHaveBeenCalledTimes(1);
     });
   });
 });

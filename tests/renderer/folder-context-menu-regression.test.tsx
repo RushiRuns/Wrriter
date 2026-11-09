@@ -20,8 +20,8 @@ describe('Folder Context Menu Close-All Collision Regression', () => {
       'utf-8'
     );
 
-    // handleCloseAll listener must exempt folder-context-menu
-    expect(folderTreeSource).toContain("customEvent.detail?.except !== 'folder-context-menu'");
-    expect(folderTreeSource).toContain("customEvent.detail?.except !== 'context-menu'");
+    // handleCloseAll (an onMenusClosed listener) must exempt folder-context-menu
+    expect(folderTreeSource).toContain("except !== 'folder-context-menu'");
+    expect(folderTreeSource).toContain("except !== 'context-menu'");
   });
 });

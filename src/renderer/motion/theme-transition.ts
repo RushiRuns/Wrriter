@@ -1,4 +1,4 @@
-import { DURATION_FAST } from './index';
+import { DURATION_FAST, isReducedMotionActive } from './index';
 
 /**
  * Cross-fade transition helper for theme and accent changes across the window at Slow.
@@ -21,6 +21,12 @@ const THEME_SYNC_CHANNEL_NAME = 'wrriter:theme-sync';
  */
 export async function crossFadeTransition(updateFn: () => void | Promise<void>): Promise<void> {
   if (typeof document === 'undefined') {
+    await updateFn();
+    return;
+  }
+
+  // Reduced motion (the user's setting, or Windows when the setting follows it): change at once
+  if (isReducedMotionActive()) {
     await updateFn();
     return;
   }

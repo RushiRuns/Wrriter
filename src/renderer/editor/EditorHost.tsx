@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
+import { onMenusClosed } from '../components/menu/menu-manager';
 import { flushSync } from 'react-dom';
 import { Extension } from '@tiptap/core';
 import { Editor } from '@tiptap/core';
@@ -2347,12 +2348,11 @@ export const EditorHost: React.FC<EditorHostProps> = ({
       ['wrriter:turn-into-task-list', () => (editorRef.current?.chain().focus() as any)?.toggleTaskList().run()]
     ];
 
-    const handleCloseAllMenus = (e: Event) => {
-      const customEvent = e as CustomEvent<{ except?: string }>;
-      if (customEvent.detail?.except !== 'slash-menu') setSlashMenuState(null);
-      if (customEvent.detail?.except !== 'floating-toolbar') setFloatingToolbarState(null);
-      if (customEvent.detail?.except !== 'tab-context-menu') setTabContextMenu(null);
-      if (customEvent.detail?.except !== 'file-chip-menu') setFileChipContextMenu(null);
+    const handleCloseAllMenus = (except?: string) => {
+      if (except !== 'slash-menu') setSlashMenuState(null);
+      if (except !== 'floating-toolbar') setFloatingToolbarState(null);
+      if (except !== 'tab-context-menu') setTabContextMenu(null);
+      if (except !== 'file-chip-menu') setFileChipContextMenu(null);
     };
 
     const handleCloseTabCmd = () => {
@@ -2410,7 +2410,7 @@ export const EditorHost: React.FC<EditorHostProps> = ({
     window.addEventListener('wrriter:fold-all', handleFoldAll);
     window.addEventListener('wrriter:unfold-all', handleUnfoldAll);
     window.addEventListener('wrriter:unfold-at', handleUnfoldAt);
-    window.addEventListener('wrriter:close-all-menus', handleCloseAllMenus);
+    const stopMenusClosed = onMenusClosed(handleCloseAllMenus);
     window.addEventListener('wrriter:close-tab', handleCloseTabCmd);
     window.addEventListener('wrriter:close-other-tabs', handleCloseOthersCmd);
     window.addEventListener('wrriter:close-tabs-to-right', handleCloseRightCmd);
@@ -2427,7 +2427,7 @@ export const EditorHost: React.FC<EditorHostProps> = ({
       window.removeEventListener('wrriter:fold-all', handleFoldAll);
       window.removeEventListener('wrriter:unfold-all', handleUnfoldAll);
       window.removeEventListener('wrriter:unfold-at', handleUnfoldAt);
-      window.removeEventListener('wrriter:close-all-menus', handleCloseAllMenus);
+      stopMenusClosed();
       window.removeEventListener('wrriter:close-tab', handleCloseTabCmd);
       window.removeEventListener('wrriter:close-other-tabs', handleCloseOthersCmd);
       window.removeEventListener('wrriter:close-tabs-to-right', handleCloseRightCmd);

@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { ContextMenu, type ContextMenuItem } from '../../src/renderer/components/menu/ContextMenu';
+import { openMenu, onMenusClosed, resetMenuManager } from '../../src/renderer/components/menu/menu-manager';
 import type { FolderNode, NoteListItem } from '../../src/shared/ipc';
 
 describe('Note List Context Menu (M2)', () => {
@@ -161,39 +162,28 @@ describe('Note List Context Menu (M2)', () => {
   });
 
   describe('Universal Mutual Exclusion & Dismissal', () => {
-    it('dispatches wrriter:close-all-menus with note-context-menu detail when opened', () => {
-      const events: CustomEvent[] = [];
-      const listener = (e: Event) => events.push(e as CustomEvent);
-      window.addEventListener('wrriter:close-all-menus', listener);
+    it('opening the note context menu closes the other menus and keeps itself open', () => {
+      resetMenuManager();
+      const closed: string[] = [];
+      for (const id of ['editor-menu', 'notes-pane-menu', 'vault-menu']) {
+        openMenu(id, () => closed.push(id));
+      }
+      const closeNoteMenu = vi.fn();
 
-      window.dispatchEvent(new CustomEvent('wrriter:close-all-menus', { detail: { except: 'note-context-menu' } }));
+      openMenu('note-context-menu', closeNoteMenu);
 
-      expect(events.length).toBe(1);
-      expect(events[0].detail?.except).toBe('note-context-menu');
-
-      window.removeEventListener('wrriter:close-all-menus', listener);
+      expect(closed.sort()).toEqual(['editor-menu', 'notes-pane-menu', 'vault-menu']);
+      expect(closeNoteMenu).not.toHaveBeenCalled(); // Stays open!
     });
 
-    it('closes other menus when note-context-menu event is dispatched', () => {
-      let editorMenuOpen = true;
-      let notesMenuOpen = true;
-      let vaultMenuOpen = true;
-      let noteContextMenuOpen = true;
+    it('tells the rows and trees that menus were closed, except for their own menu', () => {
+      const except: Array<string | undefined> = [];
+      const stop = onMenusClosed((e) => except.push(e));
 
-      const handleCloseAllMenus = (e: CustomEvent<{ except?: string }>) => {
-        if (e.detail?.except !== 'editor-menu') editorMenuOpen = false;
-        if (e.detail?.except !== 'note-context-menu' && e.detail?.except !== 'context-menu') noteContextMenuOpen = false;
-        if (e.detail?.except !== 'notes-pane-menu') notesMenuOpen = false;
-        if (e.detail?.except !== 'vault-menu') vaultMenuOpen = false;
-      };
+      openMenu('note-context-menu', vi.fn());
 
-      // When note context menu opens
-      handleCloseAllMenus(new CustomEvent('wrriter:close-all-menus', { detail: { except: 'note-context-menu' } }));
-
-      expect(editorMenuOpen).toBe(false);
-      expect(notesMenuOpen).toBe(false);
-      expect(vaultMenuOpen).toBe(false);
-      expect(noteContextMenuOpen).toBe(true); // Stays open!
+      expect(except).toEqual(['note-context-menu']);
+      stop();
     });
   });
 

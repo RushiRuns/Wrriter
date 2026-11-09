@@ -15,6 +15,8 @@ export interface WindowFactoryOptions {
   showOnReady?: boolean;
 }
 
+import { applyEnglishSpellChecker } from '../platform/spellcheck';
+
 let sessionSecurityConfigured = false;
 
 /**
@@ -25,6 +27,9 @@ export function configureSessionSecurity(): void {
   sessionSecurityConfigured = true;
 
   const defaultSession = session.defaultSession;
+
+  // The spell checker is English, not whatever language the operating system uses
+  applyEnglishSpellChecker(defaultSession);
 
   // 1. Deny every permission request (camera, microphone, geolocation, notifications, etc.)
   defaultSession.setPermissionRequestHandler((_webContents, _permission, callback) => {

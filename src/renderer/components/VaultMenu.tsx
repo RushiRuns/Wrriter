@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import type { VaultInfo, VaultListItem } from '../../shared/ipc';
 import { CheckmarkIcon, FolderAddIcon } from './icons';
 import { ContextMenu } from './menu/ContextMenu';
+import { openMenu } from './menu/menu-manager';
 
 export interface VaultMenuProps {
   isOpen: boolean;
@@ -64,16 +65,14 @@ export const VaultMenu: React.FC<VaultMenuProps> = ({
     }
   }, [isOpen]);
 
+  // Only one menu is open at a time: opening another one closes this one. A click outside is caught
+  // by the scrim below, so the menu manager is used for the "one at a time" rule only.
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
   useEffect(() => {
-    const handleCloseAll = (e: Event) => {
-      const customEvent = e as CustomEvent<{ except?: string }>;
-      if (customEvent.detail?.except !== 'vault-menu') {
-        onClose();
-      }
-    };
-    window.addEventListener('wrriter:close-all-menus', handleCloseAll);
-    return () => window.removeEventListener('wrriter:close-all-menus', handleCloseAll);
-  }, [onClose]);
+    if (!isOpen) return;
+    return openMenu('vault-menu', () => onCloseRef.current());
+  }, [isOpen]);
 
   useEffect(() => {
     const ask = (action: 'rename' | 'remove' | 'locate') => () => {

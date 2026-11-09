@@ -2644,6 +2644,23 @@
   animation-timing-function: var(--ease-move);
 }
 
+/* The cross-fade pseudo-elements sit on the page root, outside the .wr rules, so reduced motion
+   (Windows "Animation effects" off, unless the Motion setting is Full, or the setting Reduced)
+   has to reach them here */
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-reduced-motion="false"])::view-transition-group(*),
+  :root:not([data-reduced-motion="false"])::view-transition-old(*),
+  :root:not([data-reduced-motion="false"])::view-transition-new(*) {
+    animation-duration: var(--t-instant) !important;
+  }
+}
+
+:root[data-reduced-motion="true"]::view-transition-group(*),
+:root[data-reduced-motion="true"]::view-transition-old(*),
+:root[data-reduced-motion="true"]::view-transition-new(*) {
+  animation-duration: var(--t-instant) !important;
+}
+
 .wr-theme-fade-fallback,
 .wr-theme-fade-fallback * {
   transition: background-color var(--t-fast) var(--ease-move),
@@ -3020,17 +3037,15 @@
 }
 
 /* Active find match pulse at Fast 100 ms */
+/* The match is an inline span, which ignores transform, so the pulse is a ring that grows and fades */
 @keyframes wr-find-match-pulse {
   0% {
-    transform: scale(1);
     box-shadow: 0 0 0 0 var(--accent);
   }
   50% {
-    transform: scale(1.08);
-    box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 60%, transparent);
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 60%, transparent);
   }
   100% {
-    transform: scale(1);
     box-shadow: 0 0 0 0 transparent;
   }
 }

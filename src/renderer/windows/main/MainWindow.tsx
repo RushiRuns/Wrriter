@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo, Suspense } from 'react';
+import { onMenusClosed } from '../../components/menu/menu-manager';
 import { WindowShell } from '../../components/WindowShell';
 import {
   TrashTileIcon,
@@ -379,23 +380,22 @@ export const MainWindow: React.FC = () => {
         setMoveNoteModalTarget(null);
       }
     };
-    const handleCloseAllMenus = (e: Event) => {
-      const customEvent = e as CustomEvent<{ except?: string }>;
-      if (customEvent.detail?.except !== 'editor-menu') setEditorMenuOpen(false);
-      if (customEvent.detail?.except !== 'note-context-menu' && customEvent.detail?.except !== 'context-menu') setNoteContextMenu(null);
-      if (customEvent.detail?.except !== 'notes-pane-menu') setNotesMenuOpen(false);
-      if (customEvent.detail?.except !== 'vault-menu') setVaultMenuOpen(false);
+    const handleCloseAllMenus = (except?: string) => {
+      if (except !== 'editor-menu') setEditorMenuOpen(false);
+      if (except !== 'note-context-menu' && except !== 'context-menu') setNoteContextMenu(null);
+      if (except !== 'notes-pane-menu') setNotesMenuOpen(false);
+      if (except !== 'vault-menu') setVaultMenuOpen(false);
     };
 
     window.addEventListener('click', handleOutside);
     window.addEventListener('contextmenu', handleOutside);
     window.addEventListener('keydown', handleKey);
-    window.addEventListener('wrriter:close-all-menus', handleCloseAllMenus);
+    const stopMenusClosed = onMenusClosed(handleCloseAllMenus);
     return () => {
       window.removeEventListener('click', handleOutside);
       window.removeEventListener('contextmenu', handleOutside);
       window.removeEventListener('keydown', handleKey);
-      window.removeEventListener('wrriter:close-all-menus', handleCloseAllMenus);
+      stopMenusClosed();
     };
   }, []);
 

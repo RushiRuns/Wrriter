@@ -237,7 +237,7 @@ Each title starts with a ○ circle. Change it to ✅ when the issue is done. Ea
 
 ---
 
-### ○ 16. The command palette cannot run slash-menu or toolbar actions
+### ✅ 16. The command palette cannot run slash-menu or toolbar actions
 - **Category:** Hollow
 - **Effort & complexity:** Effort: Medium (1 to 2 days). Complexity: Low. Repetitive work: register every slash and toolbar item in the command registry and test the registry itself.
 - **Checklist:** L292

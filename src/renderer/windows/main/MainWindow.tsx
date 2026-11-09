@@ -39,6 +39,7 @@ import { CommandPalette } from '../../components/CommandPalette';
 import { QuickSwitcher } from '../../components/QuickSwitcher';
 import { SearchView } from '../../components/SearchView';
 import { commandRegistry, type Command } from '../../palette/command-registry';
+import { buildEditorPaletteCommands } from '../../palette/editor-commands';
 import { matchesShortcut } from '../../../shared/shortcuts';
 import { formatDefaultTitle, deriveFileNameFromTitle } from '../../../shared';
 import { mergeLinkTargets, createLinkLookup, type LinkTarget } from '../../editor/link-targets';
@@ -1268,6 +1269,14 @@ export const MainWindow: React.FC = () => {
   // Group notes into pinned and unpinned
   const pinnedNotes = notes.filter((n) => n.pinned);
   const unpinnedNotes = notes.filter((n) => !n.pinned);
+
+  // Every slash menu item and toolbar action is also a palette command. They act on the open
+  // note, so they are only offered while one is open.
+  useEffect(() => {
+    commandRegistry.registerBatch(
+      buildEditorPaletteCommands({ isEnabled: () => Boolean(selectedNotePathRef.current) })
+    );
+  }, []);
 
   // Command Registry Batch Registration
   useEffect(() => {

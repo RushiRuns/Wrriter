@@ -513,7 +513,7 @@ Each title starts with a ○ circle. Change it to ✅ when the issue is done. Ea
 
 ---
 
-### ○ 37. Quick capture: three edge-case bugs
+### ✅ 37. Quick capture: three edge-case bugs
 - **Category:** Partial
 - **Effort & complexity:** Effort: Small (1 day). Complexity: Low. Three small edge cases: empty path guard, flush before move, and attachment path from the final note location.
 - **Checklist:** L435, L462
@@ -526,6 +526,7 @@ Each title starts with a ○ circle. Change it to ✅ when the issue is done. Ea
   - No test covers drops in the capture or pop-out windows.
 - **Why it happens:** No guard for empty path, no flush step, and the relative path is computed from the empty note path.
 - **How to fix:** Guard the empty case, flush before the move, and compute attachment paths from the final note location.
+- **Done:** All four share one cause: a quick note has no path until its first save, and the window treated it as a note at the vault root and moved it without finishing the save. 1) `CaptureService.openInMainWindow` adds no tab and sends no "opened" message when it is given no path (it still shows the main window and closes the capture window). From the window, an empty note now shows the notice "There is nothing to open yet. Type something first." and nothing is sent (the request itself already refused an empty path, so the button did nothing without saying why). 2) "Open in main window" now asks the editor to save first and waits for it (`wrriter:flush-note` with a `pending` list, answered by `EditorHost` with `flushOpenTabs`), then reads the note's path, so text typed in the last second is in the file and a note that was never saved gets its path; if the save fails the note is not moved and a notice says so. The waiting autosave is cancelled by that flush, so it cannot save the note a second time as "Title 2". 3) `EditorHost` gives paste, drop and the chip actions (open, show in Explorer, copy) the path `Inbox/Quick note.md` for a quick note that is not saved yet, through `attachmentNotePath` in the new `renderer/editor/quick-capture.ts`, so the link is `../attachments/x.png`, the same as once the note is in `Inbox/`. 4) Tests: `tests/renderer/quick-capture-regression.test.ts` (new, includes drops in the capture window before and after the first save and in a pop-out window in a subfolder) and two tests in `tests/main/capture-service.test.ts` (one also ties the `Inbox` folder to what the service really does). Decision (Claude, not asked): an empty note shows a notice instead of closing the capture window or opening an empty main window. Not yet checked by hand: type, then press the button within a second; paste an image into a fresh capture and open it in the main window. Left as it was: an image link written before this fix stays `attachments/x.png` in an existing note.
 
 ---
 

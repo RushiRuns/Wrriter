@@ -28,6 +28,7 @@ import { WikilinkMark, WebLinkMark } from './extensions/links';
 import { MarkdownShortcutsExtension } from './extensions/markdown-shortcuts';
 import { PasteHandlerExtension } from './extensions/paste-handler';
 import { DropHandlerExtension } from './extensions/drop-handler';
+import { attachmentNotePath } from './quick-capture';
 import { FindReplaceExtension, findReplacePluginKey } from './extensions/find-replace-extension';
 import { HeadingFoldingExtension, headingFoldingPluginKey } from './extensions/heading-folding';
 import { KeyboardMoveExtension } from './extensions/keyboard-move';
@@ -924,10 +925,10 @@ export const EditorHost: React.FC<EditorHostProps> = ({
         WebLinkMark,
         MarkdownShortcutsExtension,
         PasteHandlerExtension.configure({
-          getActiveNotePath: () => activePathRef.current
+          getActiveNotePath: () => attachmentNotePath(activePathRef.current, isQuickCapture)
         }),
         DropHandlerExtension.configure({
-          getActiveNotePath: () => activePathRef.current,
+          getActiveNotePath: () => attachmentNotePath(activePathRef.current, isQuickCapture),
           onNotice: (msg) => onNoticeRef.current?.(msg),
           onRequestLargeFileConfirm: (fileName, sizeMb, onConfirm, onCancel) => {
             setConfirmLargeFile({
@@ -1147,7 +1148,7 @@ export const EditorHost: React.FC<EditorHostProps> = ({
               const node = $pos.node(d);
               if (node.type.name === 'fileChip') {
                 const pathAttr = (node.attrs['path'] as string) || '';
-                const notePath = activePathRef.current || '';
+                const notePath = attachmentNotePath(activePathRef.current, isQuickCapture);
                 if (pathAttr && window.wrriter?.attachment?.open) {
                   void window.wrriter.attachment.open({ notePath, path: pathAttr });
                 }
@@ -1309,7 +1310,18 @@ export const EditorHost: React.FC<EditorHostProps> = ({
 
     // Flush active or targeted note on demand (e.g. before drag-out to desktop)
     const handleFlushNote = (e: Event) => {
-      const customEvent = e as CustomEvent<{ path?: string }>;
+      const customEvent = e as CustomEvent<{ path?: string; pending?: Promise<boolean>[] }>;
+      // A caller that must wait (Open in main window) hands over a list; the save is added to it
+      const pending = customEvent.detail?.pending;
+      if (Array.isArray(pending)) {
+        // The waiting autosave holds the tab as it was before this save; it must not save the note a second time
+        if (autosaveTimeoutRef.current) {
+          clearTimeout(autosaveTimeoutRef.current);
+          autosaveTimeoutRef.current = null;
+        }
+        pending.push(flushOpenTabsRef.current().then(({ failed }) => failed.length === 0));
+        return;
+      }
       const targetPath = customEvent.detail?.path;
       for (const tab of tabsRef.current.values()) {
         if ((!targetPath || tab.path === targetPath) && tab.isDirty) {
@@ -2490,7 +2502,7 @@ export const EditorHost: React.FC<EditorHostProps> = ({
               isDisabled: fileChipContextMenu.missing,
               onClick: () => {
                 void window.wrriter?.attachment?.open?.({
-                  notePath: activePathRef.current || '',
+                  notePath: attachmentNotePath(activePathRef.current, isQuickCapture),
                   path: fileChipContextMenu.path
                 });
               }
@@ -2501,7 +2513,7 @@ export const EditorHost: React.FC<EditorHostProps> = ({
               isDisabled: fileChipContextMenu.missing,
               onClick: () => {
                 void window.wrriter?.attachment?.showInExplorer?.({
-                  notePath: activePathRef.current || '',
+                  notePath: attachmentNotePath(activePathRef.current, isQuickCapture),
                   path: fileChipContextMenu.path
                 });
               }
@@ -2514,7 +2526,7 @@ export const EditorHost: React.FC<EditorHostProps> = ({
                 // The file itself goes on the clipboard, so it can be pasted into File Explorer
                 void window.wrriter?.attachment
                   ?.copyToClipboard?.({
-                    notePath: activePathRef.current || '',
+                    notePath: attachmentNotePath(activePathRef.current, isQuickCapture),
                     path: fileChipContextMenu.path
                   })
                   .then((res: any) => {

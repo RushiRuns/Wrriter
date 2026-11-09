@@ -339,28 +339,33 @@ export class CaptureService {
     const targetVault = await this.resolveTargetVault();
     if (!targetVault) return err({ kind: 'vaultUnavailable' });
 
-    // 1. Update first paint state so when main window opens or focuses, note is in tabs
-    const firstPaint = await this.appDataStore.getFirstPaintState(targetVault.id);
-    const openTabs = firstPaint?.openTabs ? [...firstPaint.openTabs] : [];
-    if (!openTabs.includes(notePath)) {
-      openTabs.push(notePath);
+    // 1. Update first paint state so when main window opens or focuses, note is in tabs.
+    // A capture that was never saved (empty) has no note to open, so no tab is added for it.
+    if (notePath) {
+      const firstPaint = await this.appDataStore.getFirstPaintState(targetVault.id);
+      const openTabs = firstPaint?.openTabs ? [...firstPaint.openTabs] : [];
+      if (!openTabs.includes(notePath)) {
+        openTabs.push(notePath);
+      }
+      await this.appDataStore.saveFirstPaintState(targetVault.id, {
+        openTabs,
+        activeTabPath: notePath,
+        firstPageNotes: firstPaint?.firstPageNotes ?? [],
+        ...(firstPaint?.tabHistories ? { tabHistories: firstPaint.tabHistories } : {})
+      });
     }
-    await this.appDataStore.saveFirstPaintState(targetVault.id, {
-      openTabs,
-      activeTabPath: notePath,
-      firstPageNotes: firstPaint?.firstPageNotes ?? [],
-      ...(firstPaint?.tabHistories ? { tabHistories: firstPaint.tabHistories } : {})
-    });
 
     // 2. Open / focus main window
     const mainWin = await this.windowService.createMainWindow();
     mainWin.show();
     mainWin.focus();
-    mainWin.webContents.send('note:opened-in-main', { path: notePath });
+    if (notePath) {
+      mainWin.webContents.send('note:opened-in-main', { path: notePath });
 
-    // Notify custom handler or renderer
-    if (this.onOpenNoteInMain) {
-      this.onOpenNoteInMain(notePath);
+      // Notify custom handler or renderer
+      if (this.onOpenNoteInMain) {
+        this.onOpenNoteInMain(notePath);
+      }
     }
 
     // 3. Close quick capture window

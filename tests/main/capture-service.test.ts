@@ -7,6 +7,7 @@ import { CaptureService } from '../../src/main/services/capture-service';
 import { AppDataStore } from '../../src/main/store/app-data-store';
 import { SafeWriter } from '../../src/main/services/safe-writer';
 import { IpcRouter } from '../../src/main/ipc/router';
+import { QUICK_CAPTURE_FOLDER } from '../../src/renderer/editor/quick-capture';
 
 vi.mock('electron', () => {
   class MockWebContents {
@@ -281,6 +282,32 @@ describe('CaptureService (M4 Quick Capture & Pop-Out)', () => {
 
       const firstPaint = await appDataStore.getFirstPaintState('vault-1');
       expect(firstPaint?.tabHistories).toEqual(histories);
+    });
+
+    it('openInMainWindow with no note path adds no empty tab, and still shows the main window', async () => {
+      await appDataStore.saveFirstPaintState('vault-1', {
+        openTabs: ['Notes/B.md'],
+        activeTabPath: 'Notes/B.md',
+        firstPageNotes: []
+      });
+      const captureWin = await captureService.openQuickCapture();
+
+      const res = await captureService.openInMainWindow('');
+
+      expect(res.ok).toBe(true);
+      const firstPaint = await appDataStore.getFirstPaintState('vault-1');
+      expect(firstPaint?.openTabs).toEqual(['Notes/B.md']);
+      expect(firstPaint?.activeTabPath).toBe('Notes/B.md');
+      expect(captureWin.close).toHaveBeenCalled();
+    });
+
+    it('a new quick note is created in the folder the editor assumes for its attachments', async () => {
+      const res = await captureService.saveQuickNote('# Idea\n\nText.');
+
+      expect(res.ok).toBe(true);
+      if (res.ok) {
+        expect(path.posix.dirname(res.value.path)).toBe(QUICK_CAPTURE_FOLDER);
+      }
     });
 
     it('supports multiple pop-out windows (one per note)', async () => {

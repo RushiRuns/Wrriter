@@ -3,6 +3,7 @@ import { EditorHost } from '../../editor/EditorHost';
 import { PinIcon, PopOutIcon, CloseIcon } from '../../components/icons';
 import { Notice } from '../../components/Notice';
 import { subscribeThemeSync, applyMotionSetting, isReducedMotionActive } from '../../motion';
+import { openCaptureInMainWindow } from '../../editor/quick-capture';
 
 export const CaptureWindow: React.FC = () => {
   // Query parameters from window creation
@@ -144,10 +145,19 @@ export const CaptureWindow: React.FC = () => {
 
   // Open in main window
   const handleOpenInMainWindow = async () => {
-    const targetPath = notePathRef.current;
-    if (window.wrriter?.capture?.openInMainWindow) {
-      await window.wrriter.capture.openInMainWindow({ path: targetPath });
-    }
+    await openCaptureInMainWindow({
+      // The editor saves the text typed in the last second, and the note's path is known after that
+      flush: async () => {
+        const pending: Promise<boolean>[] = [];
+        window.dispatchEvent(new CustomEvent('wrriter:flush-note', { detail: { pending } }));
+        return (await Promise.all(pending)).every(Boolean);
+      },
+      getPath: () => notePathRef.current,
+      open: async (path) => {
+        await window.wrriter?.capture?.openInMainWindow?.({ path });
+      },
+      onNotice: (message) => setNoticeMessage(message)
+    });
   };
 
   const dragStyle = { WebkitAppRegion: 'drag' } as React.CSSProperties;

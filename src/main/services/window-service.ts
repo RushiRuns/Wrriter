@@ -697,6 +697,16 @@ export class WindowService {
         : err({ kind: 'vaultUnavailable' })
     );
 
+    this.ipcRouter.register('attachment.copyToClipboard', async (args) =>
+      this.activeVault
+        ? this.attachmentService.copyAttachmentFile(
+            this.activeVault.path,
+            args.notePath,
+            args.path
+          )
+        : err({ kind: 'vaultUnavailable' })
+    );
+
     this.ipcRouter.register('attachment.showInExplorer', async (args) =>
       this.activeVault
         ? this.attachmentService.showInExplorer(

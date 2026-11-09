@@ -1,4 +1,25 @@
 import { Node, mergeAttributes } from '@tiptap/core';
+import { formatFileSize, getFileTypeBadge } from '../../../shared/domain/attachments';
+
+/**
+ * The attributes of a chip for a file that was just saved by a drop: the size as text and the type
+ * badge of the file, so the chip is complete from the start and does not wait for a tab reload.
+ */
+export function fileChipAttrsFor(saved: { fileName: string; relativePath: string; size: number }): {
+  name: string;
+  path: string;
+  size: string;
+  fileType: string;
+  missing: boolean;
+} {
+  return {
+    name: saved.fileName,
+    path: saved.relativePath,
+    size: formatFileSize(saved.size),
+    fileType: getFileTypeBadge(saved.fileName),
+    missing: false
+  };
+}
 
 export const FileChipNode = Node.create({
   name: 'fileChip',
@@ -46,10 +67,14 @@ export const FileChipNode = Node.create({
   },
 
   renderHTML({ node, HTMLAttributes }) {
-    const name = (node.attrs['name'] as string) || 'Attachment';
-    const path = (node.attrs['path'] as string) || '';
-    const size = (node.attrs['size'] as string) || '';
-    const fileType = ((node.attrs['fileType'] as string) || 'FILE').toUpperCase();
+    // Only text can be drawn: ProseMirror throws on anything else, such as a number. A number is a
+    // size in bytes, shown in readable units; any other odd value is left out.
+    const text = (value: unknown, fallback: string): string => (typeof value === 'string' && value ? value : fallback);
+    const rawSize = node.attrs['size'];
+    const name = text(node.attrs['name'], 'Attachment');
+    const path = text(node.attrs['path'], '');
+    const size = typeof rawSize === 'number' ? formatFileSize(rawSize) : text(rawSize, '');
+    const fileType = text(node.attrs['fileType'], 'FILE').toUpperCase();
     const missing = Boolean(node.attrs['missing']);
 
     const typeColor =

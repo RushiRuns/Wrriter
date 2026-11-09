@@ -7,6 +7,7 @@ import { htmlToCleanMarkdown } from './paste-handler';
 import { parseBrowserImageDrop, parseBrowserLinkDrop } from '../../../shared/domain/drag-drop';
 import { isInlineImageExtension } from '../../../shared/domain/attachments';
 import { insertWikilink } from './wikilink-suggest';
+import { fileChipAttrsFor } from './file-chip';
 
 export interface DropHandlerOptions {
   getActiveNotePath?: (() => string | null) | undefined;
@@ -605,12 +606,7 @@ export const DropHandlerExtension = Extension.create<DropHandlerOptions>({
                           const fchipType = view.state.schema.nodes['fileChip'];
                           if (fchipType) {
                             nodesToInsert.push(
-                              fchipType.create({
-                                name: saved.fileName,
-                                path: saved.relativePath,
-                                size: saved.size,
-                                missing: false
-                              })
+                              fchipType.create(fileChipAttrsFor(saved))
                             );
                           }
                         }

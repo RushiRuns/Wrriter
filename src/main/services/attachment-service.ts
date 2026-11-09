@@ -69,7 +69,29 @@ function hashFile(fullPath: string): Promise<string> {
   });
 }
 
+/**
+ * Puts a file on the Windows clipboard as a file, so it can be pasted into File Explorer, the
+ * desktop or an email. Windows accepts a file on the clipboard only through its own mechanism, so
+ * Windows PowerShell's Set-Clipboard does it. The path travels in the environment, never inside the
+ * command text, so no file name can change what the command does.
+ */
+function copyFileToWindowsClipboard(fullPath: string): Promise<void> {
+  if (process.platform !== 'win32') {
+    return Promise.reject(new Error('Copying a file is only supported on Windows'));
+  }
+  return new Promise((resolve, reject) => {
+    execFile(
+      'powershell.exe',
+      ['-NoProfile', '-NonInteractive', '-STA', '-Command', 'Set-Clipboard -LiteralPath $env:WRRITER_COPY_PATH'],
+      { env: { ...process.env, WRRITER_COPY_PATH: fullPath }, windowsHide: true },
+      (error) => (error ? reject(error) : resolve())
+    );
+  });
+}
+
 export interface AttachmentServiceOptions {
+  /** Puts a file on the clipboard as a file; replaced in tests */
+  readonly copyFileToClipboard?: ((fullPath: string) => Promise<void>) | undefined;
   /** Marks the attachments folder hidden on disk; replaced in tests */
   readonly hideFolder?: ((fullPath: string) => Promise<void>) | undefined;
   readonly safeWriter: SafeWriter;
@@ -82,11 +104,13 @@ export class AttachmentService {
   private readonly shellOpenPath: ((fullPath: string) => Promise<string>) | undefined;
   private readonly shellShowItemInFolder: ((fullPath: string) => void) | undefined;
   private readonly hideFolder: (fullPath: string) => Promise<void>;
+  private readonly copyFileToClipboard: (fullPath: string) => Promise<void>;
   /** Attachments folders already marked hidden by this service, so it is done once per vault */
   private readonly hiddenFolders = new Set<string>();
 
   constructor(options: AttachmentServiceOptions) {
     this.hideFolder = options.hideFolder ?? hideFolderOnWindows;
+    this.copyFileToClipboard = options.copyFileToClipboard ?? copyFileToWindowsClipboard;
     this.safeWriter = options.safeWriter;
     this.shellOpenPath = options.shellOpenPath;
     this.shellShowItemInFolder = options.shellShowItemInFolder;
@@ -278,6 +302,35 @@ export class AttachmentService {
       return ok(undefined);
     } catch (error: any) {
       return err({ kind: 'unexpected', message: error?.message || 'Failed to open attachment' });
+    }
+  }
+
+  /**
+   * Puts the attachment file on the clipboard, so it can be pasted into File Explorer, the desktop
+   * or an email. Only a file inside the vault is copied.
+   */
+  async copyAttachmentFile(
+    vaultRoot: string,
+    noteRelPath: string,
+    attachmentRef: string
+  ): Promise<Result<void>> {
+    const vaultRelPath = resolveAttachmentVaultPath(noteRelPath, attachmentRef);
+    const resolved = resolveInsideVault(vaultRoot, vaultRelPath);
+    if (!resolved.ok) return resolved;
+
+    const absPath = resolved.value;
+    try {
+      const stat = await fs.promises.stat(absPath);
+      if (!stat.isFile()) return err({ kind: 'notFound' });
+    } catch {
+      return err({ kind: 'notFound' });
+    }
+
+    try {
+      await this.copyFileToClipboard(absPath);
+      return ok(undefined);
+    } catch (error: any) {
+      return err({ kind: 'unexpected', message: error?.message || 'Failed to copy the file' });
     }
   }
 

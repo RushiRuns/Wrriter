@@ -139,6 +139,7 @@ const api: WrriterApi = {
     getInfo: (args) => invoke('attachment.getInfo', args),
     open: (args) => invoke('attachment.open', args),
     showInExplorer: (args) => invoke('attachment.showInExplorer', args),
+    copyToClipboard: (args) => invoke('attachment.copyToClipboard', args),
     inspectPath: (args) => invoke('attachment.inspectPath', args),
     saveDroppedFile: (args) => invoke('attachment.saveDroppedFile', args),
     importDroppedPath: (args) => invoke('attachment.importDroppedPath', args),

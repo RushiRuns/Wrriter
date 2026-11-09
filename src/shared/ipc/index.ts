@@ -137,6 +137,7 @@ export interface WrriterApi {
     getInfo(args: import('./contracts').AttachmentGetInfoArgs): Promise<Result<import('./contracts').AttachmentGetInfoResult>>;
     open(args: import('./contracts').AttachmentOpenArgs): Promise<Result<void>>;
     showInExplorer(args: import('./contracts').AttachmentShowInExplorerArgs): Promise<Result<void>>;
+    copyToClipboard(args: import('./contracts').AttachmentCopyToClipboardArgs): Promise<Result<void>>;
     inspectPath(args: import('./contracts').AttachmentInspectPathArgs): Promise<Result<import('./contracts').AttachmentInspectPathResult>>;
     saveDroppedFile(args: import('./contracts').AttachmentSaveDroppedFileArgs): Promise<Result<import('./contracts').AttachmentSaveResult>>;
     importDroppedPath(args: import('./contracts').AttachmentImportDroppedPathArgs): Promise<Result<import('./contracts').AttachmentImportDroppedPathResult>>;

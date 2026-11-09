@@ -487,7 +487,7 @@ Each title starts with a ○ circle. Change it to ✅ when the issue is done. Ea
 
 ---
 
-### ○ 35. Dropped non-image files can break the editor, and "Copy" copies text
+### ✅ 35. Dropped non-image files can break the editor, and "Copy" copies text
 - **Category:** Partial
 - **Effort & complexity:** Effort: Small (half a day to 1 day). Complexity: Low. Convert size to a string, set `fileType` on creation and copy the real file instead of text.
 - **Checklist:** L448
@@ -496,6 +496,7 @@ Each title starts with a ○ circle. Change it to ✅ when the issue is done. Ea
 - **What happens:** A chip created by a drop gets a numeric `size` attribute. ProseMirror's `renderSpec` throws "Invalid array passed to renderSpec" on numbers (reproduced on a stub document), so dropping a non-image file may break rendering. **Code reading only. Verify live.** The `fileType` attribute is missing until a tab reload. "Copy" puts the markdown text `[name](path)` on the clipboard, not the file. Open, Show in Explorer, Remove and `File not found: name` do work.
 - **Why it happens:** `renderHTML` places a number as a DOM child, and the drag-drop test uses a mocked schema with no `renderHTML`.
 - **How to fix:** Convert size to a string in `renderHTML`, set `fileType` at creation, copy the real file, and test with the real schema.
+- **Done:** `FileChipNode.renderHTML` now only draws text: a number of bytes is shown in readable units (`15 KB`) and any other odd value is left out, so ProseMirror no longer throws "Invalid array passed to renderSpec". A chip made by a drop is built by `fileChipAttrsFor` (`file-chip.ts`), with the size as text and the type badge of the file (`PDF`, `DOC`...), so it is complete from the start and does not wait for a tab reload. "Copy" on a chip now puts the real file on the Windows clipboard, through a new read-only-style request `attachment.copyToClipboard` and `AttachmentService.copyAttachmentFile`, which only copies a file inside the vault and runs Windows PowerShell's `Set-Clipboard -LiteralPath` with the path passed in the environment, not in the command text; it is greyed out for a missing file, and a failure shows a plain notice. Decision (Krishna): copy the real file, which adds the capability of Wrriter starting Windows PowerShell for this one action. Tests: `tests/renderer/file-chip-render.test.ts` draws the real chip with the real schema through ProseMirror's own `renderSpec` (it reproduces the error before the fix), and `tests/main/attachment-copy-to-clipboard.test.ts`. Not yet checked by hand in Windows (paste the copied chip file into Explorer). Left as it was: pasting a file from the clipboard into a note is not part of this; the copied file pastes into Explorer, the desktop or an email.
 
 ---
 

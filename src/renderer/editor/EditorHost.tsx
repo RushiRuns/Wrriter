@@ -2509,10 +2509,19 @@ export const EditorHost: React.FC<EditorHostProps> = ({
             {
               id: 'copy',
               label: 'Copy',
+              isDisabled: fileChipContextMenu.missing,
               onClick: () => {
-                void navigator.clipboard?.writeText(
-                  `[${fileChipContextMenu.name}](${fileChipContextMenu.path})`
-                );
+                // The file itself goes on the clipboard, so it can be pasted into File Explorer
+                void window.wrriter?.attachment
+                  ?.copyToClipboard?.({
+                    notePath: activePathRef.current || '',
+                    path: fileChipContextMenu.path
+                  })
+                  .then((res: any) => {
+                    if (res && !res.ok) {
+                      onNoticeRef.current?.(`Could not copy "${fileChipContextMenu.name}". Use Show in File Explorer to copy it from there.`);
+                    }
+                  });
               }
             },
             { id: 'div-1', label: '', isDivider: true },

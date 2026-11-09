@@ -443,6 +443,12 @@ export interface AttachmentShowInExplorerArgs {
   readonly path: string;
 }
 
+/** Puts the attachment file on the Windows clipboard (Copy on a file chip) */
+export interface AttachmentCopyToClipboardArgs {
+  readonly notePath: string;
+  readonly path: string;
+}
+
 export interface NoteStartDragArgs {
   readonly path: string;
 }
@@ -586,6 +592,7 @@ export interface IpcChannelTable {
   'attachment.getInfo': { args: AttachmentGetInfoArgs; result: AttachmentGetInfoResult };
   'attachment.open': { args: AttachmentOpenArgs; result: void };
   'attachment.showInExplorer': { args: AttachmentShowInExplorerArgs; result: void };
+  'attachment.copyToClipboard': { args: AttachmentCopyToClipboardArgs; result: void };
   'attachment.inspectPath': { args: AttachmentInspectPathArgs; result: AttachmentInspectPathResult };
   'attachment.saveDroppedFile': { args: AttachmentSaveDroppedFileArgs; result: AttachmentSaveResult };
   'attachment.importDroppedPath': { args: AttachmentImportDroppedPathArgs; result: AttachmentImportDroppedPathResult };
@@ -986,6 +993,15 @@ export const IPC_VALIDATORS: { readonly [K in IpcChannel]: Validator<IpcChannelT
   },
 
   'attachment.open': (input: unknown): Result<AttachmentOpenArgs> => {
+    if (!isObject(input)) return err({ kind: 'validation', field: 'args', reason: 'expected object' });
+    const notePath = validateString('notePath', input['notePath'] ?? '');
+    if (!notePath.ok) return notePath;
+    const pathVal = validateNonEmptyString('path', input['path']);
+    if (!pathVal.ok) return pathVal;
+    return ok({ notePath: notePath.value, path: pathVal.value });
+  },
+
+  'attachment.copyToClipboard': (input: unknown): Result<AttachmentCopyToClipboardArgs> => {
     if (!isObject(input)) return err({ kind: 'validation', field: 'args', reason: 'expected object' });
     const notePath = validateString('notePath', input['notePath'] ?? '');
     if (!notePath.ok) return notePath;

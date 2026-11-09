@@ -130,7 +130,7 @@ Each title starts with a ○ circle. Change it to ✅ when the issue is done. Ea
 
 ---
 
-### ○ 8. The note list stops at 100 notes
+### ✅ 8. The note list stops at 100 notes
 - **Category:** Wrong
 - **Effort & complexity:** Effort: Large (3 to 5 days). Complexity: High. Cursor paging has to go through the database query, the IPC contract, the main service and the virtual list, plus COUNT queries for totals.
 - **Checklist:** L189, L352

@@ -13,6 +13,9 @@ import type { IndexClient } from './index-client';
 import { updateFrontmatter, formatCreatedDate } from '../../shared/domain/frontmatter';
 import { lightIndexNote } from '../../shared/markdown/light-index';
 
+/** Rows asked from the index per request when reading a whole note list. */
+const NOTE_LIST_PAGE_SIZE = 1000;
+
 export interface NoteServiceOptions {
   safeWriter?: SafeWriter | undefined;
   vaultReader?: VaultReader | undefined;
@@ -198,6 +201,45 @@ export class NoteService {
   }
 
   /**
+   * Reads every matching note from the index, one page at a time.
+   *
+   * The index returns at most 100 rows for a single request, so asking once silently dropped
+   * every note after the 100th. This continues after the last row of each page until a short
+   * page comes back. Pages are always read newest first by modified time: that column is never
+   * empty, so no row can fall between pages. The final order is set by listNotes.
+   */
+  private async getAllIndexedNotes(
+    folder: string | null,
+    tag: string | null
+  ): Promise<Result<any[]>> {
+    const client = this.indexClient;
+    if (!client) return ok([]);
+
+    const all: any[] = [];
+    let after: { path: string; sortVal: number } | null = null;
+
+    for (;;) {
+      const pageRes: Result<readonly any[]> = await client.getNotes({
+        folder: folder ?? undefined,
+        tag: tag ?? undefined,
+        sortBy: 'modified',
+        after,
+        limit: NOTE_LIST_PAGE_SIZE
+      });
+      if (!pageRes.ok) return pageRes;
+
+      const page = pageRes.value;
+      all.push(...page);
+      if (page.length < NOTE_LIST_PAGE_SIZE) break;
+
+      const last = page[page.length - 1];
+      after = { path: last.path, sortVal: last.mtime_ms ?? last.modified };
+    }
+
+    return ok(all);
+  }
+
+  /**
    * Lists notes for a specific folder or the entire vault, applying pins and sorting.
    * Reads from IndexWorker when available for instantaneous results, previews, thumbnails,
    * and sort by created/modified/title/manual (M3).
@@ -221,12 +263,7 @@ export class NoteService {
 
     // 1. Try reading from index worker if available
     if (this.indexClient) {
-      const indexSort = sortBy === 'manual' ? 'modified' : sortBy;
-      const indexRes = await this.indexClient.getNotes({
-        folder: folderFilter ?? undefined,
-        tag: tagFilter ?? undefined,
-        sortBy: indexSort
-      });
+      const indexRes = await this.getAllIndexedNotes(folderFilter, tagFilter);
 
       if (indexRes.ok && indexRes.value.length > 0) {
         const items: NoteListItem[] = indexRes.value.map((n: any) => {

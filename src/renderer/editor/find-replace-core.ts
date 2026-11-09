@@ -146,6 +146,17 @@ export function findMatchesInDoc(
 
     const protectedSpans = getProtectedSpansInText(blockText);
 
+    // In the editor a wikilink is its shown text carrying a `wikilink` mark, with no [[ ]] in
+    // the text, so the literal-bracket check above never sees it. Protect marked text too.
+    let markOffset = 0;
+    node.forEach((child) => {
+      const length = child.isText ? (child.text?.length ?? 0) : child.textContent.length;
+      if (length > 0 && child.marks.some((m) => m.type.name === 'wikilink')) {
+        protectedSpans.push({ start: markOffset, end: markOffset + length });
+      }
+      markOffset += length;
+    });
+
     // Fast path: single text child with no mark boundaries
     const isSingleTextChild = node.childCount === 1 && Boolean(node.firstChild?.isText);
 

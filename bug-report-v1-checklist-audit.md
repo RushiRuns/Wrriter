@@ -213,7 +213,7 @@ Each title starts with a ○ circle. Change it to ✅ when the issue is done. Ea
 
 ---
 
-### ○ 14. Replace all rewrites the text inside wikilinks
+### ✅ 14. Replace all rewrites the text inside wikilinks
 - **Category:** Wrong
 - **Effort & complexity:** Effort: Medium (1 day). Complexity: Medium. Detect the wikilink mark while matching and count those matches as skipped. The test also needs the real schema.
 - **Checklist:** L247

@@ -174,6 +174,14 @@ export class WindowService {
     return this.mainWindow;
   }
 
+  /**
+   * Tells every open window that the vault's folders may have changed on disk (a folder made,
+   * removed or renamed outside Wrriter), so the folder tree reads them again.
+   */
+  broadcastFoldersChanged(): void {
+    this.sendToAllWindows('folders:changed', null);
+  }
+
   /** Sends a message to every window that is still open */
   private sendToAllWindows(channel: string, payload: unknown): void {
     for (const win of BrowserWindow.getAllWindows()) {

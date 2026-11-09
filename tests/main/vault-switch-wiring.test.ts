@@ -24,7 +24,8 @@ const captured = vi.hoisted(() => ({
   linkServiceOptions: null as any,
   watcherCallbacks: null as any,
   handleActiveVaultChanged: vi.fn(async (_vault: unknown) => {}),
-  broadcastNotesChanged: vi.fn((_files: string[]) => {})
+  broadcastNotesChanged: vi.fn((_files: string[]) => {}),
+  broadcastFoldersChanged: vi.fn(() => {})
 }));
 
 vi.mock('electron', () => ({
@@ -49,12 +50,15 @@ vi.mock('../../src/main/services/window-service', () => ({
     }
     handleActiveVaultChanged = captured.handleActiveVaultChanged;
     broadcastNotesChanged = captured.broadcastNotesChanged;
+    broadcastFoldersChanged = captured.broadcastFoldersChanged;
     setOnSaveSettings() {}
     setGetHotkeyStatus() {}
   }
 }));
 
-vi.mock('../../src/main/services/watcher-adapter', () => ({
+vi.mock('../../src/main/services/watcher-adapter', async (importOriginal) => ({
+  // The real affectsFolderTree is used, so what is tested here is the real decision
+  ...(await importOriginal<typeof import('../../src/main/services/watcher-adapter')>()),
   WatcherAdapter: class {
     start = vi.fn();
     stop = vi.fn();
@@ -191,6 +195,31 @@ describe('Opening or switching a vault reaches the main process (production wiri
     captured.watcherCallbacks.onEvents([{ type: 'create', path: 'attachments/pic.png' }]);
 
     expect(captured.broadcastNotesChanged).not.toHaveBeenCalled();
+  });
+
+  it('tells the windows to read the folders again when a folder may have been made or removed', () => {
+    captured.broadcastFoldersChanged.mockClear();
+    captured.windowServiceOptions.watcherFactory(vaultA);
+
+    captured.watcherCallbacks.onEvents([
+      { type: 'update', path: 'Work/Plan.md' },
+      { type: 'create', path: 'Brand new folder' }
+    ]);
+
+    expect(captured.broadcastFoldersChanged).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not tell the windows about folders for notes, or for the attachments and dot folders', () => {
+    captured.broadcastFoldersChanged.mockClear();
+    captured.windowServiceOptions.watcherFactory(vaultA);
+
+    captured.watcherCallbacks.onEvents([
+      { type: 'update', path: 'Work/Plan.md' },
+      { type: 'create', path: 'attachments/pic.png' },
+      { type: 'create', path: '.stfolder/x' }
+    ]);
+
+    expect(captured.broadcastFoldersChanged).not.toHaveBeenCalled();
   });
 
   it('tells WindowService about the new vault when switching vaults', async () => {

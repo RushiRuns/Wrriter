@@ -398,7 +398,7 @@ Each title starts with a ○ circle. Change it to ✅ when the issue is done. Ea
 
 ---
 
-### ○ 28. Archive and Trash tiles do nothing, and the active tile does not slide
+### ✅ 28. Archive and Trash tiles do nothing, and the active tile does not slide
 - **Category:** Wrong
 - **Effort & complexity:** Effort: Small (half a day to 1 day). Complexity: Low. Hide the two tiles until decided, drive tiles from one array and add the sliding highlight.
 - **Checklist:** L184
@@ -407,10 +407,11 @@ Each title starts with a ○ circle. Change it to ✅ when the issue is done. Ea
 - **What happens:** Archive and Trash tiles are drawn, highlight on click, and do nothing, although the decision they wait on (open item 9) is still open. The active highlight fades per tile at 100 ms instead of sliding at Base. The tiles are six hand-copied buttons, not "a list in code".
 - **Why it happens:** Each button has its own background fade; there is no shared sliding element.
 - **How to fix:** Hide the two tiles until decided (or build them), drive tiles from one array, and add the sliding highlight.
+- **Done:** Decision (Krishna, open item 9): hide Archive and Trash until it is decided. The tiles now come from one list in code (`SIDEBAR_TILES` in `components/SidebarTiles.tsx`: Notes, Inbox, Tags, Search, still three to a row), and `MainWindow` draws them with `<SidebarTiles>` and one handler, `handleSelectTile`, instead of six copied buttons. The active highlight is a single element (`.tile-slider`) that slides to the active tile with a transform transition at Base on the Move curve; the active tile no longer paints its own fill. The Archive and Trash icons stay in `icons.tsx`, and a tile is added back as one more entry in the list once item 9 is decided. Tests: `tests/renderer/sidebar-tiles.test.tsx`. Not yet checked by hand in the app. Left as it was: with four tiles, Search sits alone on the second row.
 
 ---
 
-### ○ 29. The folder tree reads every folder in the vault every 2.5 seconds
+### ✅ 29. The folder tree reads every folder in the vault every 2.5 seconds
 - **Category:** Wrong
 - **Effort & complexity:** Effort: Medium (2 days). Complexity: Medium. Load one level at a time on expand and refresh from watcher events instead of polling.
 - **Checklist:** L185, L187, L207
@@ -419,6 +420,7 @@ Each title starts with a ○ circle. Change it to ✅ when the issue is done. Ea
 - **What happens:** "Children loaded only on expand" is true for drawing only. `listFolders` reads every directory in the vault recursively on each call, and it is called every 2.5 seconds. Outside changes appear through that poll and window focus, not the watcher.
 - **Why it happens:** The renderer polls instead of reacting to watcher events.
 - **How to fix:** Load one level on expand, and refresh from watcher events instead of polling.
+- **Done:** The 2.5 second timer in `MainWindow.tsx` is gone. Changes made outside Wrriter now arrive as events. The watcher callback in `main/index.ts` sends `folders:changed` when something that is not a note is created or deleted outside the dot folders and `attachments/` (`affectsFolderTree` in `watcher-adapter.ts`, `WindowService.broadcastFoldersChanged`, preload `folder.onChanged`), and the window reads the folders again after a short pause. When the index changes (`index:changed`) the window puts the counts from the index into the folders already on screen (`applyFolderCounts` in `folder-counts.ts`) and reads the note list again after the typing pauses, so saving a note never scans the folders on disk. The total note count is the sum of the index's folder counts, so the whole note list is no longer fetched just to count it. The window-focus refresh stays as a safety net, and the explicit refreshes after folder and import actions stay. Decision (Krishna): stop the polling and refresh from events; the folder list is not loaded one level at a time. Tests: `tests/renderer/folder-counts.test.ts`, `tests/main/folder-events.test.ts`, `tests/renderer/folder-refresh-wiring.test.ts`. Not yet checked by hand in the app. Left as it was: `FolderService.listFolders` still reads every directory when it does run (on a folder change, on focus and after folder actions), so loading one level at a time on expand would still help a vault with thousands of folders. It needs a new argument on `folder.list` and a lazily filled tree, which is an architecture change to plan separately. Notes created through Wrriter's own safe writes are not seen by the watcher, so the folder actions keep refreshing the tree themselves.
 
 ---
 

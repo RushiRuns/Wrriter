@@ -2,13 +2,30 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as parcelWatcher from '@parcel/watcher';
 import { SafeWriter } from './safe-writer';
-import { isIgnoredDotPath } from '../../shared/domain/names';
+import { isAttachmentsFolder, isIgnoredDotPath } from '../../shared/domain/names';
 
 export type WatcherEventType = 'create' | 'update' | 'delete';
 
 export interface WatcherEvent {
   type: WatcherEventType;
   path: string;
+}
+
+/**
+ * True if the events can change which folders the vault has: something that is not a note was
+ * created or deleted. The watcher does not say if a path is a folder, so any file that is not a
+ * note counts; reading the folders again for one is harmless. Notes are left out, as the index
+ * keeps their count. Dot folders and the attachments folder are not in the folder tree.
+ */
+export function affectsFolderTree(events: readonly WatcherEvent[]): boolean {
+  return events.some(
+    (e) =>
+      (e.type === 'create' || e.type === 'delete') &&
+      e.path !== '' &&
+      !/\.md$/i.test(e.path) &&
+      !isIgnoredDotPath(e.path) &&
+      !isAttachmentsFolder(e.path)
+  );
 }
 
 export interface WatcherCallbacks {

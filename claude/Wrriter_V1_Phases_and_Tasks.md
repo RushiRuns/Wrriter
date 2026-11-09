@@ -181,7 +181,7 @@ Nothing that depends on a row is built until it is decided. Rows 15 to 17 are ne
 - [x] Three drawn window buttons: 24 px circles, with the hover and pressed colours in UI hand-off section 4
 - [x] Toolbar: the sidebar toggle works now. Back and forward, the note name field and the new note button are drawn now and start working in M2
 - [x] First pane: 248 px, divider drag with the width remembered, slides shut at Slow, its contents out of the tab order while shut
-- [x] Tiles: two rows of three from a list in code, with the sliding active highlight at Base. Notes works now and lists every note in the vault, read from disk until M3. Search and Tags start working in M3, Inbox in M4. Archive and Trash wait on decision 4
+- [x] Tiles: two rows of three from a list in code, with the sliding active highlight at Base. Notes works now and lists every note in the vault, read from disk until M3. Search and Tags start working in M3, Inbox in M4. Archive and Trash wait on decision 4 and are hidden until it is made
 - [x] Folder tree: the FOLDERS label, 32 px rows, children loaded only on expand, the folder icon as the toggle with the chevron on icon hover, subfolders indented 24 px, empty folders shown. Note counts come from the index in M3
 - [x] Folder actions: new folder (inside the selected folder, or at the root), rename (F2, with a message for characters Windows does not allow), delete with a confirmation that states the note count. Until M3 a folder rename does not update links (Features 7). Moving a folder by drag arrives in M4
 - [x] A folder created, renamed or moved outside Wrriter appears without a restart

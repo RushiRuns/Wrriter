@@ -4,7 +4,7 @@ import { IpcRouter } from './ipc/router';
 import { AppDataStore } from './store/app-data-store';
 import { WindowService } from './services/window-service';
 import { VaultReader } from './services/vault-reader';
-import { WatcherAdapter } from './services/watcher-adapter';
+import { WatcherAdapter, affectsFolderTree } from './services/watcher-adapter';
 import { SafeWriter } from './services/safe-writer';
 import { JobsStore } from './store/jobs-store';
 import { JobService } from './services/job-service';
@@ -90,6 +90,11 @@ const windowService = new WindowService({
           // at the next poll. A window only needs to know that something changed, so a big burst
           // (a sync delivering thousands of notes) sends the first 200 paths, not all of them.
           windowService.broadcastNotesChanged(mdPaths.slice(0, 200));
+        }
+        // A folder made, removed or renamed outside Wrriter: the folder tree reads the folders
+        // again when it hears this, instead of on a timer
+        if (affectsFolderTree(events)) {
+          windowService.broadcastFoldersChanged();
         }
       },
       onRescanNeeded: () => {

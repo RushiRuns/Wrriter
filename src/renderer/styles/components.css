@@ -339,6 +339,42 @@
   box-shadow: 0 1px 2px rgba(0, 0, 0, .12), inset 0 1px 0 rgba(255, 255, 255, .4);
 }
 
+/*
+ * The tiles with a sliding highlight. One highlight (.tile-slider) sits under the tiles and moves to
+ * the active one at Base on the Move curve, by transform only. The active tile paints no fill of its
+ * own, so the highlight shows through it, and its icon changes colour at the same speed.
+ */
+.tiles.slides {
+  position: relative;
+}
+
+.tiles.slides .tile {
+  position: relative;
+  z-index: 1;
+  transition: box-shadow var(--t-fast) var(--ease-move), background-color var(--t-fast) var(--ease-move), color var(--t-base) var(--ease-move), transform var(--t-fast) var(--ease-move);
+}
+
+.tiles.slides .tile.on {
+  background: transparent;
+  color: var(--onacc);
+  box-shadow: none;
+}
+
+.tile-slider {
+  position: absolute;
+  z-index: 0;
+  top: var(--s-4);
+  left: var(--s-4);
+  width: calc((100% - 2 * var(--s-4) - (var(--tile-cols) - 1) * var(--s-2)) / var(--tile-cols));
+  height: 44px;
+  border-radius: var(--r-l);
+  background: var(--accent);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, .12), inset 0 1px 0 rgba(255, 255, 255, .4);
+  transform: translate(calc(var(--tile-col) * (100% + var(--s-2))), calc(var(--tile-row) * (100% + var(--s-2))));
+  transition: transform var(--t-base) var(--ease-move);
+  pointer-events: none;
+}
+
 .sep {
   height: 1px;
   background: var(--line);

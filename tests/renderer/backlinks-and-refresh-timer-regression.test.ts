@@ -66,7 +66,7 @@ describe('Backlinks Duplicate Key & Focus/Timer Back-to-Back Refresh Regression'
       vi.useRealTimers();
     });
 
-    it('ensures MainWindow.tsx source implements cooldown, in-flight guard, and interval reset on focus', () => {
+    it('ensures MainWindow.tsx source implements cooldown and an in-flight guard on focus, with no timer', () => {
       const mainWindowSource = readFileSync(
         join(__dirname, '../../src/renderer/windows/main/MainWindow.tsx'),
         'utf-8'
@@ -77,7 +77,8 @@ describe('Backlinks Duplicate Key & Focus/Timer Back-to-Back Refresh Regression'
       expect(mainWindowSource).toContain('let isRefreshing = false;');
       expect(mainWindowSource).toContain('if (isRefreshing) return;');
       expect(mainWindowSource).toContain('now - lastRefreshTime >= 1500');
-      expect(mainWindowSource).toContain('resetInterval();');
+      // Folders and notes are no longer read on a timer; events and focus keep them current
+      expect(mainWindowSource).not.toContain('resetInterval();');
     });
 
     it('ensures EditorHost.tsx source implements cooldown, in-flight guard, and interval reset on focus', () => {

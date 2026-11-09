@@ -75,7 +75,12 @@ const api: WrriterApi = {
     create: (args: CreateFolderArgs) => invoke('folder.create', args),
     rename: (args: RenameFolderArgs) => invoke('folder.rename', args),
     delete: (args: DeleteFolderArgs) => invoke('folder.delete', args),
-    list: () => invoke('folder.list', {})
+    list: () => invoke('folder.list', {}),
+    onChanged: (callback) => {
+      const listener = () => callback();
+      ipcRenderer.on('folders:changed', listener);
+      return () => ipcRenderer.removeListener('folders:changed', listener);
+    }
   },
   app: {
     getStartupState: () => invoke('app.getStartupState', {}),

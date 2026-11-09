@@ -1,11 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo, Suspense } from 'react';
 import { WindowShell } from '../../components/WindowShell';
 import {
-  NotesTileIcon,
-  InboxTileIcon,
-  TagsTileIcon,
-  SearchTileIcon,
-  ArchiveTileIcon,
   TrashTileIcon,
   ChevronUpDownIcon,
   MoreDotsIcon,
@@ -27,6 +22,7 @@ import { Dialog } from '../../components/Dialog';
 import { FirstRunScreen } from '../../components/FirstRunScreen';
 import { VaultMenu } from '../../components/VaultMenu';
 import { FolderTree } from '../../components/FolderTree';
+import { SidebarTiles, type SidebarTileId } from '../../components/SidebarTiles';
 import { TagTree } from '../../components/TagTree';
 import { NoteRow } from '../../components/NoteRow';
 import { VirtualList } from '../../components/VirtualList';
@@ -44,6 +40,7 @@ import { sanitizeTabHistories, serializeTabHistories } from '../../../shared/dom
 import type { IndexProgressEvent, JobNoticeEvent } from '../../../shared/ipc/contracts';
 import { BackgroundProgress } from '../../components/BackgroundProgress';
 import { afterIndexProgress, afterJobNotice, type BackgroundWork } from './background-progress';
+import { applyFolderCounts, totalNoteCount } from './folder-counts';
 import {
   buildRestoredTabs,
   findStepIndex,
@@ -135,7 +132,7 @@ export const MainWindow: React.FC = () => {
   const [showFirstRun, setShowFirstRun] = useState(false);
 
   // Tile navigation state
-  const [activeTile, setActiveTile] = useState<'notes' | 'inbox' | 'tags' | 'search' | 'archive' | 'trash'>('notes');
+  const [activeTile, setActiveTile] = useState<SidebarTileId>('notes');
 
   // Folder & notes state
   const [folders, setFolders] = useState<readonly FolderNode[]>([]);
@@ -256,11 +253,10 @@ export const MainWindow: React.FC = () => {
         setFolders(res.value);
       }
     }
-    if (window.wrriter?.note?.list) {
-      const allRes = await window.wrriter.note.list({});
-      if (allRes.ok) {
-        setTotalVaultNotesCount(allRes.value.length);
-      }
+    // The total number of notes is the sum of the index's counts per folder, not a list of every note
+    const countsRes = await window.wrriter?.index?.getFolderCounts?.();
+    if (countsRes?.ok && countsRes.value.length > 0) {
+      setTotalVaultNotesCount(totalNoteCount(countsRes.value));
     }
   }, []);
 
@@ -553,11 +549,12 @@ export const MainWindow: React.FC = () => {
   }, []);
 
 
-  // Poll for external changes and refresh when window regains focus (with cooldown and interval reset to prevent back-to-back refreshes)
+  // Refresh when the window regains focus (with a cooldown to prevent back-to-back refreshes). This
+  // is a safety net: changes made outside Wrriter reach the window as events (next effect), so
+  // there is no timer reading every folder of the vault.
   useEffect(() => {
     let lastRefreshTime = 0;
     let isRefreshing = false;
-    let interval: any = null;
 
     const performRefresh = async () => {
       if (isRefreshing) return;
@@ -570,27 +567,51 @@ export const MainWindow: React.FC = () => {
       }
     };
 
-    const resetInterval = () => {
-      if (interval) clearInterval(interval);
-      interval = setInterval(() => {
-        void performRefresh();
-      }, 2500);
-    };
-
     const handleFocus = () => {
       const now = Date.now();
       if (!isRefreshing && now - lastRefreshTime >= 1500) {
         void performRefresh();
-        resetInterval();
       }
     };
 
     window.addEventListener('focus', handleFocus);
-    resetInterval();
 
     return () => {
       window.removeEventListener('focus', handleFocus);
-      if (interval) clearInterval(interval);
+    };
+  }, [refreshFolders, refreshNotes]);
+
+  // Changes made outside Wrriter arrive as events:
+  // - folders:changed (the watcher saw a folder made, removed or renamed): read the folders again.
+  // - index:changed (notes saved, changed or removed): put the counts from the index into the
+  //   folders on screen and read the note list again. It waits for a pause, so typing in a note
+  //   is not followed by a read at every autosave, and it never scans the folders on disk.
+  useEffect(() => {
+    let foldersTimer: ReturnType<typeof setTimeout> | null = null;
+    let indexTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const unsubFolders = window.wrriter?.folder?.onChanged?.(() => {
+      if (foldersTimer) clearTimeout(foldersTimer);
+      foldersTimer = setTimeout(() => void refreshFolders(), 300);
+    });
+
+    const unsubIndex = window.wrriter?.index?.onChanged?.(() => {
+      if (indexTimer) clearTimeout(indexTimer);
+      indexTimer = setTimeout(async () => {
+        const countsRes = await window.wrriter?.index?.getFolderCounts?.();
+        if (countsRes?.ok && countsRes.value.length > 0) {
+          setFolders((prev) => applyFolderCounts(prev, countsRes.value));
+          setTotalVaultNotesCount(totalNoteCount(countsRes.value));
+        }
+        void refreshNotes();
+      }, 1000);
+    });
+
+    return () => {
+      if (foldersTimer) clearTimeout(foldersTimer);
+      if (indexTimer) clearTimeout(indexTimer);
+      unsubFolders?.();
+      unsubIndex?.();
     };
   }, [refreshFolders, refreshNotes]);
 
@@ -911,6 +932,33 @@ export const MainWindow: React.FC = () => {
       }
     }, 0);
   }, [selectedFolder, notes]);
+
+  // What each icon tile does when it is chosen
+  const handleSelectTile = useCallback(
+    (id: SidebarTileId) => {
+      setActiveTile(id);
+      if (id === 'notes') {
+        setSelectedFolder(null);
+        setSelectedTag(null);
+        selectedTagRef.current = null;
+        void refreshNotes(null, sortBy, null);
+      } else if (id === 'inbox') {
+        setSelectedFolder('Inbox');
+        setSelectedTag(null);
+        selectedTagRef.current = null;
+        void refreshNotes('Inbox', sortBy, null);
+      } else if (id === 'tags') {
+        setSelectedFolder(null);
+        void refreshTags();
+        void refreshNotes(null, sortBy, selectedTagRef.current);
+      } else {
+        setTimeout(() => {
+          window.dispatchEvent(new CustomEvent('wrriter:focus-search'));
+        }, 0);
+      }
+    },
+    [refreshNotes, refreshTags, sortBy]
+  );
 
   const handleToggleBothPanes = useCallback(() => {
     if (sidebarOpen || listWidth > 0) {
@@ -1838,79 +1886,8 @@ export const MainWindow: React.FC = () => {
         aria-hidden={!sidebarOpen}
       >
         <div className="sin">
-          {/* Six Icon Tiles in 2 rows of 3 with smooth active highlight transition */}
-          <div className="tiles">
-            <button
-              type="button"
-              className={`tile ${activeTile === 'notes' ? 'on' : ''}`}
-              onClick={() => {
-                setActiveTile('notes');
-                setSelectedFolder(null);
-                setSelectedTag(null);
-                selectedTagRef.current = null;
-                void refreshNotes(null, sortBy, null);
-              }}
-              title="Notes"
-            >
-              <NotesTileIcon />
-            </button>
-            <button
-              type="button"
-              className={`tile ${activeTile === 'inbox' ? 'on' : ''}`}
-              onClick={() => {
-                setActiveTile('inbox');
-                setSelectedFolder('Inbox');
-                setSelectedTag(null);
-                selectedTagRef.current = null;
-                void refreshNotes('Inbox', sortBy, null);
-              }}
-              title="Inbox"
-            >
-              <InboxTileIcon />
-            </button>
-            <button
-              type="button"
-              className={`tile ${activeTile === 'tags' ? 'on' : ''}`}
-              onClick={() => {
-                setActiveTile('tags');
-                setSelectedFolder(null);
-                void refreshTags();
-                void refreshNotes(null, sortBy, selectedTagRef.current);
-              }}
-              title="Tags"
-            >
-              <TagsTileIcon />
-            </button>
-            <button
-              type="button"
-              className={`tile ${activeTile === 'search' ? 'on' : ''}`}
-              onClick={() => {
-                setActiveTile('search');
-                setTimeout(() => {
-                  window.dispatchEvent(new CustomEvent('wrriter:focus-search'));
-                }, 0);
-              }}
-              title="Search (Ctrl+Shift+F)"
-            >
-              <SearchTileIcon />
-            </button>
-            <button
-              type="button"
-              className={`tile ${activeTile === 'archive' ? 'on' : ''}`}
-              onClick={() => setActiveTile('archive')}
-              title="Archive"
-            >
-              <ArchiveTileIcon />
-            </button>
-            <button
-              type="button"
-              className={`tile ${activeTile === 'trash' ? 'on' : ''}`}
-              onClick={() => setActiveTile('trash')}
-              title="Trash"
-            >
-              <TrashTileIcon />
-            </button>
-          </div>
+          {/* Icon tiles, from one list, with one highlight that slides to the active tile */}
+          <SidebarTiles activeId={activeTile} onSelect={handleSelectTile} />
 
           {/* 1px divider */}
           <div className="sep" />

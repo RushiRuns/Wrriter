@@ -86,6 +86,8 @@ export interface WrriterApi {
     rename(args: RenameFolderArgs): Promise<Result<void>>;
     delete(args: DeleteFolderArgs): Promise<Result<void>>;
     list(): Promise<Result<readonly FolderNode[]>>;
+    /** The vault's folders may have changed on disk; returns a function that stops listening */
+    onChanged?(callback: () => void): () => void;
   };
   readonly app: {
     getStartupState(): Promise<Result<StartupState>>;

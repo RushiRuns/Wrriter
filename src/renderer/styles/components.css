@@ -1184,6 +1184,10 @@
   color: var(--tx);
 }
 
+.quote .qb {
+  min-width: 0;
+}
+
 .quote p {
   font-size: var(--fs-quote);
   line-height: var(--lh-quote);
@@ -1191,6 +1195,27 @@
   letter-spacing: -.034em;
   text-wrap: pretty;
 }
+
+/* Colour and highlights: five soft blocks behind the text (--mk1 to --mk5), five text colours
+   (--tc1 to --tc5). A phrase is one or the other, never both. */
+.mk {
+  padding: 1px 4px;
+  margin: 0 -1px;
+  border-radius: 4px;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+  background: var(--mkc, var(--mk1));
+  color: inherit;
+}
+.mk.m2 { --mkc: var(--mk2); }
+.mk.m3 { --mkc: var(--mk3); }
+.mk.m4 { --mkc: var(--mk4); }
+.mk.m5 { --mkc: var(--mk5); }
+.wr .fc1 { color: var(--tc1); }
+.wr .fc2 { color: var(--tc2); }
+.wr .fc3 { color: var(--tc3); }
+.wr .fc4 { color: var(--tc4); }
+.wr .fc5 { color: var(--tc5); }
 
 /* Callouts (Retro print) */
 .co {
@@ -1706,9 +1731,20 @@
   background: transparent;
 }
 
-.wrriter-prosemirror p.is-editor-empty:first-child::before,
-.wrriter-prosemirror > p:only-child:has(> br:only-child)::before {
-  content: "Type / for commands";
+/* Placeholders: the placeholder extension marks each empty block that has one with .is-empty and
+   its words in data-placeholder ("Type / for commands" on an empty last line, Heading, List item,
+   To-do, Write code, Write a note). */
+.wrriter-prosemirror .is-empty:not(.codeb)::before {
+  content: attr(data-placeholder);
+  float: left;
+  height: 0;
+  color: var(--tx3);
+  pointer-events: none;
+}
+
+/* A code block keeps its text in the code element inside it, which does not carry the attribute */
+.wrriter-prosemirror .codeb.is-empty .cbody code::before {
+  content: "Write code";
   float: left;
   height: 0;
   color: var(--tx3);

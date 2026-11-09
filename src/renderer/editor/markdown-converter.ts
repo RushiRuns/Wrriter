@@ -38,7 +38,10 @@ export function parseInlineMarkdown(text: string): TipTapNodeJSON[] {
   // 3: Link [text](url) (web url or vault markdown note), its text is read for marks inside it
   // 6: Code `code`
   // 8: Strike ~~text~~, its text is read for marks inside it
-  const ATOM_REGEX = /(\[\[([^\]\n]+)\]\])|(\[([^\]]+)\]\(([^\s\)]+)\))|(`([^`]+)`)|(~~([^~]+)~~)/g;
+  // 10: Highlight <mark class="wr-m2">text</mark>, colour 1 to 5 (decision 1). ==text== stays plain text
+  // 13: Coloured text <span class="wr-c3">text</span>, colour 1 to 5
+  const ATOM_REGEX =
+    /(\[\[([^\]\n]+)\]\])|(\[([^\]]+)\]\(([^\s\)]+)\))|(`([^`]+)`)|(~~([^~]+)~~)|(<mark class="wr-m([1-5])">(.+?)<\/mark>)|(<span class="wr-c([1-5])">(.+?)<\/span>)/g;
 
   const pieces: InlinePiece[] = [];
   const pushText = (chunk: string, prevIsAtom: boolean, nextIsAtom: boolean) => {
@@ -92,6 +95,20 @@ export function parseInlineMarkdown(text: string): TipTapNodeJSON[] {
       // Code `code`
       nodes = [{ type: 'text', text: match[7] ?? '', marks: [{ type: 'code' }] }];
       hasCode = true;
+    } else if (match[10]) {
+      // Highlight <mark class="wr-mN">text</mark>: marks inside it are kept
+      const markText = match[12] ?? '';
+      nodes = withMarkAround(parseInlineMarkdown(markText), markText, {
+        type: 'highlight',
+        attrs: { color: Number(match[11]) }
+      });
+    } else if (match[13]) {
+      // Coloured text <span class="wr-cN">text</span>: marks inside it are kept
+      const colourText = match[15] ?? '';
+      nodes = withMarkAround(parseInlineMarkdown(colourText), colourText, {
+        type: 'textColor',
+        attrs: { color: Number(match[14]) }
+      });
     } else {
       // Strike ~~text~~
       const strikeText = match[9] ?? '';
@@ -290,16 +307,50 @@ function piecesToNodes(pieces: InlinePiece[]): TipTapNodeJSON[] {
  * The marks that wrap text in markdown, outermost first. They are written in this order whatever
  * order the editor lists them in, so the same text always gives the same markdown.
  */
-const WRAP_ORDER = ['webLink', 'strike', 'bold', 'italic'];
+const WRAP_ORDER = ['webLink', 'strike', 'highlight', 'textColor', 'bold', 'italic'];
+
+/** The colour number of a highlight or coloured text mark, 1 to 5 */
+const markColour = (m: InlineMark): number => {
+  const n = Number(m.attrs?.['color']);
+  return Number.isInteger(n) && n >= 1 && n <= 5 ? n : 1;
+};
 
 const markKey = (m: InlineMark): string =>
-  m.type === 'webLink' ? `webLink:${(m.attrs?.['href'] as string) ?? ''}` : m.type;
+  m.type === 'webLink'
+    ? `webLink:${(m.attrs?.['href'] as string) ?? ''}`
+    : m.type === 'highlight' || m.type === 'textColor'
+      ? `${m.type}:${markColour(m)}`
+      : m.type;
 
-const openDelimiter = (m: InlineMark): string =>
-  m.type === 'webLink' ? '[' : m.type === 'strike' ? '~~' : m.type === 'bold' ? '**' : '*';
+const openDelimiter = (m: InlineMark): string => {
+  switch (m.type) {
+    case 'webLink':
+      return '[';
+    case 'highlight':
+      return `<mark class="wr-m${markColour(m)}">`;
+    case 'textColor':
+      return `<span class="wr-c${markColour(m)}">`;
+    case 'strike':
+      return '~~';
+    case 'bold':
+      return '**';
+    default:
+      return '*';
+  }
+};
 
-const closeDelimiter = (m: InlineMark): string =>
-  m.type === 'webLink' ? `](${(m.attrs?.['href'] as string) ?? ''})` : openDelimiter(m);
+const closeDelimiter = (m: InlineMark): string => {
+  switch (m.type) {
+    case 'webLink':
+      return `](${(m.attrs?.['href'] as string) ?? ''})`;
+    case 'highlight':
+      return '</mark>';
+    case 'textColor':
+      return '</span>';
+    default:
+      return openDelimiter(m);
+  }
+};
 
 /**
  * Serializes inline text nodes with marks back to standard markdown.

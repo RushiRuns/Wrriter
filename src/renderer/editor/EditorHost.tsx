@@ -19,7 +19,8 @@ import {
   TaskItemNode,
   HorizontalRuleNode
 } from './extensions/nodes';
-import { BoldMark, ItalicMark, StrikeMark, CodeMark } from './extensions/marks';
+import { BoldMark, ItalicMark, StrikeMark, CodeMark, HighlightMark, TextColorMark } from './extensions/marks';
+import { PlaceholderExtension } from './extensions/placeholder';
 import { CalloutNode } from './extensions/callout';
 import { TableNode, TableRowNode, TableHeaderNode, TableCellNode } from './extensions/table';
 import { ImageNode } from './extensions/image';
@@ -1018,9 +1019,12 @@ export const EditorHost: React.FC<EditorHostProps> = ({
         ItalicMark,
         StrikeMark,
         CodeMark,
+        HighlightMark,
+        TextColorMark,
         WikilinkMark,
         WebLinkMark,
         MarkdownShortcutsExtension,
+        PlaceholderExtension,
         PasteHandlerExtension.configure({
           getActiveNotePath: () => attachmentNotePath(activePathRef.current, isQuickCapture)
         }),

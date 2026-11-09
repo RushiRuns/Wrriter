@@ -51,7 +51,7 @@ const iconShapes = (type: string): string =>
   JSON.stringify((iconOf(type) as any[]).slice(2));
 
 describe('The callout header shows an icon', () => {
-  it.each(['info', 'tip', 'warning', 'danger', 'note', 'quote', 'Mystery'])('draws a picture for %s', (type) => {
+  it.each(['info', 'tip', 'warning', 'danger', 'note', 'Mystery'])('draws a picture for %s', (type) => {
     const icon = iconOf(type);
 
     expect(icon).toBeTruthy();
@@ -71,9 +71,8 @@ describe('The callout header shows an icon', () => {
     expect(iconShapes('warn')).toBe(iconShapes('warning'));
   });
 
-  it('gives a note, a quote and an unknown type the plain info drawing', () => {
+  it('gives a note and an unknown type the plain info drawing (a quote is the pull quote, not a callout box)', () => {
     expect(iconShapes('note')).toBe(iconShapes('info'));
-    expect(iconShapes('quote')).toBe(iconShapes('info'));
     expect(iconShapes('Mystery')).toBe(iconShapes('info'));
   });
 });
@@ -96,7 +95,7 @@ describe('Every known callout type gets its colours', () => {
     expect(ruleFor(expected)).toBe(true);
   });
 
-  it.each(['note', 'quote', 'Mystery'])('%s keeps the grey look (no colour class)', (type) => {
+  it.each(['note', 'Mystery'])('%s keeps the grey look (no colour class)', (type) => {
     const classes = classesOf(type);
 
     expect(classes).toEqual(['co']);

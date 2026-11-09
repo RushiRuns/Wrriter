@@ -30,6 +30,11 @@ export function calloutColourClass(type: string): CalloutColour | null {
   }
 }
 
+/** A callout written > [!quote] is the pull quote, not a callout box. The name is compared without regard to case. */
+export function isPullQuoteType(type: string): boolean {
+  return type.trim().toLowerCase() === 'quote';
+}
+
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
 type IconShape = [tag: 'path' | 'circle', attrs: Record<string, string>];
@@ -144,6 +149,19 @@ export const CalloutNode = Node.create({
 
   renderHTML({ node, HTMLAttributes }) {
     const type = (node.attrs['type'] as string) || 'info';
+
+    // A callout of type quote is the pull quote (decision 2): a rule above, a large quote mark in
+    // its own column and the text beside it. It has no header, so there is nothing to fold or
+    // to open a type dropdown from, and the content is always shown.
+    if (isPullQuoteType(type)) {
+      return [
+        'div',
+        mergeAttributes(HTMLAttributes, { class: 'quote' }),
+        ['span', { class: 'qm', contenteditable: 'false', 'aria-hidden': 'true' }, '“'],
+        ['div', { class: 'qb' }, 0]
+      ];
+    }
+
     const title = (node.attrs['title'] as string) || (type.charAt(0).toUpperCase() + type.slice(1));
     const isFolded = Boolean(node.attrs['folded']);
 

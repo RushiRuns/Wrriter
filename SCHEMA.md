@@ -11,8 +11,6 @@
 
 No code exists yet. This file is written from Features 1 to 9, the versions doc and the UI hand-off. These parts are **not settled** and are marked Open where they appear:
 
-- How highlights and coloured text are written in a note (UI hand-off decision 1).
-- Whether `>` is the pull quote or the blockquote (UI hand-off decision 2).
 - What the Archive tile does and whether an `Archive` folder exists (UI hand-off decision 4).
 - The format of the `created:` value. No doc fixes it.
 - The file format of `.wrriter` files and app data files. Plain JSON is proposed, to be confirmed in M1. The file names in this doc are proposals too.
@@ -147,7 +145,7 @@ The editor shows these formatted. On disk they are standard markdown. Only edite
 | Headings 1 to 6 | `#` to `######` | |
 | Bold, italic, strikethrough, inline code | Standard markdown | The note's own markers are kept |
 | Bullet, numbered and task lists | `-`, `1.`, `- [ ]`, `- [x]` | The note's own bullet character, numbering and indentation are kept |
-| Quote | `>` | Pull quote or blockquote is Open (decision 2). The recommendation: `>` is the blockquote, the pull quote is `> [!quote]` |
+| Quote | `>` | Decided (decision 2): `>` is the blockquote, the pull quote is `> [!quote]` |
 | Callout | `> [!type] Title`, then quoted lines | `[!type]-` starts folded, `[!type]+` open and foldable. Folding while reading never changes the file. An unknown type is kept by name |
 | Table | GitHub-style table | |
 | Code block | Fenced with three backticks and a language | `dataview` and `dataviewjs` blocks show a Not run label and are never run |
@@ -155,7 +153,7 @@ The editor shows these formatted. On disk they are standard markdown. Only edite
 | Image | `![alt|400|center](attachments/pic.png)` | Width in pixels only after a resize. Left alignment writes nothing extra. Path relative to the note: `../attachments/pic.png` from a subfolder. Moving a note rewrites its image paths |
 | Attachment link | `[report.pdf](attachments/report%202.pdf)` | Percent-encoded, relative to the note |
 | Wikilink | `[[Note]]`, `[[Note|text]]`, `[[Note#Heading]]` | `[[Folder/Note]]` is written when two notes share a name |
-| Highlight, coloured text | Open (decision 1) | The recommendation is `<mark class="wr-m2">text</mark>` and `<span class="wr-c3">text</span>`. `==text==` stays pass-through either way |
+| Highlight, coloured text | `<mark class="wr-m2">text</mark>`, `<span class="wr-c3">text</span>` | Decided (decision 1). The number is the colour, 1 to 5. A phrase is highlighted or coloured, never both. `==text==` stays pass-through |
 | Columns | `::: columns` fenced blocks | Later. Not built |
 
 **Kept word for word (pass-through).** Shown as plain text, saved exactly as found, highlighted by find but never changed by replace:

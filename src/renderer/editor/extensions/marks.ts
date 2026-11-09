@@ -131,3 +131,89 @@ export const CodeMark = Mark.create({
     };
   }
 });
+
+/** The five colours of a highlight or of coloured text, numbered 1 to 5 (UI hand-off section 6) */
+const COLOUR_COUNT = 5;
+
+const colourAttribute = (cssPrefix: string) => ({
+  color: {
+    default: 1,
+    parseHTML: (element: HTMLElement) => {
+      const match = new RegExp(`(?:^|\s)${cssPrefix}([1-5])(?:\s|$)`).exec(element.getAttribute('class') ?? '');
+      return match ? Number(match[1]) : 1;
+    },
+    renderHTML: () => ({})
+  }
+});
+
+const clampColour = (value: unknown): number => {
+  const n = Number(value);
+  return Number.isInteger(n) && n >= 1 && n <= COLOUR_COUNT ? n : 1;
+};
+
+/**
+ * Highlight: a soft block of one of five colours behind the text. Saved as
+ * <mark class="wr-m2">text</mark> (decision 1). ==text== is not this mark; it stays plain text.
+ * A phrase is either highlighted or coloured, never both, because the coloured inks do not reach
+ * 4.5:1 on the fills.
+ */
+export const HighlightMark = Mark.create({
+  name: 'highlight',
+  excludes: 'highlight textColor',
+  addAttributes() {
+    return colourAttribute('m');
+  },
+  parseHTML() {
+    return [{ tag: 'mark' }];
+  },
+  renderHTML({ mark, HTMLAttributes }) {
+    return ['mark', mergeAttributes(HTMLAttributes, { class: `mk m${clampColour(mark.attrs['color'])}` }), 0];
+  },
+  addCommands(): any {
+    return {
+      setHighlight:
+        (color = 1) =>
+        ({ commands }: any) =>
+          commands.setMark(this.name, { color: clampColour(color) }),
+      toggleHighlight:
+        (color = 1) =>
+        ({ commands }: any) =>
+          commands.toggleMark(this.name, { color: clampColour(color) }),
+      unsetHighlight:
+        () =>
+        ({ commands }: any) =>
+          commands.unsetMark(this.name)
+    };
+  }
+});
+
+/** Coloured text: one of the five tag colours. Saved as <span class="wr-c3">text</span> (decision 1). */
+export const TextColorMark = Mark.create({
+  name: 'textColor',
+  excludes: 'highlight textColor',
+  addAttributes() {
+    return colourAttribute('fc');
+  },
+  parseHTML() {
+    return [1, 2, 3, 4, 5].map((color) => ({ tag: `span.fc${color}`, attrs: { color } }));
+  },
+  renderHTML({ mark, HTMLAttributes }) {
+    return ['span', mergeAttributes(HTMLAttributes, { class: `fc fc${clampColour(mark.attrs['color'])}` }), 0];
+  },
+  addCommands(): any {
+    return {
+      setTextColor:
+        (color = 1) =>
+        ({ commands }: any) =>
+          commands.setMark(this.name, { color: clampColour(color) }),
+      toggleTextColor:
+        (color = 1) =>
+        ({ commands }: any) =>
+          commands.toggleMark(this.name, { color: clampColour(color) }),
+      unsetTextColor:
+        () =>
+        ({ commands }: any) =>
+          commands.unsetMark(this.name)
+    };
+  }
+});

@@ -654,7 +654,7 @@ Each title starts with a ○ circle. Change it to ✅ when the issue is done. Ea
 
 ---
 
-### ○ 47. Missing editor elements: highlight, placeholders, pull quote
+### ✅ 47. Missing editor elements: highlight, placeholders, pull quote
 - **Category:** Missing (highlight, placeholders), Partial (pull quote)
 - **Effort & complexity:** Effort: Large (3 to 5 days). Complexity: Medium. New highlight mark, placeholder extension and pull quote. Blocked on two UI decisions (open items 11 and 12).
 - **Checklist:** L261, L265, L270
@@ -666,6 +666,7 @@ Each title starts with a ○ circle. Change it to ✅ when the issue is done. Ea
   - Blockquote is built and tested although its box is unticked. A pull quote does not exist, and a `[!quote]` callout renders grey.
 - **Why it happens:** These wait on UI hand-off decisions 1 and 2 (open items 11 and 12), and nothing is recorded as decided.
 - **How to fix:** Get the two decisions, then build the mark and the pull quote, and add the placeholder extension.
+- **Done:** Decisions (Krishna, both the recommended option): a highlight is saved as `<mark class="wr-m2">text</mark>` and coloured text as `<span class="wr-c3">text</span>` (the number is the colour, 1 to 5; a phrase is one or the other, never both), and `==text==` stays plain text saved word for word; a plain `>` is the blockquote and `> [!quote]` is the pull quote. New marks `highlight` and `textColor` (`marks.ts`) are read and written by the markdown converter (`parseInlineMarkdown`, `serializeInlineNodes`) with the `.mk` and `.fc1` to `.fc5` styles in `components.css`. A callout of type quote (any case) is drawn as the pull quote, with the rules, the large quote mark and the 30/38 text, and no header (`callout.ts`); other callout types are unchanged. A new placeholder extension (`placeholder.ts`) marks empty blocks: "Type / for commands" on an empty last line (also below other text), and Heading, List item, To-do, Write code and Write a note on the blocks the slash menu inserts; the old CSS-only rule that worked only on an empty note was replaced. The plain blockquote was already built and tested, so its box is ticked with this. Tests: `tests/renderer/highlight-pullquote-placeholder-regression.test.ts`; the three older callout assertions that said a quote stays grey were changed to match decision 2. Not yet checked by hand in the app. Left as they were: there is no toolbar or palette button to choose a highlight or text colour yet (the marks have `toggleHighlight(color)` and `toggleTextColor(color)` commands for it), a pull quote has no type dropdown or fold arrow, and an unedited note with `<mark>` or `<span>` tags in other forms keeps them as plain text.
 
 ---
 

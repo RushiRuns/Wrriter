@@ -78,8 +78,8 @@ Nothing that depends on a row is built until it is decided. Rows 15 to 17 are ne
 | 8 | App data and `.wrriter` file format and names (plain JSON proposed) | Confirmed in M1 (SCHEMA.md, Status) | `AppDataStore`, `JobsStore`, `.wrriter` files | M1 |
 | 9 | UI hand-off decision 4: the Archive and Trash tiles, and which of Move to folder, Select notes, Share and Export as are in Version 1 | Krishna | Two tiles, menu items in the editor and notes pane menus, moving a note without dragging | M1 panes |
 | 10 | UI hand-off decision 5: where the saved state and the word count live | Krishna | Showing the saved state and the counts | M2 |
-| 11 | UI hand-off decision 1: how highlights and coloured text are written | Krishna | Highlight and coloured text, and their sample note | M2 |
-| 12 | UI hand-off decision 2: the pull quote and the blockquote | Krishna | Both quote elements | M2 |
+| 11 | UI hand-off decision 1: how highlights and coloured text are written | **Decided:** `<mark class="wr-m2">text</mark>` and `<span class="wr-c3">text</span>` (the recommendation). `==text==` stays plain text | Highlight and coloured text, and their sample note | Decided (M2) |
+| 12 | UI hand-off decision 2: the pull quote and the blockquote | **Decided:** `>` is the blockquote, the pull quote is a callout of type quote, written `> [!quote]` (the recommendation) | Both quote elements | Decided (M2) |
 | 13 | UI hand-off decision 3: how a tag gets its colour | Krishna | The colour of the tags row | M2 look, M3 data |
 | 14 | The format of the `created:` value | Krishna (SCHEMA.md) | Writing `created:` on new notes, duplicates and imports | M3 |
 | 15 | Where the backlink count and list, job progress (`Updating links 120 of 3,400`) and indexing progress (`Indexing 12,400 of 50,000`) show. Features 4, 7 and 9 put them in the bottom bar, which the UI hand-off removed. Decision 5 covers only the saved state and the word count | Krishna | Backlinks on screen, job and index progress on screen. Decided for job and index progress: a small pill in the bottom right corner with no Cancel button, and the last message of a job as the usual pop-up notice | M3 |
@@ -258,11 +258,11 @@ Nothing that depends on a row is built until it is decided. Rows 15 to 17 are ne
   - [x] Tags row look. It is filled from the index in M3, and its colour waits on decision 3
   - [x] Paragraph, heading 2 and heading 3. Headings 4 to 6: Antigravity proposes line heights and weights, and Krishna approves
   - [x] Bold, italic, strikethrough, inline code
-  - [ ] Highlight and coloured text: wait on decision 1
+  - [x] Highlight and coloured text: written as `<mark class="wr-m2">text</mark>` and `<span class="wr-c3">text</span>` (decision 1, Krishna: recommended option). `==text==` stays plain text
   - [x] Note link pill (the look only, links work in M3) and web link with the globe icon, opened in the default browser after the address is checked
   - [x] Bullet, numbered and task lists, with the tick drawing at Fast
   - [x] Divider (the five dots) and table
-  - [ ] Pull quote and blockquote: wait on decision 2
+  - [x] Pull quote and blockquote: `>` is the blockquote, `> [!quote]` is the pull quote (decision 2, Krishna: recommended option)
   - [x] Callouts: every type, the colour mixes from the UI reference, the type dropdown from the icon, the `-` and `+` markers as the starting state only, an unknown type kept by name, nested callouts kept
   - [x] Code block with its language header
   - [x] File chip look. Attachments start working in M4

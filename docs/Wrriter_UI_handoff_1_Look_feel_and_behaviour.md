@@ -49,7 +49,7 @@ Where the older docs and this doc disagree, this doc wins. Nothing else in Featu
 
 The feel is Apple Notes: calm neutral surfaces, thin dividers, a lot of room around the text. Inter everywhere, one accent at a time, rounded shapes with two radii.
 
-- **Window.** One rounded window, 16 px corners, a one pixel edge line drawn over the border so the corners stay crisp. A 40 px toolbar runs across the top over all three panes.
+- **Window.** One window with the corners Windows gives it (square on Windows 10, rounded on Windows 11; see ADR-W06), a one pixel edge line drawn over the border. A 40 px toolbar runs across the top over all three panes.
 - **First pane (248 px).** Six icon tiles, a divider, the folder tree, and at the bottom the vault button and the settings gear.
 - **Notes pane (320 px).** A header with the pane toggle, the folder name and a three-dot menu. Under it the pinned notes, then the rest. Each row has a title, a date and one line of preview, and a small picture on the right if the note has an image.
 - **Editor pane.** The note on a plain page. The date is centred above a large bold title, then the tags in colour, then the body. A three-dot button sits in the top right corner. A tabs strip runs along the bottom.
@@ -124,13 +124,13 @@ Type, space and shape:
 
 **Build rules**
 
-- The window is frameless with a 16 px corner radius and a one pixel inner edge line in the divider colour. The window can be dragged by any empty part of the toolbar, and double-click maximises.
+- The window is frameless, opaque, with the corners Windows draws (ADR-W06) and a one pixel inner edge line in the divider colour. The window can be dragged by any empty part of the toolbar, and double-click maximises.
 - The toolbar is 40 px, always visible, over the three panes. The panes start 16 px under its bottom edge, so the first thing in each pane lines up on one row.
 - Left to right. The sidebar toggle (28 px, at 8 px from the left) hides and shows the first pane. Then back and forward (28 px, forward dimmed to 40% when there is nothing ahead, Alt+Left and Alt+Right). In the middle, centred on the window, the note name field. After it, 8 px away, the new note button (compose icon). On the right, the three window buttons.
 - Note name field: 24 px tall, 8 px radius, a 6% tint of the text colour (10% on hover), width between 200 px and 360 px at 26% of the window, name in 13 px semibold, centred, cut with an ellipsis if long. No icon.
 - Renaming from the field: click the name and it turns into a text box in place, with the name selected and a 2 px ring. Enter or a click elsewhere keeps the new name. Escape cancels. An empty name is refused and the old one stays. Spaces at the ends are trimmed and 60 characters is the limit. Renaming here edits the first line of the note, the same as typing it there (Features 2). The new name shows at once in the toolbar, the selected note row, the note title and the open tab.
 - Window buttons: three 24 px circles, 8 px apart, 12 px from the right edge, filled with 8% of the text colour. Hover: minimise turns amber #FFC83D with dark ink #2B1F00, maximise turns green #3CC76A with dark ink #04290F, close turns red #C42B1C with a white icon. Pressed is one shade darker (#E5AE1F, #2AAE55, #A8271A) and the circle shrinks to 92%. The colours are the same in light and dark.
-- Because the window is frameless, Antigravity must check and report on Windows 10 and 11: dragging, double-click to maximise, Win+arrow keys, drag to the screen edge to snap, resizing from every edge and corner, and the rounded corners staying crisp when maximised. The snap layouts flyout that appears when hovering a native maximise button will not be there. Antigravity says whether a workaround exists. Nothing else is given up.
+- Because the window is frameless, Antigravity must check and report on Windows 10 and 11: dragging, double-click to maximise, Win+arrow keys, drag to the screen edge to snap, resizing from every edge and corner, and the corners when maximised. The snap layouts flyout that appears when hovering a native maximise button will not be there. Antigravity says whether a workaround exists. Nothing else is given up.
 
 **Done when**
 

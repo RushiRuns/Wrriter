@@ -103,7 +103,8 @@ export const WindowShell: React.FC<WindowShellProps> = ({
         width: '100vw',
         height: '100vh',
         overflow: 'hidden',
-        borderRadius: 16,
+        // No radius: the window is opaque (ADR-W06), so Windows draws its corners (square on
+        // Windows 10, rounded on Windows 11). The edge line follows the window edge as Windows shapes it.
         boxShadow: 'inset 0 0 0 1px var(--div)'
       }}
     >

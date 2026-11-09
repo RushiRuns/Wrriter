@@ -256,7 +256,7 @@ Each of these is a thin adapter in `src/main/platform/` behind an interface, cal
 
 | Capability | Mechanism | Notes |
 |---|---|---|
-| Frameless window | A window without a system frame, three drawn round buttons, 16 px corners | Risky. The M1 window check on Windows 10 and 11 decides. Fallbacks are in the versions doc, Question 1 |
+| Frameless window | A window without a system frame, three drawn round buttons, the corners Windows draws (ADR-W06) | Risky. The M1 window check on Windows 10 and 11 decides. Fallbacks are in the versions doc, Question 1 |
 | Tray | Electron tray icon | Menu: New quick note, Open Wrriter, Quit |
 | Global hotkey | Electron global shortcut | Ctrl+Alt+N by default, changeable without a restart, says plainly when the combination is taken |
 | Single running copy | Electron single-instance lock | A second launch hands its arguments to the running copy |
@@ -301,7 +301,7 @@ Each of these is a thin adapter in `src/main/platform/` behind an interface, cal
 
 ### Shell (summary)
 
-- One frameless window with 16 px corners. A 40 px toolbar, always visible, across three panes: sidebar toggle, back and forward, the note name field, new note, the three window buttons.
+- One frameless window with the corners Windows draws (ADR-W06). A 40 px toolbar, always visible, across three panes: sidebar toggle, back and forward, the note name field, new note, the three window buttons.
 - First pane 248 px: six tiles, three to a row (Archive and Trash wait on hand-off decision 4), folders, the vault button and the settings gear.
 - Notes pane 320 px. The editor pane takes the rest.
 - The note fills the editor pane with the Note margin setting each side (16 to 96 px, default 24), no width cap at any size, and a 360 px floor below which the pane scrolls sideways.

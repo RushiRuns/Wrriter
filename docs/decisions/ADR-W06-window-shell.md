@@ -21,4 +21,5 @@ On Windows:
 - Windows 10 and Windows 11 both maintain full window ergonomics: edge/corner resizing, double-click toolbar maximize, and snap-to-edge.
 - Windows 10 uses its native square window boundaries to preserve native Aero snapping and edge resizing without transparency bugs.
 - No white flash on start (window shown only on `ready-to-show`).
-- Window shell renders the 16 px border-radius inside its client area seamlessly.
+- **Windows draws the corners.** The window is opaque, so its corners are the ones Windows gives it: square on Windows 10, rounded by Windows 11 (about 8 px, not 16 px). The shell draws no radius of its own; an inner radius on an opaque window shows nothing and only bends the one pixel edge line away from the real corners. The 16 px corners of the mockup are therefore not drawn on any Windows version. Going transparent to get them would lose resizing, double-click maximise and snapping, which Question 1 ruled out.
+- **Not yet checked by hand.** The window check on a clean Windows 10 and Windows 11 machine (dragging, double-click maximise, Win+arrows, edge snap, resizing from every edge and corner, and how the corners look maximised) has not been run. It is tracked as B2 in the audit. Record the result here when it is done.

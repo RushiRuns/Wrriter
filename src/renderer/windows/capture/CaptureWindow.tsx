@@ -174,7 +174,7 @@ export const CaptureWindow: React.FC = () => {
         overflow: 'hidden',
         backgroundColor: 'var(--bg)',
         color: 'var(--tx)',
-        borderRadius: 16,
+        // No radius: Windows draws the corners of this opaque window (ADR-W06)
         boxShadow: 'inset 0 0 0 1px var(--div)',
         opacity: isFadingOut ? 0 : isEntered ? 1 : 0,
         transform: isFadingOut ? 'none' : isEntered ? 'translateY(0)' : 'translateY(6px)',

@@ -117,7 +117,7 @@ Nothing that depends on a row is built until it is decided. Rows 15 to 17 are ne
 - [x] better-sqlite3 installs inside the packaged app on Windows and runs one query in the main process and one inside a worker, for each worker type being considered (utility process, worker thread). ADR-W11 records the choice
 - [x] The vault generator makes the 50,000-note test vault. The file watcher survives 50,000 files created at once, with no freeze and no lost track, and the full rescan by modified time and size runs when Windows reports lost events. ADR-W12 records the library (chokidar, @parcel/watcher or `fs.watch`)
 - [x] Both results reported to Krishna in plain words. If either fails, Antigravity stops and tells Krishna before choosing another approach
-- [x] Window check on Windows 10 and 11, with a frameless window, three drawn buttons and 16 px corners: dragging, double-click to maximise, Win+arrow keys, drag to the edge to snap, resizing from every edge and corner, and the corners when maximised. The report says what happens to the snap layouts flyout and whether a workaround exists. Question 1 decides the fallback. ADR-W06 records the result
+- [ ] (not run on Windows 10 or a clean Windows 11: see audit B2) Window check on Windows 10 and 11, with a frameless window, three drawn buttons and the corners Windows draws: dragging, double-click to maximise, Win+arrow keys, drag to the edge to snap, resizing from every edge and corner, and the corners when maximised. The report says what happens to the snap layouts flyout and whether a workaround exists. Question 1 decides the fallback. ADR-W06 records the result
 
 ### Benchmark harness (right after the day-one checks)
 
@@ -177,7 +177,7 @@ Nothing that depends on a row is built until it is decided. Rows 15 to 17 are ne
 
 ### Window shell and panes (UI slices 1 and 2)
 
-- [x] `WindowShell`: frameless per ADR-W06, 16 px corners or the fallback from Question 1, a one pixel edge line, the 40 px toolbar, dragged by any empty part of the toolbar, double-click maximises
+- [x] `WindowShell`: frameless per ADR-W06, the corners Windows draws (the Question 1 fallback), a one pixel edge line, the 40 px toolbar, dragged by any empty part of the toolbar, double-click maximises
 - [x] Three drawn window buttons: 24 px circles, with the hover and pressed colours in UI hand-off section 4
 - [x] Toolbar: the sidebar toggle works now. Back and forward, the note name field and the new note button are drawn now and start working in M2
 - [x] First pane: 248 px, divider drag with the width remembered, slides shut at Slow, its contents out of the tab order while shut

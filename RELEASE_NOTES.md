@@ -11,6 +11,6 @@ Version 1 is the daily driver release of Wrriter. It delivers a fast, offline ma
 - Quick capture: Catch ideas instantly from any app via global shortcut (default Ctrl+Alt+N) without bringing up the main window.
 - Lightweight tray companion: Minimal system notification area presence with option to keep running in background.
 - Clean attachments and drag-and-drop: Inline image rendering, non-markdown file chips, and zero-loss folder and note import.
-- Pure typography and motion: Custom frameless window with drawn buttons, 16 px corners, five accents, and dark/light themes.
+- Pure typography and motion: Custom frameless window with drawn buttons, the corners Windows draws, five accents, and dark/light themes.
 - 100% offline and private: No accounts, no cloud dependencies, no analytics, and zero telemetry.
 

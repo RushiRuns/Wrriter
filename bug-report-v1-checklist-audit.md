@@ -595,7 +595,7 @@ Each title starts with a ○ circle. Change it to ✅ when the issue is done. Ea
 
 ---
 
-### ○ 43. The window has no visible 16 px corners
+### ✅ 43. The window has no visible 16 px corners
 - **Category:** Wrong
 - **Effort & complexity:** Effort: Medium (1 to 2 days). Complexity: Medium. Needs checks on Windows 10 and 11. Either accept square corners and change the spec, or go transparent and lose resize and snap.
 - **Checklist:** L120, L180
@@ -603,6 +603,7 @@ Each title starts with a ○ circle. Change it to ✅ when the issue is done. Ea
 - **What happens:** The 40 px toolbar and dragging work, but the corners are not drawn on any Windows version. No window check was recorded on Windows 10 or 11 (see Part B, B2).
 - **Why it happens:** The 16 px radius is on an inner div of an opaque, non-transparent window, so the OS paints square corners around it.
 - **How to fix:** Test on Windows 10 and 11, then either use a transparent window (and give up resize and snap, per ADR-W06) or accept square corners and update the spec.
+- **Done (spec and code made honest), hands-on check not run:** The choice between the two options was already made: Question 1 (decided in Setup, ADR-W06) says resizing, maximising and snapping win, and Wrriter uses the corners Windows draws, so a transparent window is not used. 1) `WindowShell` and `CaptureWindow` no longer put a 16 px `borderRadius` on an inner div of the opaque window, which showed nothing and only bent the one pixel edge line away from the real corners; the edge line now follows the window edge as Windows shapes it (square on Windows 10, about 8 px rounded on Windows 11). 2) ADR-W06 now says plainly that Windows draws the corners and that the 16 px corners of the mockup are not drawn on any Windows version; the UI hand-off, ARCHITECTURE.md, RELEASE_NOTES.md and the phases plan no longer promise 16 px window corners, and the phases line that ticked the Windows 10 and 11 window check is unticked. 3) Tests: `tests/renderer/window-corners.test.tsx` (the shell and capture window have no inner radius, and the window stays opaque with its system frame so it can be resized and snapped). **Not done, needs you:** run the window check on a Windows 10 machine and a clean Windows 11 machine as listed in ADR-W06 and record it there (this is audit item B2), and look at the corners on both to confirm they look right with the straight edge line. Left as it was: other 16 px radii (menus, dialogs, tiles) are not window corners and stay.
 
 ---
 

@@ -3163,6 +3163,24 @@
   background: var(--soft);
 }
 
+/* A long list is drawn in a scrolling box with cards of one height, so only the ones on screen are drawn */
+.note-backlinks-scroll {
+  display: block;
+  margin-top: var(--s-3);
+}
+
+.note-backlink-card-fixed {
+  box-sizing: border-box;
+  height: calc(64px - var(--s-2));
+  overflow: hidden;
+}
+
+.note-backlink-card-fixed .note-backlink-source-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .note-backlink-source-title {
   font-size: var(--fs-sm);
   font-weight: var(--fw-semi);

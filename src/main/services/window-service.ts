@@ -142,6 +142,8 @@ export class WindowService {
     // Index progress and job notices are shown by the windows (a small pill, and a notice when a
     // job finishes), so they are sent to every open window as they happen
     this.indexClient?.onProgress?.((progress) => this.sendToAllWindows('index:progress', progress));
+    // A window that shows something from the index (the backlinks of the open note) reads it again
+    this.indexClient?.onChanged?.(() => this.sendToAllWindows('index:changed', null));
     options.jobService?.onNotice?.((notice) => this.sendToAllWindows('job:notice', notice));
 
     if (options.watcherAdapter) {

@@ -274,7 +274,7 @@ Also per vault, the Back and Forward history of each open tab (`tabHistories`): 
 - SQLite through better-sqlite3, only inside the index worker, one file per vault.
 - WAL mode, about 500 files per transaction, prepared statements, relaxed durability. Antigravity picks and reports the exact values.
 - Full text search with FTS5 prefix indexes, so `meet` finds `meeting`. Only searched columns go in the search table. Snippets are built only for rows on screen.
-- Holds, in a layout Antigravity proposes in M1: per note the path, title, folder, modified time, size, created, status, one preview line, the first image or cover, and in Version 2 the reminder time; the tags of each note; the links between notes; and the searchable title and body text.
+- Holds, in a layout Antigravity proposes in M1: per note the path, title, folder, modified time, size, created, status, one preview line, the first image or cover, and in Version 2 the reminder time; the tags of each note; the links between notes (wikilinks, and markdown links to other notes written as [text](Note.md), stored as the path of the note without .md; version 4 of the index); and the searchable title and body text.
 - The worker also keeps every note's title, path and modified time in memory for the quick switcher.
 - Never the only copy of anything. Missing, damaged or of an older version: deleted and rebuilt without asking.
 - Later launches read again only files whose modified time or size changed.

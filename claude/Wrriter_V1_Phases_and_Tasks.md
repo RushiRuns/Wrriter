@@ -374,7 +374,7 @@ Nothing that depends on a row is built until it is decided. Rows 15 to 17 are ne
 - [x] Typing `[[` lists note names from the index and inserts the link
 - [x] A click opens the note, Ctrl+click opens it in a new tab, and following a link is a back and forward step. A link to a missing note is styled differently, and clicking it creates the note in the current folder
 - [x] A markdown link to a .md file in the vault opens in Wrriter. Unknown forms such as `[[Note#^id]]` stay as plain text, byte for byte
-- [x] Backlinks from the index, each with the line that holds the link. Choosing one opens that note. Where the count and list show waits on open item 15
+- [x] Backlinks from the index, each with the line that holds the link. Choosing one opens that note. The count and the list show under the note, found by the note's file name and path, and read again whenever the index changes
 - [x] A link changed in another app updates the backlinks through the watcher, without a restart
 
 ### Jobs that keep links working

@@ -372,7 +372,7 @@ Each title starts with a ○ circle. Change it to ✅ when the issue is done. Ea
 
 ---
 
-### ○ 26. Backlinks list: stale, title-based, and unindexed markdown links
+### ✅ 26. Backlinks list: stale, title-based, and unindexed markdown links
 - **Category:** Partial
 - **Effort & complexity:** Effort: Medium (2 days). Complexity: Medium. Look up by stem or path, push backlink changes to the open editor and virtualise the list.
 - **Checklist:** L377, L378
@@ -381,6 +381,7 @@ Each title starts with a ○ circle. Change it to ✅ when the issue is done. Ea
 - **What happens:** A backlinks section with count, line and click-to-open does exist (the "waits on item 15" note is stale). But the lookup is by title, so a renamed or sanitised file (for example "Note 2" after Duplicate) misses links. Markdown `[x](Note.md)` links are not indexed (`light-index.ts` lines 98–110). A link changed in another app updates the index but not the list, which only refetches when the active tab changes. The list is not virtualised. The only test greps source text.
 - **Why it happens:** The index change is never pushed to the renderer (`notesBatchChanged` has no effect on this effect's dependencies).
 - **How to fix:** Look up by file stem or path, push backlink changes to the open editor, and virtualise the list.
+- **Done:** Backlinks are looked up by the note's file name and its path (`backlinkLookup` in `renderer/editor/backlinks.ts`), so a duplicate or a note whose file name was cleaned up finds its own links and not the original's. A link that uses only a first-line title no longer counts (decision: file name or path only). Markdown links `[text](Note.md)` are indexed as the path of the note (`light-index.ts`), and the index version is now 4, so an older index is rebuilt and existing notes get them. `IndexClient` says when the index changed (a note saved, changed or removed, or a scan ended), the main process sends `index:changed` to the windows, and the open note reads its backlinks again after a short pause. A list of more than 50 backlinks is drawn in a scrolling box that holds only the cards on screen (decision: recommended option). Tests: `tests/shared/light-index-markdown-links.test.ts`, `tests/workers/backlinks-by-file-name.test.ts`, `tests/main/index-changed-event.test.ts`, `tests/renderer/backlinks-list.test.tsx`. Not yet checked by hand in the app. Left as it was: the whole list is still read from the index in one query (no paging), and a link to a note of the same file name in another folder is shown under both notes. The link rename job also finds notes through this lookup, so notes that link by `[text](Note.md)` now go through a rename job too.
 
 ---
 

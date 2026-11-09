@@ -44,6 +44,52 @@ function extractFallbackTitle(relPath: string): string {
 }
 
 /**
+ * The notes that markdown links in `body` point at. A link is [text](href) where href is a path to
+ * a .md file in the vault, relative to the folder of the note it is in. Web links, other file
+ * types, anchors, pictures (![..](..)) and links that go above the top folder are skipped. The
+ * target is the vault path of the note without .md, such as "Work/Note 2".
+ */
+function extractMarkdownNoteLinks(body: string, sourceFolder: string): { target: string; lineText: string }[] {
+  const results: { target: string; lineText: string }[] = [];
+  const linkRegex = /(!?)\[[^\]\n]*\]\(([^\s)]+)(?:\s+"[^"\n]*")?\)/g;
+
+  for (const line of body.split(/\r?\n/)) {
+    linkRegex.lastIndex = 0;
+    let match: RegExpExecArray | null;
+    while ((match = linkRegex.exec(line)) !== null) {
+      if (match[1] === '!') continue;
+
+      let href = match[2] ?? '';
+      if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(href)) continue;
+      const hash = href.indexOf('#');
+      if (hash >= 0) href = href.slice(0, hash);
+      try {
+        href = decodeURIComponent(href);
+      } catch {
+        // Keep the text as written
+      }
+      if (!/\.md$/i.test(href)) continue;
+
+      const stack: string[] = [];
+      let aboveTop = false;
+      for (const part of (sourceFolder ? `${sourceFolder}/${href}` : href).split('/')) {
+        if (part === '' || part === '.') continue;
+        if (part === '..') {
+          if (stack.length === 0) aboveTop = true;
+          stack.pop();
+        } else {
+          stack.push(part);
+        }
+      }
+      if (aboveTop || stack.length === 0) continue;
+
+      results.push({ target: stack.join('/').replace(/\.md$/i, ''), lineText: line.trim() });
+    }
+  }
+  return results;
+}
+
+/**
  * Light pattern-matching indexer:
  * Extracts frontmatter, tags, wikilinks, the first lines and the first image.
  * Never the editor, never a full parse (M3, UTILITIES.md).
@@ -109,6 +155,10 @@ export function lightIndexNote(relPath: string, text: string): LightIndexResult 
     linkItems.push({ target: item.link.target, lineText: item.lineText });
   }
   const wikilinks = Array.from(linkSet);
+
+  // Markdown links to other notes, [text](Note.md), count as links too, stored as the path of the
+  // note without .md, which is how a backlink lookup by path finds them
+  linkItems.push(...extractMarkdownNoteLinks(body, folder));
 
   // 5. Image attachments extraction
   const imageAttachments = extractImageAttachments(normalizedRelPath, text);

@@ -1,20 +1,30 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { readFileSync } from 'fs';
 import { join } from 'path';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { BacklinksList } from '../../src/renderer/components/BacklinksList';
 import type { BacklinkRecord } from '../../src/shared/ipc/contracts';
 
 describe('Backlinks Duplicate Key & Focus/Timer Back-to-Back Refresh Regression', () => {
   describe('Bug 1: Backlinks list duplicate key warnings', () => {
-    it('ensures EditorHost.tsx backlinks.map includes index in element key to prevent duplicate key warnings', () => {
-      const editorHostSource = readFileSync(
-        join(__dirname, '../../src/renderer/editor/EditorHost.tsx'),
-        'utf-8'
-      );
-
-      // Verify backlinks.map takes (bl, idx) and incorporates idx into key
-      expect(editorHostSource).toContain('backlinks.map((bl, idx)');
-      expect(editorHostSource).toContain('key={`${bl.sourcePath}:${idx}:${bl.lineText}`}');
-      expect(editorHostSource).not.toContain('key={`${bl.sourcePath}-${bl.lineText}`}');
+    it('draws two identical backlinks from the same note without a duplicate key warning, in a short and a long list', () => {
+      const same: BacklinkRecord = {
+        sourcePath: 'Notes/Ideas.md',
+        sourceTitle: 'Ideas',
+        targetName: 'Project Alpha',
+        lineText: '- See [[Project Alpha]] for details',
+        modified: 1000
+      };
+      const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        renderToStaticMarkup(createElement(BacklinksList, { items: [same, same, same], onOpen: () => {} }));
+        renderToStaticMarkup(createElement(BacklinksList, { items: Array(200).fill(same), onOpen: () => {} }));
+        const keyWarnings = errors.mock.calls.filter((c) => String(c[0]).includes('same key'));
+        expect(keyWarnings).toEqual([]);
+      } finally {
+        errors.mockRestore();
+      }
     });
 
     it('generates unique keys for identical duplicate backlinks from the same note', () => {

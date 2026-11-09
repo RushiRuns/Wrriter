@@ -4,7 +4,9 @@ import * as path from 'path';
 import { parseSearchQuery } from '../../shared/domain/search-filters';
 import { ftsEscape } from './fts';
 
-export const INDEX_SCHEMA_VERSION = '3';
+// Version 4: markdown links to notes, [text](Note.md), are stored with the links. An index saved by
+// an older version is deleted and rebuilt, so notes already in a vault get those links too.
+export const INDEX_SCHEMA_VERSION = '4';
 
 export interface NoteRecord {
   readonly path: string;

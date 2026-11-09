@@ -110,6 +110,8 @@ export interface WrriterApi {
     getBacklinks(args: import('./contracts').IndexGetBacklinksArgs): Promise<Result<readonly import('./contracts').BacklinkRecord[]>>;
     /** Progress while the index is built; returns a function that stops listening */
     onProgress?(callback: (data: import('./contracts').IndexProgressEvent) => void): () => void;
+    /** The index changed (notes saved, changed or removed, or a scan ended); returns a function that stops listening */
+    onChanged?(callback: () => void): () => void;
   };
   readonly job?: {
     /** Progress and finish messages of background jobs; returns a function that stops listening */

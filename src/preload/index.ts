@@ -102,6 +102,11 @@ const api: WrriterApi = {
       const listener = (_e: unknown, data: Parameters<typeof callback>[0]) => callback(data);
       ipcRenderer.on('index:progress', listener);
       return () => ipcRenderer.removeListener('index:progress', listener);
+    },
+    onChanged: (callback) => {
+      const listener = () => callback();
+      ipcRenderer.on('index:changed', listener);
+      return () => ipcRenderer.removeListener('index:changed', listener);
     }
   },
   job: {

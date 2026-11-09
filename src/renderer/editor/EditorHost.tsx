@@ -41,6 +41,8 @@ import { FindBar } from '../components/FindBar';
 import { SlashMenu } from '../components/SlashMenu';
 import { WikilinkSuggest } from '../components/WikilinkSuggest';
 import { FloatingToolbar } from '../components/FloatingToolbar';
+import { BacklinksList } from '../components/BacklinksList';
+import { backlinkLookup } from './backlinks';
 import { ContextMenu } from '../components/menu/ContextMenu';
 import { TabStrip } from '../components/TabStrip';
 import { PopOutIcon } from '../components/icons';
@@ -391,23 +393,35 @@ export const EditorHost: React.FC<EditorHostProps> = ({
     }
   }, []);
 
-  // Fetch backlinks for current active note
+  // Fetch backlinks for the active note, by its file name and path (links are written with those,
+  // not with the first-line title), and again whenever the index changes: a note saved here, a
+  // note changed in another app, a link job. A burst of changes is read once.
   useEffect(() => {
-    if (!activeTabPath || !window.wrriter?.index?.getBacklinks) {
-      setBacklinks([]);
-      return;
-    }
+    setBacklinks([]);
+    const index = window.wrriter?.index;
+    if (!activeTabPath || !index?.getBacklinks) return;
 
-    const session = tabsRef.current.get(activeTabPath);
-    const title = session?.title || deriveFileNameFromTitle(activeTabPath).replace(/\.md$/i, '');
-    const normPath = activeTabPath.replace(/\.md$/i, '');
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
 
-    void window.wrriter.index.getBacklinks({ target: title, altTarget: normPath }).then((res: any) => {
-      if (res && res.ok && res.value) {
-        setBacklinks(res.value);
-      }
+    const load = () => {
+      void index.getBacklinks(backlinkLookup(activeTabPath)).then((res: any) => {
+        if (!cancelled && res?.ok) setBacklinks(res.value);
+      });
+    };
+
+    load();
+    const unsubscribe = index.onChanged?.(() => {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(load, 300);
     });
-  }, [activeTabPath, tabsList]);
+
+    return () => {
+      cancelled = true;
+      if (timer) clearTimeout(timer);
+      unsubscribe?.();
+    };
+  }, [activeTabPath]);
 
   const handleSetDragHintShown = useCallback(() => {
     setDragHintShown(true);
@@ -2373,19 +2387,10 @@ export const EditorHost: React.FC<EditorHostProps> = ({
                 <span className="note-backlinks-count">{backlinks.length}</span>
               </button>
               {backlinksExpanded && (
-                <div className="note-backlinks-list">
-                  {backlinks.map((bl, idx) => (
-                    <button
-                      key={`${bl.sourcePath}:${idx}:${bl.lineText}`}
-                      type="button"
-                      className="note-backlink-card"
-                      onClick={() => onFollowLinkRef.current?.(bl.sourcePath, false)}
-                    >
-                      <div className="note-backlink-source-title">{bl.sourceTitle || bl.sourcePath}</div>
-                      <div className="note-backlink-snippet">{bl.lineText}</div>
-                    </button>
-                  ))}
-                </div>
+                <BacklinksList
+                  items={backlinks}
+                  onOpen={(sourcePath) => onFollowLinkRef.current?.(sourcePath, false)}
+                />
               )}
             </div>
           )}

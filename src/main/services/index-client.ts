@@ -38,6 +38,7 @@ export class IndexClient {
   >();
   private requestCounter = 0;
   private progressListeners: ((progress: IndexProgress) => void)[] = [];
+  private changedListeners: (() => void)[] = [];
   private currentStatus: IndexStatus = { isIndexing: false, totalNotes: 0 };
   private isStarted = false;
 
@@ -55,6 +56,28 @@ export class IndexClient {
       const idx = this.progressListeners.indexOf(listener);
       if (idx >= 0) this.progressListeners.splice(idx, 1);
     };
+  }
+
+  /**
+   * Runs the listener after the index has changed: the worker has saved, changed or removed notes,
+   * or a scan of the vault has ended. Windows use it to read lists such as backlinks again.
+   */
+  onChanged(listener: () => void): () => void {
+    this.changedListeners.push(listener);
+    return () => {
+      const idx = this.changedListeners.indexOf(listener);
+      if (idx >= 0) this.changedListeners.splice(idx, 1);
+    };
+  }
+
+  private notifyChanged(): void {
+    for (const listener of this.changedListeners) {
+      try {
+        listener();
+      } catch {
+        // safe skip
+      }
+    }
   }
 
   private attachTransport(transport: IndexWorkerTransport): void {
@@ -75,6 +98,8 @@ export class IndexClient {
             // safe skip
           }
         }
+        // A scan that has ended has put notes in the index
+        if (!msg.payload.isIndexing) this.notifyChanged();
         return;
       }
 
@@ -160,15 +185,21 @@ export class IndexClient {
   }
 
   async noteChanged(relPath: string): Promise<Result<void>> {
-    return this.sendRequest<void>('noteChanged', { path: relPath });
+    return this.notifyIfDone(await this.sendRequest<void>('noteChanged', { path: relPath }));
   }
 
   async notesBatchChanged(relPaths: string[]): Promise<Result<void>> {
-    return this.sendRequest<void>('notesBatchChanged', { paths: relPaths });
+    return this.notifyIfDone(await this.sendRequest<void>('notesBatchChanged', { paths: relPaths }));
   }
 
   async noteDeleted(relPath: string): Promise<Result<void>> {
-    return this.sendRequest<void>('noteDeleted', { path: relPath });
+    return this.notifyIfDone(await this.sendRequest<void>('noteDeleted', { path: relPath }));
+  }
+
+  /** Tells the listeners that the index changed, when the worker did what it was asked */
+  private notifyIfDone(result: Result<void>): Result<void> {
+    if (result.ok) this.notifyChanged();
+    return result;
   }
 
   async getNotes(args: IndexGetNotesArgs = {}): Promise<Result<readonly NoteListItem[]>> {

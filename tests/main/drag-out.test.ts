@@ -181,34 +181,17 @@ describe('Note DragOut (Desktop and File Explorer Export)', () => {
     expect(mockStartDrag).not.toHaveBeenCalled();
   });
 
-  it('strictly refuses dragging encrypted notes out to desktop (Security Rule)', async () => {
+  it('does not treat .wrrc or .wrrenc files as special: Version 1 has no encrypted notes', async () => {
     const handler = ipcRouter.getHandler('note.startDrag')!;
-    const encryptedRelPath = 'Secret.wrrc';
-    const encryptedAbsPath = path.join(vaultDir, encryptedRelPath);
-    await fs.promises.writeFile(encryptedAbsPath, 'ENCRYPTED_BINARY_CIPHERTEXT');
+    for (const relPath of ['Plain.wrrc', 'Plain.wrrenc']) {
+      await fs.promises.writeFile(path.join(vaultDir, relPath), 'SOME BYTES');
+      mockStartDrag.mockClear();
 
-    const result = await handler({ path: encryptedRelPath }, mockEvent);
+      const result = await handler({ path: relPath }, mockEvent);
 
-    expect(result.ok).toBe(false);
-    if (!result.ok) {
-      expect(result.error.kind).toBe('ruleViolation');
-      expect((result.error as any).rule).toContain('Encrypted notes cannot be dragged out');
+      // Not refused as an encrypted note: it is dragged out like any other file in the vault
+      expect(result.ok).toBe(true);
+      expect(mockStartDrag).toHaveBeenCalledTimes(1);
     }
-    expect(mockStartDrag).not.toHaveBeenCalled();
-  });
-
-  it('strictly refuses dragging notes with .wrrenc extension', async () => {
-    const handler = ipcRouter.getHandler('note.startDrag')!;
-    const encryptedRelPath = 'Secret.wrrenc';
-    const encryptedAbsPath = path.join(vaultDir, encryptedRelPath);
-    await fs.promises.writeFile(encryptedAbsPath, 'ENCRYPTED_BINARY_CIPHERTEXT');
-
-    const result = await handler({ path: encryptedRelPath }, mockEvent);
-
-    expect(result.ok).toBe(false);
-    if (!result.ok) {
-      expect(result.error.kind).toBe('ruleViolation');
-    }
-    expect(mockStartDrag).not.toHaveBeenCalled();
   });
 });

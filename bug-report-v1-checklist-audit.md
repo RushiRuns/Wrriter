@@ -637,7 +637,7 @@ Each title starts with a ○ circle. Change it to ✅ when the issue is done. Ea
 
 ---
 
-### ○ 46. Version 2 encryption code was built before Version 1 was finished
+### ✅ 46. Version 2 encryption code was built before Version 1 was finished
 - **Category:** Wrong (scope)
 - **Effort & complexity:** Effort: Small (half a day to 1 day). Complexity: Low. Move or remove dormant code and the per-request header read. Needs Krishna to accept or reject it.
 - **Checklist:** L445 (and the "no V2 or V3 before M5" rule at the top of the file)
@@ -646,6 +646,7 @@ Each title starts with a ○ circle. Change it to ✅ when the issue is done. Ea
 - **What happens:** AES-256-GCM attachment encryption (a `WRRENC01` header and a `VaultKeyProvider` interface) belongs to Version 2 section 4. It is wired into the vault protocol (which reads 36 header bytes on every file request) and the image downloader, with its own test file. `window-service.ts` line 471 also refuses to drag out `.wrrc` and `.wrrenc` files. It is dormant: `setVaultKeyProvider` is never called in production. `docs/encrypted-format.md` does not exist.
 - **Why it happens:** It arrived in commit `4aea9ce`, a "fix(tests)" commit.
 - **How to fix:** Move it out of V1 (or ask Krishna to accept it), and remove the per-request header read until V2.
+- **Done:** Decision (Krishna): remove it from Version 1. `attachment-crypto.ts` and `tests/main/attachment-crypto.test.ts` are deleted; `vault-protocol.ts` no longer has the key provider (`setVaultKeyProvider`, `getVaultKeyProvider`, the `keyProvider` argument) and no longer opens and reads 36 bytes of every file it serves, it hands the file to Electron as before; `image-downloader.ts` lost its `keyProvider` option and the encrypted branch, so every downloaded or dropped image goes through `AttachmentService`; the drag-out check in `window-service.ts` no longer knows `.wrrc` and `.wrrenc`. Nothing is lost: the code is in git history (commit `4aea9ce`) for Version 2, which should start from a written `docs/encrypted-format.md` (the plan in SCHEMA.md and ARCHITECTURE.md already names it) and bring the key provider back then. Tests: `tests/main/no-v2-encryption.test.ts` (the protocol does not open files and serves a file with the old header like any other, a path that escapes the vault is still refused, no source file mentions the old header or key provider, no `.wrrc` or `.wrrenc` in the drag-out check) and the two drag-out tests for encrypted extensions were replaced by one that says they are ordinary files. Left as it was: the Version 2 sections of SCHEMA.md and ARCHITECTURE.md describe the plan, not code, and stay.
 
 ---
 

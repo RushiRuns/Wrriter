@@ -6,19 +6,8 @@ import {
   isAcceptedDroppedImageType,
   getFileNameWithoutExtension,
   sanitizeAttachmentName,
-  formatAttachmentClashName,
-  computeAttachmentRelativePath,
-  encodeAttachmentPath,
-  formatAttachmentMarkdown,
   type DetectedImageType
 } from '../../shared/domain/attachments';
-import {
-  type VaultKeyProvider,
-  encryptAttachmentBuffer,
-  writeEncryptedAttachmentFile
-} from './attachment-crypto';
-import * as path from 'path';
-import * as fs from 'fs';
 
 export const MAX_IMAGE_SIZE_BYTES = 20 * 1024 * 1024; // 20 MB
 
@@ -26,7 +15,6 @@ export interface ImageDownloaderOptions {
   readonly attachmentService: AttachmentService;
   readonly timeoutMs?: number | undefined;
   readonly fetchFn?: typeof fetch | undefined;
-  readonly keyProvider?: VaultKeyProvider | undefined;
 }
 
 export interface ImageDownloadOutcome {
@@ -56,13 +44,11 @@ export class ImageDownloader {
   private readonly attachmentService: AttachmentService;
   private readonly timeoutMs: number;
   private readonly fetchFn: typeof fetch;
-  private readonly keyProvider?: VaultKeyProvider | undefined;
 
   constructor(options: ImageDownloaderOptions) {
     this.attachmentService = options.attachmentService;
     this.timeoutMs = options.timeoutMs ?? 10_000;
     this.fetchFn = options.fetchFn ?? globalThis.fetch;
-    this.keyProvider = options.keyProvider;
   }
 
   /**
@@ -198,65 +184,7 @@ export class ImageDownloader {
     // File name: keep original name, strip query/hash, decode, sanitize, match detected extension
     const fileName = this.deriveDroppedImageName(trimmedUrl, detectedType);
 
-    // Check if target note is encrypted
-    const isEncryptedNote = this.keyProvider
-      ? await this.keyProvider.isNoteEncrypted(vaultRoot, noteRelPath)
-      : false;
-
-    if (isEncryptedNote) {
-      const vaultKey = this.keyProvider ? await this.keyProvider.getVaultKey(vaultRoot) : null;
-      if (!vaultKey) {
-        // Fail closed: Never save a plain copy
-        return ok({
-          downloaded: false,
-          markdown: fallbackMarkdown,
-          error: 'The note is encrypted and locked. Image cannot be saved.',
-          reason: 'The note is encrypted and locked. Image cannot be saved.',
-          hasWebLink: isHttp
-        });
-      }
-
-      // Encrypt attachment in memory with AES-256-GCM and WRRENC01 header
-      const encryptedBuffer = encryptAttachmentBuffer(rawBuffer, vaultKey);
-
-      // Determine clash name in attachments/
-      const attachmentsDir = path.join(vaultRoot, 'attachments');
-      await fs.promises.mkdir(attachmentsDir, { recursive: true });
-
-      let finalFileName = fileName;
-      let clashIndex = 2;
-      while (fs.existsSync(path.join(attachmentsDir, finalFileName))) {
-        finalFileName = formatAttachmentClashName(fileName, clashIndex);
-        clashIndex++;
-      }
-
-      const fullFilePath = path.join(attachmentsDir, finalFileName);
-      const writeRes = await writeEncryptedAttachmentFile(fullFilePath, encryptedBuffer);
-      if (!writeRes.ok) {
-        return ok({
-          downloaded: false,
-          markdown: fallbackMarkdown,
-          error: 'Failed to write encrypted attachment to disk',
-          reason: 'Failed to write encrypted attachment to disk',
-          hasWebLink: isHttp
-        });
-      }
-
-      const relativePath = computeAttachmentRelativePath(noteRelPath, finalFileName);
-      const encodedPath = encodeAttachmentPath(relativePath);
-      const markdown = formatAttachmentMarkdown(finalFileName, relativePath, true);
-
-      return ok({
-        downloaded: true,
-        fileName: finalFileName,
-        relativePath,
-        encodedPath,
-        isImage: true,
-        markdown
-      });
-    }
-
-    // Plain note: Save via AttachmentService (handles hash reuse, clash numbering, atomic safe write)
+    // Save via AttachmentService (handles hash reuse, clash numbering, atomic safe write)
     const saveRes = await this.attachmentService.saveAttachment(
       vaultRoot,
       noteRelPath,

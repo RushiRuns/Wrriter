@@ -580,18 +580,6 @@ export class WindowService {
         return err({ kind: 'vaultUnavailable' });
       }
 
-      // Security Rule (Version 2 Encryption): Dragging encrypted notes out is strictly refused
-      const isEncrypted =
-        args.path.endsWith('.wrrc') ||
-        args.path.endsWith('.wrrenc') ||
-        Boolean((args as any).isEncrypted);
-      if (isEncrypted) {
-        return err({
-          kind: 'ruleViolation',
-          rule: 'Encrypted notes cannot be dragged out to the desktop'
-        });
-      }
-
       const fullPath = path.resolve(this.activeVault.path, args.path);
       const relative = path.relative(this.activeVault.path, fullPath);
       if (relative.startsWith('..') || path.isAbsolute(relative)) {

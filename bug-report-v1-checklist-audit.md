@@ -26,14 +26,20 @@ About 120 checklist lines held up under review. We found **128 gaps** (some cove
 
 Each issue lists a **Category** (Wrong, Hollow, Partial or Missing) and the **Checklist** line numbers ("L" numbers in `claude/Wrriter_V1_Phases_and_Tasks.md`).
 
+Each title starts with a ○ circle. Change it to ✅ when the issue is done. Each issue also has an **Effort & complexity** field, an estimate for one developer that includes writing tests:
+
+- **Effort:** Small is under 1 day, Medium is 1 to 3 days, Large is 3 to 6 days.
+- **Complexity:** Low is an isolated change. Medium touches several files or carries some risk. High needs design work, crosses processes, or is easy to break.
+
 ---
 
 ## 🚨 Tier 1: Data Loss & Broken Core (Fix First)
 
 ---
 
-### 1. The editor rewrites note blocks you never touched
+### ○ 1. The editor rewrites note blocks you never touched
 - **Category:** Wrong
+- **Effort & complexity:** Effort: Large (3 to 6 days). Complexity: High. Needs per-block edit tracking across editor transactions, then a fix for each converter bug listed. Commit 0a5aee9 already keeps untouched blocks byte-for-byte, so re-check what is still broken first.
 - **Checklist:** L222, L256
 - **Where:** [`src/renderer/editor/EditorHost.tsx`](file:///c:/Dev/Wrriter/src/renderer/editor/EditorHost.tsx#L425-L447) · Lines 425–447
   Also [`src/renderer/editor/markdown-converter.ts`](file:///c:/Dev/Wrriter/src/renderer/editor/markdown-converter.ts#L522-L718) · Lines 522–718 (see also lines 211, 236, 379)
@@ -51,8 +57,9 @@ Each issue lists a **Category** (Wrong, Hollow, Partial or Missing) and the **Ch
 
 ---
 
-### 2. Code blocks gain an extra closing fence, and the next save breaks the rest of the note
+### ○ 2. Code blocks gain an extra closing fence, and the next save breaks the rest of the note
 - **Category:** Wrong
+- **Effort & complexity:** Effort: Small (under half a day). Complexity: Low. One off-by-one in the fence stripping, plus a test for a code block followed by more content.
 - **Checklist:** L222, L224, L225
 - **Where:** [`src/renderer/editor/markdown-converter.ts`](file:///c:/Dev/Wrriter/src/renderer/editor/markdown-converter.ts#L206-L219) · Lines 206–219 (the `lines.slice(1,-1)` at line 211)
 - **What happens:** `# T`, a blank line, a fenced `js` block, a blank line, then `more` saves as the same text but with a second closing ``` after the block. The next time the note opens, that stray fence starts an unterminated code block that swallows everything after it. Dataview and mermaid blocks in the middle of a note are corrupted the same way (sample notes 03 and 10).
@@ -61,8 +68,9 @@ Each issue lists a **Category** (Wrong, Hollow, Partial or Missing) and the **Ch
 
 ---
 
-### 3. The build's "round-trip check" cannot fail
+### ○ 3. The build's "round-trip check" cannot fail
 - **Category:** Hollow
+- **Effort & complexity:** Effort: Medium (1 to 2 days). Complexity: Medium. Rewrite the check to run the real converter path and gate `build:win`. It will fail on samples 03, 10, 11 and 17 until issues 1 and 2 are fixed.
 - **Checklist:** L223, L516
 - **Where:** [`tests/samples/round-trip.test.ts`](file:///c:/Dev/Wrriter/tests/samples/round-trip.test.ts#L30-L125) · Lines 30–125
   Also [`package.json`](file:///c:/Dev/Wrriter/package.json#L18-L21) · Lines 18–21
@@ -72,8 +80,9 @@ Each issue lists a **Category** (Wrong, Hollow, Partial or Missing) and the **Ch
 
 ---
 
-### 4. Typing in a note with broken frontmatter is silently thrown away
+### ○ 4. Typing in a note with broken frontmatter is silently thrown away
 - **Category:** Wrong
+- **Effort & complexity:** Effort: Small (half a day). Complexity: Medium. The save path now passes the broken-frontmatter flag to `planEditorSave`, so this may already be fixed. Confirm with a test before changing anything.
 - **Checklist:** L359
 - **Where:** [`src/renderer/editor/EditorHost.tsx`](file:///c:/Dev/Wrriter/src/renderer/editor/EditorHost.tsx#L416-L418) · Lines 416–418 (notice at line 1233)
 - **What happens:** A notice says the frontmatter is broken, and the file is left alone. But every edit to the note body is dropped without any message, so the user loses what they type.
@@ -82,8 +91,9 @@ Each issue lists a **Category** (Wrong, Hollow, Partial or Missing) and the **Ch
 
 ---
 
-### 5. A failed autosave can lose typed text, and "saved" shows even after a failure
+### ○ 5. A failed autosave can lose typed text, and "saved" shows even after a failure
 - **Category:** Partial
+- **Effort & complexity:** Effort: Medium (1 to 3 days). Complexity: High. Commit a47db44 added retries, a flush on close and a real save indicator. Re-check what is left, mainly the main-process quit handshake and the real error text.
 - **Checklist:** L231, L232
 - **Where:** [`src/renderer/editor/EditorHost.tsx`](file:///c:/Dev/Wrriter/src/renderer/editor/EditorHost.tsx#L455-L489) · Lines 455–489, 1133–1139, 1197–1200, 1501–1506
 - **What happens:**
@@ -97,8 +107,9 @@ Each issue lists a **Category** (Wrong, Hollow, Partial or Missing) and the **Ch
 
 ---
 
-### 6. A newly opened tab inherits the previous tab's undo history
+### ○ 6. A newly opened tab inherits the previous tab's undo history
 - **Category:** Partial
+- **Effort & complexity:** Effort: Small (under half a day). Complexity: Low. Code fix and regression test are committed (19416db). Only the live Ctrl+Z check in the running app remains.
 - **Checklist:** L229, L238
 - **Where:** [`src/renderer/editor/EditorHost.tsx`](file:///c:/Dev/Wrriter/src/renderer/editor/EditorHost.tsx#L1277) · Line 1277
 - **What happens:** After opening a note for the first time in a tab, Ctrl+Z could bring back text from the previous note, and autosave would then write that text into the wrong file. **Code reading only. Verify live.**
@@ -107,8 +118,9 @@ Each issue lists a **Category** (Wrong, Hollow, Partial or Missing) and the **Ch
 
 ---
 
-### 7. Switching or opening a vault may not reach the main process
+### ✅ 7. Switching or opening a vault may not reach the main process
 - **Category:** Wrong
+- **Effort & complexity:** Effort: Medium (1 to 2 days). Complexity: Medium. The wiring is a few lines, but it needs a test through the real vault-switch IPC path and a check that the watcher and index worker switch.
 - **Checklist:** L170, L173, L176, L203
 - **Where:** [`src/main/index.ts`](file:///c:/Dev/Wrriter/src/main/index.ts#L53) · around line 53
   Also [`src/main/services/window-service.ts`](file:///c:/Dev/Wrriter/src/main/services/window-service.ts#L79-L86) · Lines 79–86 and 694
@@ -118,8 +130,9 @@ Each issue lists a **Category** (Wrong, Hollow, Partial or Missing) and the **Ch
 
 ---
 
-### 8. The note list stops at 100 notes
+### ○ 8. The note list stops at 100 notes
 - **Category:** Wrong
+- **Effort & complexity:** Effort: Large (3 to 5 days). Complexity: High. Cursor paging has to go through the database query, the IPC contract, the main service and the virtual list, plus COUNT queries for totals.
 - **Checklist:** L189, L352
 - **Where:** [`src/main/services/note-service.ts`](file:///c:/Dev/Wrriter/src/main/services/note-service.ts#L218-L232) · Lines 218–232
   Also [`src/workers/index/db.ts`](file:///c:/Dev/Wrriter/src/workers/index/db.ts) (around line 700, `options.limit ?? 100`) and [`src/renderer/windows/main/MainWindow.tsx`](file:///c:/Dev/Wrriter/src/renderer/windows/main/MainWindow.tsx#L268-L272) · Lines 268–272
@@ -129,8 +142,9 @@ Each issue lists a **Category** (Wrong, Hollow, Partial or Missing) and the **Ch
 
 ---
 
-### 9. Bulk jobs: no job worker, resume can skip files, errors counted as done
+### ○ 9. Bulk jobs: no job worker, resume can skip files, errors counted as done
 - **Category:** Wrong
+- **Effort & complexity:** Effort: Large (3 to 5 days). Complexity: High. Per-file completion state, resume logic, error propagation, and either a real worker or an ADR change.
 - **Checklist:** L149, L150, L388, L409
 - **Where:** [`src/workers/jobs/job-runner.ts`](file:///c:/Dev/Wrriter/src/workers/jobs/job-runner.ts#L28-L80) · Lines 28–80
   Also [`src/workers/jobs/index.ts`](file:///c:/Dev/Wrriter/src/workers/jobs/index.ts) (a placeholder) and [`src/main/services/job-service.ts`](file:///c:/Dev/Wrriter/src/main/services/job-service.ts#L3) · Line 3
@@ -143,8 +157,9 @@ Each issue lists a **Category** (Wrong, Hollow, Partial or Missing) and the **Ch
 
 ---
 
-### 10. Link-update jobs leave the index stale and rewrite more than they should
+### ○ 10. Link-update jobs leave the index stale and rewrite more than they should
 - **Category:** Partial
+- **Effort & complexity:** Effort: Large (4 to 6 days). Complexity: High. Several separate defects: index notification, link resolution by full target, code fence skipping, background execution and affected-file lookup from the index.
 - **Checklist:** L383, L384, L385
 - **Where:** [`src/main/services/link-service.ts`](file:///c:/Dev/Wrriter/src/main/services/link-service.ts#L70-L359) · Lines 70–359
   Also [`src/main/services/watcher-adapter.ts`](file:///c:/Dev/Wrriter/src/main/services/watcher-adapter.ts#L95) · Line 95
@@ -160,8 +175,9 @@ Each issue lists a **Category** (Wrong, Hollow, Partial or Missing) and the **Ch
 
 ---
 
-### 11. Wikilinks resolve against the visible note list only, so clicking a link can create a duplicate note
+### ○ 11. Wikilinks resolve against the visible note list only, so clicking a link can create a duplicate note
 - **Category:** Wrong
+- **Effort & complexity:** Effort: Medium (1 to 2 days). Complexity: Medium. Pass the index title list instead of the folder list, and cache the lookup so decorations do not rescan on every change.
 - **Checklist:** L374, L375, L399
 - **Where:** [`src/renderer/editor/EditorHost.tsx`](file:///c:/Dev/Wrriter/src/renderer/editor/EditorHost.tsx#L2127) · Lines 2127 and 2316
   Also [`src/renderer/windows/main/MainWindow.tsx`](file:///c:/Dev/Wrriter/src/renderer/windows/main/MainWindow.tsx#L967-L1020) · Lines 967–1020 and [`src/renderer/components/WikilinkSuggest.tsx`](file:///c:/Dev/Wrriter/src/renderer/components/WikilinkSuggest.tsx#L71) · Line 71
@@ -171,8 +187,9 @@ Each issue lists a **Category** (Wrong, Hollow, Partial or Missing) and the **Ch
 
 ---
 
-### 12. Selecting a parent tag lists every note in the vault
+### ○ 12. Selecting a parent tag lists every note in the vault
 - **Category:** Wrong
+- **Effort & complexity:** Effort: Small (half a day to 1 day). Complexity: Low. Change one index query to match child tags and apply the tag filter in the disk fallback.
 - **Checklist:** L368
 - **Where:** [`src/workers/index/db.ts`](file:///c:/Dev/Wrriter/src/workers/index/db.ts) (`stmtListNotesBy*Tag`)
   Also [`src/main/services/note-service.ts`](file:///c:/Dev/Wrriter/src/main/services/note-service.ts#L221-L300) · Lines 221–300
@@ -182,8 +199,9 @@ Each issue lists a **Category** (Wrong, Hollow, Partial or Missing) and the **Ch
 
 ---
 
-### 13. Frontmatter handling breaks on common tag forms
+### ○ 13. Frontmatter handling breaks on common tag forms
 - **Category:** Partial
+- **Effort & complexity:** Effort: Medium (1 to 2 days). Complexity: Medium. YAML edge cases (unindented lists, scalar tags, line endings) each need a test, and the writer must not corrupt existing files.
 - **Checklist:** L358
 - **Where:** [`src/shared/domain/frontmatter.ts`](file:///c:/Dev/Wrriter/src/shared/domain/frontmatter.ts#L82-L356) · Lines 82–356
 - **What happens:**
@@ -195,8 +213,9 @@ Each issue lists a **Category** (Wrong, Hollow, Partial or Missing) and the **Ch
 
 ---
 
-### 14. Replace all rewrites the text inside wikilinks
+### ○ 14. Replace all rewrites the text inside wikilinks
 - **Category:** Wrong
+- **Effort & complexity:** Effort: Medium (1 day). Complexity: Medium. Detect the wikilink mark while matching and count those matches as skipped. The test also needs the real schema.
 - **Checklist:** L247
 - **Where:** [`src/renderer/editor/find-replace-core.ts`](file:///c:/Dev/Wrriter/src/renderer/editor/find-replace-core.ts#L50-L98) · Lines 50–98 and 154–160
   Also [`src/renderer/editor/extensions/links.ts`](file:///c:/Dev/Wrriter/src/renderer/editor/extensions/links.ts#L3) · Line 3
@@ -206,8 +225,9 @@ Each issue lists a **Category** (Wrong, Hollow, Partial or Missing) and the **Ch
 
 ---
 
-### 15. Images cannot be resized, aligned or selected
+### ○ 15. Images cannot be resized, aligned or selected
 - **Category:** Hollow
+- **Effort & complexity:** Effort: Large (3 to 4 days). Complexity: High. A real node view with resize handles, drag logic, selection state, alignment, and serialiser changes that must stay safe for existing notes.
 - **Checklist:** L269
 - **Where:** [`src/renderer/editor/extensions/image.ts`](file:///c:/Dev/Wrriter/src/renderer/editor/extensions/image.ts#L104-L175) · Lines 104–175
   Also [`src/renderer/styles/components.css`](file:///c:/Dev/Wrriter/src/renderer/styles/components.css#L1539-L1580) · Lines 1539–1580 and [`src/renderer/editor/markdown-converter.ts`](file:///c:/Dev/Wrriter/src/renderer/editor/markdown-converter.ts#L675-L686) · Lines 675–686
@@ -217,8 +237,9 @@ Each issue lists a **Category** (Wrong, Hollow, Partial or Missing) and the **Ch
 
 ---
 
-### 16. The command palette cannot run slash-menu or toolbar actions
+### ○ 16. The command palette cannot run slash-menu or toolbar actions
 - **Category:** Hollow
+- **Effort & complexity:** Effort: Medium (1 to 2 days). Complexity: Low. Repetitive work: register every slash and toolbar item in the command registry and test the registry itself.
 - **Checklist:** L292
 - **Where:** [`src/renderer/editor/EditorHost.tsx`](file:///c:/Dev/Wrriter/src/renderer/editor/EditorHost.tsx#L1898-L1950) · Lines 1898–1950 and 2000–2002
   Also [`src/renderer/windows/main/MainWindow.tsx`](file:///c:/Dev/Wrriter/src/renderer/windows/main/MainWindow.tsx#L1564) · Line 1564
@@ -228,8 +249,9 @@ Each issue lists a **Category** (Wrong, Hollow, Partial or Missing) and the **Ch
 
 ---
 
-### 17. The Motion setting does nothing
+### ○ 17. The Motion setting does nothing
 - **Category:** Hollow
+- **Effort & complexity:** Effort: Medium (1 to 2 days). Complexity: Medium. Pick one name for the setting, then update the CSS, the JS animation helpers, the cross-window broadcast and the slider save.
 - **Checklist:** L136, L137, L310, L312, L318
 - **Where:** [`src/renderer/components/SettingsWindow.tsx`](file:///c:/Dev/Wrriter/src/renderer/components/SettingsWindow.tsx#L105-L112) · Lines 105–112 and 279–299
   Also [`src/renderer/styles/tokens.css`](file:///c:/Dev/Wrriter/src/renderer/styles/tokens.css#L439-L470) · Lines 439–470 and [`src/renderer/editor/extensions/typing-touches.ts`](file:///c:/Dev/Wrriter/src/renderer/editor/extensions/typing-touches.ts#L132) · Lines 132 and 208
@@ -239,8 +261,9 @@ Each issue lists a **Category** (Wrong, Hollow, Partial or Missing) and the **Ch
 
 ---
 
-### 18. A file watcher leaks, and "nothing runs while idle in the tray" is not true
+### ○ 18. A file watcher leaks, and "nothing runs while idle in the tray" is not true
 - **Category:** Wrong
+- **Effort & complexity:** Effort: Small (half a day to 1 day). Complexity: Medium. Assigning the watcher is one line, but starting and stopping it correctly on idle and vault change depends on issue 7.
 - **Checklist:** L147, L166, L428
 - **Where:** [`src/main/services/window-service.ts`](file:///c:/Dev/Wrriter/src/main/services/window-service.ts#L735-L815) · Lines 735–815
   Also [`src/main/index.ts`](file:///c:/Dev/Wrriter/src/main/index.ts#L53-L55) · Lines 53–55
@@ -254,8 +277,9 @@ Each issue lists a **Category** (Wrong, Hollow, Partial or Missing) and the **Ch
 
 ---
 
-### 19. A plain click on a note opens a new tab every time
+### ○ 19. A plain click on a note opens a new tab every time
 - **Category:** Wrong
+- **Effort & complexity:** Effort: Medium (1 to 2 days). Complexity: Medium. Needs a new-tab flag passed from `MainWindow` into `EditorHost`, and a replace-current-tab path.
 - **Checklist:** L296, L297
 - **Where:** [`src/renderer/editor/EditorHost.tsx`](file:///c:/Dev/Wrriter/src/renderer/editor/EditorHost.tsx#L1180-L1275) · Lines 1180–1275
   Also [`src/renderer/windows/main/MainWindow.tsx`](file:///c:/Dev/Wrriter/src/renderer/windows/main/MainWindow.tsx#L898-L926) · Lines 898–926
@@ -265,8 +289,9 @@ Each issue lists a **Category** (Wrong, Hollow, Partial or Missing) and the **Ch
 
 ---
 
-### 20. Only the active tab comes back after a restart
+### ○ 20. Only the active tab comes back after a restart
 - **Category:** Partial
+- **Effort & complexity:** Effort: Medium (1 to 2 days). Complexity: Medium. Restore the whole saved tab list at startup and draw it in first paint without loading every note.
 - **Checklist:** L299
 - **Where:** [`src/renderer/windows/main/MainWindow.tsx`](file:///c:/Dev/Wrriter/src/renderer/windows/main/MainWindow.tsx#L398-L405) · Lines 398–405 and 2340–2350
   Also [`src/main/services/window-service.ts`](file:///c:/Dev/Wrriter/src/main/services/window-service.ts#L385-L395) · Lines 385–395
@@ -276,8 +301,9 @@ Each issue lists a **Category** (Wrong, Hollow, Partial or Missing) and the **Ch
 
 ---
 
-### 21. Forward and a second Back do not work
+### ○ 21. Forward and a second Back do not work
 - **Category:** Wrong
+- **Effort & complexity:** Effort: Medium (1 to 2 days). Complexity: High. History must be re-keyed by tab id, which touches navigation state across `MainWindow`. Easy to cause regressions.
 - **Checklist:** L301
 - **Where:** [`src/renderer/windows/main/MainWindow.tsx`](file:///c:/Dev/Wrriter/src/renderer/windows/main/MainWindow.tsx#L845-L919) · Lines 845–919
 - **What happens:** After pressing Back, Forward stays dimmed and a second Back fails. History is also lost on restart. (Static reading; verify live.)
@@ -286,8 +312,9 @@ Each issue lists a **Category** (Wrong, Hollow, Partial or Missing) and the **Ch
 
 ---
 
-### 22. The toolbar Link button never shows active and cannot remove a link
+### ○ 22. The toolbar Link button never shows active and cannot remove a link
 - **Category:** Partial
+- **Effort & complexity:** Effort: Medium (1 day). Complexity: Low. Rename the mark lookup to `webLink`, add Update and Unlink, and clamp the toolbar to the editor pane.
 - **Checklist:** L291
 - **Where:** [`src/renderer/editor/extensions/floating-toolbar.ts`](file:///c:/Dev/Wrriter/src/renderer/editor/extensions/floating-toolbar.ts#L92) · Line 92 and 150–163
   Also [`src/renderer/components/FloatingToolbar.tsx`](file:///c:/Dev/Wrriter/src/renderer/components/FloatingToolbar.tsx#L192) · Lines 192 and 242
@@ -297,8 +324,9 @@ Each issue lists a **Category** (Wrong, Hollow, Partial or Missing) and the **Ch
 
 ---
 
-### 23. Callouts: no icon, wrong colours, fold writes to disk
+### ○ 23. Callouts: no icon, wrong colours, fold writes to disk
 - **Category:** Wrong
+- **Effort & complexity:** Effort: Medium (2 to 3 days). Complexity: Medium. Icons, colour rules for every type and the marker rule are easy. Nested callouts and lists inside a callout are the hard part.
 - **Checklist:** L266, L277
 - **Where:** [`src/renderer/editor/extensions/callout.ts`](file:///c:/Dev/Wrriter/src/renderer/editor/extensions/callout.ts#L83) · Line 83
   Also [`src/renderer/styles/components.css`](file:///c:/Dev/Wrriter/src/renderer/styles/components.css#L1170-L1173) · Lines 1170–1173 and 1807, and [`src/renderer/editor/markdown-converter.ts`](file:///c:/Dev/Wrriter/src/renderer/editor/markdown-converter.ts#L236) · Lines 236, 243–263 and 759
@@ -313,8 +341,9 @@ Each issue lists a **Category** (Wrong, Hollow, Partial or Missing) and the **Ch
 
 ---
 
-### 24. Bold and italic nesting is parsed wrongly
+### ○ 24. Bold and italic nesting is parsed wrongly
 - **Category:** Wrong
+- **Effort & complexity:** Effort: Medium (1 to 3 days). Complexity: Medium. Replace the regex inline parser with a stack-based one, while keeping notes byte-exact (see issue 1).
 - **Checklist:** L260
 - **Where:** [`src/renderer/editor/markdown-converter.ts`](file:///c:/Dev/Wrriter/src/renderer/editor/markdown-converter.ts#L22-L122) · Lines 22–122
 - **What happens:** `**b *i* b**` marks the wrong spans. `***both***` shows literal asterisks around bold text. `**x**` inside a link shows raw asterisks. `_it_` and `__bd__` stay plain. The bytes still round-trip, but the display is wrong.
@@ -323,8 +352,9 @@ Each issue lists a **Category** (Wrong, Hollow, Partial or Missing) and the **Ch
 
 ---
 
-### 25. Progress messages are produced but never shown
+### ○ 25. Progress messages are produced but never shown
 - **Category:** Hollow
+- **Effort & complexity:** Effort: Medium (2 to 3 days). Complexity: Medium. New IPC event plus a screen to show it. Where it shows is still an open decision (open item 15).
 - **Checklist:** L150, L351, L386
 - **Where:** [`src/workers/index/indexer.ts`](file:///c:/Dev/Wrriter/src/workers/index/indexer.ts#L368-L380) · Lines 368–380 and [`src/main/services/index-client.ts`](file:///c:/Dev/Wrriter/src/main/services/index-client.ts#L44) · Line 44
   Also [`src/main/services/job-service.ts`](file:///c:/Dev/Wrriter/src/main/services/job-service.ts#L37-L60) · Lines 37–60 and 98
@@ -337,8 +367,9 @@ Each issue lists a **Category** (Wrong, Hollow, Partial or Missing) and the **Ch
 
 ---
 
-### 26. Backlinks list: stale, title-based, and unindexed markdown links
+### ○ 26. Backlinks list: stale, title-based, and unindexed markdown links
 - **Category:** Partial
+- **Effort & complexity:** Effort: Medium (2 days). Complexity: Medium. Look up by stem or path, push backlink changes to the open editor and virtualise the list.
 - **Checklist:** L377, L378
 - **Where:** [`src/renderer/editor/EditorHost.tsx`](file:///c:/Dev/Wrriter/src/renderer/editor/EditorHost.tsx#L328-L345) · Lines 328–345 and 2086–2113
   Also [`src/main/index.ts`](file:///c:/Dev/Wrriter/src/main/index.ts#L78-L90) · Lines 78–90
@@ -348,8 +379,9 @@ Each issue lists a **Category** (Wrong, Hollow, Partial or Missing) and the **Ch
 
 ---
 
-### 27. Tag rename and merge: blocks the app, wrong confirmation count, no progress
+### ○ 27. Tag rename and merge: blocks the app, wrong confirmation count, no progress
 - **Category:** Partial
+- **Effort & complexity:** Effort: Medium (1 to 2 days). Complexity: Medium. Make the job return early, count distinct notes, and show progress. Depends on issues 9 and 25.
 - **Checklist:** L369
 - **Where:** [`src/main/services/tag-service.ts`](file:///c:/Dev/Wrriter/src/main/services/tag-service.ts#L152-L190) · Lines 152–190
   Also [`src/renderer/components/TagTree.tsx`](file:///c:/Dev/Wrriter/src/renderer/components/TagTree.tsx) (around line 330)
@@ -359,8 +391,9 @@ Each issue lists a **Category** (Wrong, Hollow, Partial or Missing) and the **Ch
 
 ---
 
-### 28. Archive and Trash tiles do nothing, and the active tile does not slide
+### ○ 28. Archive and Trash tiles do nothing, and the active tile does not slide
 - **Category:** Wrong
+- **Effort & complexity:** Effort: Small (half a day to 1 day). Complexity: Low. Hide the two tiles until decided, drive tiles from one array and add the sliding highlight.
 - **Checklist:** L184
 - **Where:** [`src/renderer/windows/main/MainWindow.tsx`](file:///c:/Dev/Wrriter/src/renderer/windows/main/MainWindow.tsx#L1717-L1790) · Lines 1717–1790
   Also [`src/renderer/styles/components.css`](file:///c:/Dev/Wrriter/src/renderer/styles/components.css#L308-L340) · Lines 308–340
@@ -370,8 +403,9 @@ Each issue lists a **Category** (Wrong, Hollow, Partial or Missing) and the **Ch
 
 ---
 
-### 29. The folder tree reads every folder in the vault every 2.5 seconds
+### ○ 29. The folder tree reads every folder in the vault every 2.5 seconds
 - **Category:** Wrong
+- **Effort & complexity:** Effort: Medium (2 days). Complexity: Medium. Load one level at a time on expand and refresh from watcher events instead of polling.
 - **Checklist:** L185, L187, L207
 - **Where:** [`src/main/services/folder-service.ts`](file:///c:/Dev/Wrriter/src/main/services/folder-service.ts#L35-L95) · Lines 35–95
   Also [`src/renderer/windows/main/MainWindow.tsx`](file:///c:/Dev/Wrriter/src/renderer/windows/main/MainWindow.tsx#L520-L555) · Lines 520–555
@@ -381,8 +415,9 @@ Each issue lists a **Category** (Wrong, Hollow, Partial or Missing) and the **Ch
 
 ---
 
-### 30. Outside changes to an open note: conflict copy result ignored
+### ○ 30. Outside changes to an open note: conflict copy result ignored
 - **Category:** Partial
+- **Effort & complexity:** Effort: Small (half a day). Complexity: Low. Check the write result before the notice, and number the `(External)` copies.
 - **Checklist:** L233
 - **Where:** [`src/renderer/editor/EditorHost.tsx`](file:///c:/Dev/Wrriter/src/renderer/editor/EditorHost.tsx#L1390-L1451) · Lines 1390–1451
 - **What happens:** Quiet reload keeps the cursor and the deleted or renamed notice work. But the result of saving the `Name (External).md` copy is ignored, so a notice can say a copy exists when the write failed. A second conflict overwrites the first `(External)` file. Detection runs on a 2.5 second poll. One test greps source text.
@@ -391,8 +426,9 @@ Each issue lists a **Category** (Wrong, Hollow, Partial or Missing) and the **Ch
 
 ---
 
-### 31. Deleting a note or folder also recycles its attachments
+### ○ 31. Deleting a note or folder also recycles its attachments
 - **Category:** Wrong
+- **Effort & complexity:** Effort: Small (half a day). Complexity: Low. Remove the attachment cleanup from delete and hash with a stream.
 - **Checklist:** L445
 - **Where:** [`src/main/services/note-service.ts`](file:///c:/Dev/Wrriter/src/main/services/note-service.ts#L80-L100) · Lines 80–100
   Also [`src/main/services/folder-service.ts`](file:///c:/Dev/Wrriter/src/main/services/folder-service.ts#L223) · Line 223
@@ -402,8 +438,9 @@ Each issue lists a **Category** (Wrong, Hollow, Partial or Missing) and the **Ch
 
 ---
 
-### 32. Dropping a non-markdown file on the list or a folder copies it loose instead of making a note
+### ○ 32. Dropping a non-markdown file on the list or a folder copies it loose instead of making a note
 - **Category:** Wrong
+- **Effort & complexity:** Effort: Small (half a day). Complexity: Low. Small once Krishna decides which behaviour is right. Then fix the checklist and delete the dead path.
 - **Checklist:** L454, L466
 - **Where:** [`src/renderer/windows/main/MainWindow.tsx`](file:///c:/Dev/Wrriter/src/renderer/windows/main/MainWindow.tsx#L1632-L1650) · Lines 1632–1650
   Also [`src/renderer/components/FolderTree.tsx`](file:///c:/Dev/Wrriter/src/renderer/components/FolderTree.tsx#L458-L472) · Lines 458–472 and [`src/main/services/attachment-service.ts`](file:///c:/Dev/Wrriter/src/main/services/attachment-service.ts#L336-L445) · Lines 336–445
@@ -413,8 +450,9 @@ Each issue lists a **Category** (Wrong, Hollow, Partial or Missing) and the **Ch
 
 ---
 
-### 33. Dragging a note out to File Explorer needs a modifier key and drags the original file
+### ○ 33. Dragging a note out to File Explorer needs a modifier key and drags the original file
 - **Category:** Wrong
+- **Effort & complexity:** Effort: Medium (1 to 2 days). Complexity: Medium. Drag a temporary copy and drop the modifier requirement. The OLE crash risk means it needs careful testing on Windows.
 - **Checklist:** L460
 - **Where:** [`src/renderer/components/NoteRow.tsx`](file:///c:/Dev/Wrriter/src/renderer/components/NoteRow.tsx#L41-L77) · Lines 41–77
   Also [`src/main/services/window-service.ts`](file:///c:/Dev/Wrriter/src/main/services/window-service.ts#L464-L510) · Lines 464–510
@@ -424,8 +462,9 @@ Each issue lists a **Category** (Wrong, Hollow, Partial or Missing) and the **Ch
 
 ---
 
-### 34. The tray icon image is corrupt
+### ○ 34. The tray icon image is corrupt
 - **Category:** Partial
+- **Effort & complexity:** Effort: Small (under half a day). Complexity: Low. Swap in a real icon file from the design set and add a test that loads it.
 - **Checklist:** L423
 - **Where:** [`src/main/platform/tray.ts`](file:///c:/Dev/Wrriter/src/main/platform/tray.ts#L21-L30) · Lines 21–30
 - **What happens:** The menu (New quick note, Open Wrriter, Quit), click-to-open and keep-running-on by default work. But the embedded icon PNG fails to decode (zlib "invalid distance code", bad chunk CRCs), so the tray icon is likely blank or invisible. There is no `.ico` or icon file in `build/`.
@@ -434,8 +473,9 @@ Each issue lists a **Category** (Wrong, Hollow, Partial or Missing) and the **Ch
 
 ---
 
-### 35. Dropped non-image files can break the editor, and "Copy" copies text
+### ○ 35. Dropped non-image files can break the editor, and "Copy" copies text
 - **Category:** Partial
+- **Effort & complexity:** Effort: Small (half a day to 1 day). Complexity: Low. Convert size to a string, set `fileType` on creation and copy the real file instead of text.
 - **Checklist:** L448
 - **Where:** [`src/renderer/editor/extensions/drop-handler.ts`](file:///c:/Dev/Wrriter/src/renderer/editor/extensions/drop-handler.ts) (file chip creation)
   Also [`src/renderer/editor/extensions/file-chip.ts`](file:///c:/Dev/Wrriter/src/renderer/editor/extensions/file-chip.ts#L50-L71) · Lines 50–71
@@ -445,8 +485,9 @@ Each issue lists a **Category** (Wrong, Hollow, Partial or Missing) and the **Ch
 
 ---
 
-### 36. Drop progress is a fake timer, and Cancel leaves an orphaned file
+### ○ 36. Drop progress is a fake timer, and Cancel leaves an orphaned file
 - **Category:** Hollow
+- **Effort & complexity:** Effort: Medium (2 days). Complexity: Medium. Stream the copy with real byte progress, support cancel with cleanup, and map the drop position through later edits.
 - **Checklist:** L453
 - **Where:** [`src/renderer/editor/extensions/drop-handler.ts`](file:///c:/Dev/Wrriter/src/renderer/editor/extensions/drop-handler.ts) (`progressTimer`, `isAborted`)
   Also [`src/main/services/attachment-service.ts`](file:///c:/Dev/Wrriter/src/main/services/attachment-service.ts#L265-L282) · Lines 265–282
@@ -456,8 +497,9 @@ Each issue lists a **Category** (Wrong, Hollow, Partial or Missing) and the **Ch
 
 ---
 
-### 37. Quick capture: three edge-case bugs
+### ○ 37. Quick capture: three edge-case bugs
 - **Category:** Partial
+- **Effort & complexity:** Effort: Small (1 day). Complexity: Low. Three small edge cases: empty path guard, flush before move, and attachment path from the final note location.
 - **Checklist:** L435, L462
 - **Where:** [`src/main/services/capture-service.ts`](file:///c:/Dev/Wrriter/src/main/services/capture-service.ts#L338-L352) · Lines 338–352
   Also [`src/renderer/windows/capture/CaptureWindow.tsx`](file:///c:/Dev/Wrriter/src/renderer/windows/capture/CaptureWindow.tsx#L114-L119) · Lines 114–119 and [`src/shared/domain/attachments.ts`](file:///c:/Dev/Wrriter/src/shared/domain/attachments.ts#L152-L161) · Lines 152–161
@@ -471,8 +513,9 @@ Each issue lists a **Category** (Wrong, Hollow, Partial or Missing) and the **Ch
 
 ---
 
-### 38. Capture window: no "fixed vault" setting, and editor calls fail after a hidden start
+### ○ 38. Capture window: no "fixed vault" setting, and editor calls fail after a hidden start
 - **Category:** Partial
+- **Effort & complexity:** Effort: Medium (1 to 2 days). Complexity: Medium. New Settings control and routing editor IPC to the capture vault. Shares its root cause with issue 7.
 - **Checklist:** L436, L441, L473
 - **Where:** [`src/main/services/capture-service.ts`](file:///c:/Dev/Wrriter/src/main/services/capture-service.ts#L188-L207) · Lines 188–207
   Also [`src/renderer/components/SettingsWindow.tsx`](file:///c:/Dev/Wrriter/src/renderer/components/SettingsWindow.tsx) (no `captureVault` control) and [`src/main/index.ts`](file:///c:/Dev/Wrriter/src/main/index.ts#L109-L118) · Lines 109–118
@@ -482,8 +525,9 @@ Each issue lists a **Category** (Wrong, Hollow, Partial or Missing) and the **Ch
 
 ---
 
-### 39. Pop-out windows stay in sync by polling the disk, and the sync event is dead code
+### ○ 39. Pop-out windows stay in sync by polling the disk, and the sync event is dead code
 - **Category:** Partial
+- **Effort & complexity:** Effort: Small (1 day). Complexity: Medium. Send `note:saved` from main after each save and reload from it in other windows without echo loops.
 - **Checklist:** L439, L474
 - **Where:** [`src/renderer/editor/EditorHost.tsx`](file:///c:/Dev/Wrriter/src/renderer/editor/EditorHost.tsx#L1389-L1491) · Lines 1389–1491
   Also [`src/preload/index.ts`](file:///c:/Dev/Wrriter/src/preload/index.ts#L161) · Line 161 and [`src/renderer/windows/main/MainWindow.tsx`](file:///c:/Dev/Wrriter/src/renderer/windows/main/MainWindow.tsx#L942) · Line 942
@@ -493,8 +537,9 @@ Each issue lists a **Category** (Wrong, Hollow, Partial or Missing) and the **Ch
 
 ---
 
-### 40. Close to tray: windows made from capture have no tray handling, and the rebuild time is mocked
+### ○ 40. Close to tray: windows made from capture have no tray handling, and the rebuild time is mocked
 - **Category:** Partial
+- **Effort & complexity:** Effort: Medium (1 day). Complexity: Medium. Route every main-window creation through one function, then time the real rebuild in the packaged app.
 - **Checklist:** L424
 - **Where:** [`src/main/app/app-lifecycle.ts`](file:///c:/Dev/Wrriter/src/main/app/app-lifecycle.ts#L146-L154) · Lines 146–154
   Also [`src/main/services/capture-service.ts`](file:///c:/Dev/Wrriter/src/main/services/capture-service.ts#L355) · Line 355 and [`tests/main/tray-idle-measurement.test.ts`](file:///c:/Dev/Wrriter/tests/main/tray-idle-measurement.test.ts#L143-L171) · Lines 143–171
@@ -504,8 +549,9 @@ Each issue lists a **Category** (Wrong, Hollow, Partial or Missing) and the **Ch
 
 ---
 
-### 41. Two quick-capture approaches were never really built or measured
+### ○ 41. Two quick-capture approaches were never really built or measured
 - **Category:** Hollow
+- **Effort & complexity:** Effort: Medium (2 to 3 days). Complexity: Medium. Mostly measuring in the packaged build and writing the report. Krishna must record a choice.
 - **Checklist:** L437, L475
 - **Where:** [`src/main/services/capture-service.ts`](file:///c:/Dev/Wrriter/src/main/services/capture-service.ts#L81-L152) · Lines 81–152
   Also [`tests/main/capture-benchmark.test.ts`](file:///c:/Dev/Wrriter/tests/main/capture-benchmark.test.ts#L131-L181) · Lines 131–181 and [`src/main/windows/window-factory.ts`](file:///c:/Dev/Wrriter/src/main/windows/window-factory.ts#L122-L125) · Lines 122–125
@@ -515,8 +561,9 @@ Each issue lists a **Category** (Wrong, Hollow, Partial or Missing) and the **Ch
 
 ---
 
-### 42. Index worker idle shutdown is never turned on
+### ○ 42. Index worker idle shutdown is never turned on
 - **Category:** Hollow
+- **Effort & complexity:** Effort: Small (1 day). Complexity: Low. Add the setting and wire it. The real memory measurement needs the packaged app.
 - **Checklist:** L429
 - **Where:** [`src/main/app/app-lifecycle.ts`](file:///c:/Dev/Wrriter/src/main/app/app-lifecycle.ts#L19) · Lines 19, 58 and 272
   Also [`src/main/index.ts`](file:///c:/Dev/Wrriter/src/main/index.ts#L105-L112) · Lines 105–112
@@ -526,8 +573,9 @@ Each issue lists a **Category** (Wrong, Hollow, Partial or Missing) and the **Ch
 
 ---
 
-### 43. The window has no visible 16 px corners
+### ○ 43. The window has no visible 16 px corners
 - **Category:** Wrong
+- **Effort & complexity:** Effort: Medium (1 to 2 days). Complexity: Medium. Needs checks on Windows 10 and 11. Either accept square corners and change the spec, or go transparent and lose resize and snap.
 - **Checklist:** L120, L180
 - **Where:** [`src/renderer/components/WindowShell.tsx`](file:///c:/Dev/Wrriter/src/renderer/components/WindowShell.tsx#L100-L110) · Lines 100–110
 - **What happens:** The 40 px toolbar and dragging work, but the corners are not drawn on any Windows version. No window check was recorded on Windows 10 or 11 (see Part B, B2).
@@ -536,8 +584,9 @@ Each issue lists a **Category** (Wrong, Hollow, Partial or Missing) and the **Ch
 
 ---
 
-### 44. Typing touches: selection fade does not exist, and the test condition is not "all animations on"
+### ○ 44. Typing touches: selection fade does not exist, and the test condition is not "all animations on"
 - **Category:** Hollow
+- **Effort & complexity:** Effort: Medium (2 days). Complexity: Medium. Apply the selection fade, surface the cut notice, and build a key-to-paint measurement in the real editor.
 - **Checklist:** L318, L332
 - **Where:** [`src/renderer/editor/extensions/typing-touches.ts`](file:///c:/Dev/Wrriter/src/renderer/editor/extensions/typing-touches.ts#L100-L262) · Lines 100–262
   Also [`src/renderer/styles/components.css`](file:///c:/Dev/Wrriter/src/renderer/styles/components.css#L2911) · Line 2911
@@ -547,8 +596,9 @@ Each issue lists a **Category** (Wrong, Hollow, Partial or Missing) and the **Ch
 
 ---
 
-### 45. Command palette: many shortcuts and right-click actions have no command
+### ○ 45. Command palette: many shortcuts and right-click actions have no command
 - **Category:** Partial
+- **Effort & complexity:** Effort: Medium (2 to 3 days). Complexity: Medium. Generate commands from the right-click menus and `SHORTCUTS`, and route the theme toggle through the settings path.
 - **Checklist:** L302, L303, L304, L190
 - **Where:** [`src/renderer/palette/command-registry.ts`](file:///c:/Dev/Wrriter/src/renderer/palette/command-registry.ts)
   Also [`src/renderer/windows/main/MainWindow.tsx`](file:///c:/Dev/Wrriter/src/renderer/windows/main/MainWindow.tsx#L1355-L1370) · Lines 1355–1370 and 2174–2243
@@ -562,8 +612,9 @@ Each issue lists a **Category** (Wrong, Hollow, Partial or Missing) and the **Ch
 
 ---
 
-### 46. Version 2 encryption code was built before Version 1 was finished
+### ○ 46. Version 2 encryption code was built before Version 1 was finished
 - **Category:** Wrong (scope)
+- **Effort & complexity:** Effort: Small (half a day to 1 day). Complexity: Low. Move or remove dormant code and the per-request header read. Needs Krishna to accept or reject it.
 - **Checklist:** L445 (and the "no V2 or V3 before M5" rule at the top of the file)
 - **Where:** [`src/main/services/attachment-crypto.ts`](file:///c:/Dev/Wrriter/src/main/services/attachment-crypto.ts)
   Also [`src/main/platform/vault-protocol.ts`](file:///c:/Dev/Wrriter/src/main/platform/vault-protocol.ts#L93-L125) · Lines 93–125 and [`src/main/services/image-downloader.ts`](file:///c:/Dev/Wrriter/src/main/services/image-downloader.ts#L202-L240) · Lines 202–240
@@ -577,8 +628,9 @@ Each issue lists a **Category** (Wrong, Hollow, Partial or Missing) and the **Ch
 
 ---
 
-### 47. Missing editor elements: highlight, placeholders, pull quote
+### ○ 47. Missing editor elements: highlight, placeholders, pull quote
 - **Category:** Missing (highlight, placeholders), Partial (pull quote)
+- **Effort & complexity:** Effort: Large (3 to 5 days). Complexity: Medium. New highlight mark, placeholder extension and pull quote. Blocked on two UI decisions (open items 11 and 12).
 - **Checklist:** L261, L265, L270
 - **Where:** [`src/renderer/editor/extensions/marks.ts`](file:///c:/Dev/Wrriter/src/renderer/editor/extensions/marks.ts) (only bold, italic, strike, code)
   Also [`src/renderer/editor/extensions/nodes.ts`](file:///c:/Dev/Wrriter/src/renderer/editor/extensions/nodes.ts#L154-L185) · Lines 154–185
@@ -591,8 +643,9 @@ Each issue lists a **Category** (Wrong, Hollow, Partial or Missing) and the **Ch
 
 ---
 
-### 48. Keyboard shortcuts for Bold, Italic and Strike do nothing
+### ○ 48. Keyboard shortcuts for Bold, Italic and Strike do nothing
 - **Category:** Missing
+- **Effort & complexity:** Effort: Small (1 day). Complexity: Low. Add key handlers to the marks and connect `MainWindow` to `SHORTCUTS`. Krishna must settle the Ctrl+B conflict.
 - **Checklist:** L304
 - **Where:** [`src/shared/shortcuts.ts`](file:///c:/Dev/Wrriter/src/shared/shortcuts.ts#L130-L205) · Lines 130–205
   Also [`src/renderer/windows/main/MainWindow.tsx`](file:///c:/Dev/Wrriter/src/renderer/windows/main/MainWindow.tsx#L1116-L1190) · Lines 1116–1190
@@ -602,8 +655,9 @@ Each issue lists a **Category** (Wrong, Hollow, Partial or Missing) and the **Ch
 
 ---
 
-### 49. Slash menu details
+### ○ 49. Slash menu details
 - **Category:** Partial
+- **Effort & complexity:** Effort: Medium (1 to 2 days). Complexity: Low. Several small fixes: hover, scroll into view, flip check, placeholders and image import through the attachment service.
 - **Checklist:** L290
 - **Where:** [`src/renderer/editor/extensions/slash-menu-items.ts`](file:///c:/Dev/Wrriter/src/renderer/editor/extensions/slash-menu-items.ts#L12-L243) · Lines 12–243
   Also [`src/renderer/components/SlashMenu.tsx`](file:///c:/Dev/Wrriter/src/renderer/components/SlashMenu.tsx#L123-L137) · Lines 123–137
@@ -613,8 +667,9 @@ Each issue lists a **Category** (Wrong, Hollow, Partial or Missing) and the **Ch
 
 ---
 
-### 50. Heading folding and block dragging: missing pieces
+### ○ 50. Heading folding and block dragging: missing pieces
 - **Category:** Partial
+- **Effort & complexity:** Effort: Large (3 to 5 days). Complexity: High. Fold-aware cursor movement, nested handles, missing CSS and drag animations across several interacting extensions.
 - **Checklist:** L275, L277, L278, L279, L281, L283
 - **Where:** [`src/renderer/editor/extensions/heading-folding.ts`](file:///c:/Dev/Wrriter/src/renderer/editor/extensions/heading-folding.ts)
   Also [`src/renderer/editor/extensions/block-drag.ts`](file:///c:/Dev/Wrriter/src/renderer/editor/extensions/block-drag.ts#L35-L333) · Lines 35–333 and [`src/renderer/editor/extensions/block-handles.ts`](file:///c:/Dev/Wrriter/src/renderer/editor/extensions/block-handles.ts#L84-L118) · Lines 84–118
@@ -629,8 +684,9 @@ Each issue lists a **Category** (Wrong, Hollow, Partial or Missing) and the **Ch
 
 ---
 
-### 51. Code block Copy button does nothing, and language cannot be changed
+### ○ 51. Code block Copy button does nothing, and language cannot be changed
 - **Category:** Partial
+- **Effort & complexity:** Effort: Small (half a day to 1 day). Complexity: Low. Add a copy click handler and a language picker to the code block header.
 - **Checklist:** L267
 - **Where:** [`src/renderer/editor/extensions/nodes.ts`](file:///c:/Dev/Wrriter/src/renderer/editor/extensions/nodes.ts#L121-L135) · Lines 121–135
 - **What happens:** The language header draws (uppercase, "TEXT" fallback), but the Copy pill has no click handler and the language can only be set with the ``` shortcut.
@@ -639,8 +695,9 @@ Each issue lists a **Category** (Wrong, Hollow, Partial or Missing) and the **Ch
 
 ---
 
-### 52. Other editor and settings partials
+### ○ 52. Other editor and settings partials
 - **Category:** Partial
+- **Effort & complexity:** Effort: Large (4 to 6 days). Complexity: Medium. Seven unrelated sub-items (spell check, find, geometry tests, theme fade, motion, tooltips, menus). Split before starting.
 - **Checklist:** L239, L249, L251, L255, L312, L319, L306, L287
 - **Where:** [`src/renderer/editor/EditorHost.tsx`](file:///c:/Dev/Wrriter/src/renderer/editor/EditorHost.tsx#L877) · Line 877 and 1586–1602, [`src/main/services/window-service.ts`](file:///c:/Dev/Wrriter/src/main/services/window-service.ts#L236-L259) · Lines 236–259, [`src/renderer/motion/theme-transition.ts`](file:///c:/Dev/Wrriter/src/renderer/motion/theme-transition.ts)
 - **What happens:**
@@ -656,8 +713,9 @@ Each issue lists a **Category** (Wrong, Hollow, Partial or Missing) and the **Ch
 
 ---
 
-### 53. Search view and index details
+### ○ 53. Search view and index details
 - **Category:** Partial
+- **Effort & complexity:** Effort: Large (3 to 5 days). Complexity: High. Touches the index worker, search snippets, first-index priority and tag counts, and needs large-vault tests.
 - **Checklist:** L344, L347, L353, L367, L393, L405
 - **Where:** [`src/workers/index/db.ts`](file:///c:/Dev/Wrriter/src/workers/index/db.ts#L8) · Line 8 and 560–600, [`src/workers/index/indexer.ts`](file:///c:/Dev/Wrriter/src/workers/index/indexer.ts#L62-L130) · Lines 62–130, [`src/renderer/components/TagTree.tsx`](file:///c:/Dev/Wrriter/src/renderer/components/TagTree.tsx) (around line 228)
 - **What happens:**
@@ -672,8 +730,9 @@ Each issue lists a **Category** (Wrong, Hollow, Partial or Missing) and the **Ch
 
 ---
 
-### 54. Smaller M1 gaps
+### ○ 54. Smaller M1 gaps
 - **Category:** Partial
+- **Effort & complexity:** Effort: Large (4 to 6 days). Complexity: Medium. A long list of small items across vault reading, storage, names, startup, motion and docs. Split before starting.
 - **Checklist:** L144, L152, L153, L163, L172, L190, L193, L194, L48–L55
 - **Where:** [`src/main/services/vault-reader.ts`](file:///c:/Dev/Wrriter/src/main/services/vault-reader.ts#L92-L143) · Lines 92–143, [`src/main/store/app-data-store.ts`](file:///c:/Dev/Wrriter/src/main/store/app-data-store.ts#L100) · Lines 100 and 206–224, [`src/shared/domain/names.ts`](file:///c:/Dev/Wrriter/src/shared/domain/names.ts#L17) · Line 17, [`src/main/services/vault-service.ts`](file:///c:/Dev/Wrriter/src/main/services/vault-service.ts#L44-L80) · Lines 44–80
 - **What happens:**
@@ -690,8 +749,9 @@ Each issue lists a **Category** (Wrong, Hollow, Partial or Missing) and the **Ch
 
 ---
 
-### 55. Security baseline is weaker than described
+### ○ 55. Security baseline is weaker than described
 - **Category:** Partial
+- **Effort & complexity:** Effort: Medium (2 to 3 days). Complexity: Medium. A stricter CSP can break inline scripts and remote images, and the sender frame check touches every IPC call.
 - **Checklist:** L109, L110, L505
 - **Where:** [`src/main/windows/window-factory.ts`](file:///c:/Dev/Wrriter/src/main/windows/window-factory.ts#L19-L52) · Lines 19–52 and 39
   Also [`src/main/ipc/router.ts`](file:///c:/Dev/Wrriter/src/main/ipc/router.ts#L38-L46) · Lines 38–46 and [`src/renderer/windows/main/index.html`](file:///c:/Dev/Wrriter/src/renderer/windows/main/index.html#L6) · Line 6
@@ -701,8 +761,9 @@ Each issue lists a **Category** (Wrong, Hollow, Partial or Missing) and the **Ch
 
 ---
 
-### 56. Debug leftovers and small code issues
+### ○ 56. Debug leftovers and small code issues
 - **Category:** Partial
+- **Effort & complexity:** Effort: Small (1 day). Complexity: Low. Remove the logs, define `--acc`, and align image types, failure behaviour and the hotkey result with the spec.
 - **Checklist:** L447, L449, L457, L427
 - **Where:** [`src/renderer/components/NoteRow.tsx`](file:///c:/Dev/Wrriter/src/renderer/components/NoteRow.tsx#L161-L162) · Lines 161–162 and 41–77
   Also [`src/main/services/image-downloader.ts`](file:///c:/Dev/Wrriter/src/main/services/image-downloader.ts) and [`src/main/app/app-lifecycle.ts`](file:///c:/Dev/Wrriter/src/main/app/app-lifecycle.ts#L102) · Line 102
@@ -717,8 +778,9 @@ Each issue lists a **Category** (Wrong, Hollow, Partial or Missing) and the **Ch
 
 ---
 
-### 57. Drop and text-handling tests only use string fixtures
+### ○ 57. Drop and text-handling tests only use string fixtures
 - **Category:** Partial
+- **Effort & complexity:** Effort: Medium (1 to 2 days). Complexity: Medium. Manual browser testing plus an end-to-end test, which depends on B7.
 - **Checklist:** L455, L477
 - **Where:** [`tests/shared/drag-drop.test.ts`](file:///c:/Dev/Wrriter/tests/shared/drag-drop.test.ts)
 - **What happens:** The text and link conversion code is real. The "tested in Chrome, Edge and Firefox" claim rests on string fixtures only, with no real browser. Several Features 5 Done-when lines (L448, L453, L454, L460) are wrong or hollow, so the tick at L477 is unsupported.
@@ -727,8 +789,9 @@ Each issue lists a **Category** (Wrong, Hollow, Partial or Missing) and the **Ch
 
 ---
 
-### 58. Component gallery shows fake markup, not the real components
+### ○ 58. Component gallery shows fake markup, not the real components
 - **Category:** Hollow
+- **Effort & complexity:** Effort: Small (1 day). Complexity: Low. Render the real components with fake data and turn the route off in production.
 - **Checklist:** L140
 - **Where:** [`src/renderer/components/gallery/Gallery.tsx`](file:///c:/Dev/Wrriter/src/renderer/components/gallery/Gallery.tsx#L1-L4) · Lines 1–4
 - **What happens:** It imports only icons and CSS and renders static hand-written markup, not `NoteRow`, `FolderTree`, `VirtualList`, `WindowShell`, `Notice`, `VaultMenu` or `FirstRunScreen`. It is reachable in production with `?gallery=true`.
@@ -737,8 +800,9 @@ Each issue lists a **Category** (Wrong, Hollow, Partial or Missing) and the **Ch
 
 ---
 
-### 59. Installer details
+### ○ 59. Installer details
 - **Category:** Partial
+- **Effort & complexity:** Effort: Medium (1 to 3 days). Complexity: Medium. Config changes are small. The clean-machine install and uninstall runs take the time.
 - **Checklist:** L489, L492
 - **Where:** [`electron-builder.yml`](file:///c:/Dev/Wrriter/electron-builder.yml#L36-L45) · Lines 36–45 and [`build/installer.nsh`](file:///c:/Dev/Wrriter/build/installer.nsh#L5-L41) · Lines 5–41
 - **What happens:** Current-user install, Start menu entry, the Quick Note shortcut (`--quick-note`) and the "Open with" keys (no default app) are present. The desktop shortcut is unconditional (`createDesktopShortcut: true`), not optional. With `oneClick:false`, an "only me / all users" page may appear and then fail without admin (nothing shows it was tried). Only `en-US` and `en-GB` locales ship. The configured fuses really are flipped, but `GrantFileProtocolExtraPrivileges` and `WasmTrapHandlers` stay on, and `@electron/fuses` is only a transitive dependency. The uninstall prompt for settings and index exists in code but was never run. The installer is 108.1 MB, under the 120 MB cap. The only test is a regex over the config text.
@@ -753,17 +817,20 @@ These are not single code bugs. They are things the checklist says are done, wit
 
 ---
 
-### B1. No milestone report exists, and nobody recorded "Krishna said go"
+### ○ B1. No milestone report exists, and nobody recorded "Krishna said go"
+- **Effort & complexity:** Effort: Small (half a day to 1 day). Complexity: Low. Write the reports, or untick the lines that claim they exist.
 - **Checklist:** L209, L334, L412, L479 (unticked), L514 (ticked), L119, L198, L513
 - **What happens:** The M1 to M4 report lines are unticked in the same file, yet L514 says each of M1 to M5 ended with a report and a go. No report document exists in `docs/`, `claude/`, the root or `CHANGELOG_INTERNAL.md`. The only "report" is a console string in `capture-benchmark.test.ts`. The day-one and window checks were "reported in plain words" with nothing written down.
 - **How to fix:** Write the reports (or untick L514, L119, L198 and L513).
 
-### B2. Windows 10 was never tested
+### ○ B2. Windows 10 was never tested
+- **Effort & complexity:** Effort: Medium (1 to 2 days). Complexity: Low. Needs access to Windows 10 and a clean Windows 11 machine. Mostly manual checking and recording.
 - **Checklist:** L63 (unticked), L120, L137, L198, L494, L519
 - **What happens:** L63 says no Windows 10 or clean Windows 11 machine was arranged, but L120, L137, L198, L494 and L519 are ticked as if both were tested. The only machine on record is the Windows 11 dev laptop. There is no install log, screenshot or test output for any clean machine, and no test of the "looks the same without Inter" claim.
 - **How to fix:** Run the window check and a clean install on both versions, record the results, or untick the lines.
 
-### B3. Benchmarks and numbers do not match the checklist
+### ○ B3. Benchmarks and numbers do not match the checklist
+- **Effort & complexity:** Effort: Large (4 to 6 days). Complexity: High. A real benchmark harness against the packaged build for every budget row, with output stored and PERFORMANCE.md generated from it.
 - **Checklist:** L125, L126, L127, L129, L500, L517
 - **Where:** [`tests/bench/benchmark-suite.mjs`](file:///c:/Dev/Wrriter/tests/bench/benchmark-suite.mjs#L55-L170) · Lines 55–170, [`tests/bench/results.json`](file:///c:/Dev/Wrriter/tests/bench/results.json), [`PERFORMANCE.md`](file:///c:/Dev/Wrriter/PERFORMANCE.md)
 - **What happens:**
@@ -777,7 +844,8 @@ These are not single code bugs. They are things the checklist says are done, wit
   - The lag monitor prints a duration only, not where it came from, and the renderer one needs `import.meta.env.DEV`, which `npm run dev` does not set.
 - **How to fix:** Measure each budget row in the packaged build, store the output, and make PERFORMANCE.md read from it.
 
-### B4. Build checks and tests that cannot fail
+### ○ B4. Build checks and tests that cannot fail
+- **Effort & complexity:** Effort: Large (4 to 5 days). Complexity: Medium. Many separate checks and tests to repair, each needing to fail on a real violation.
 - **Checklist:** L108, L112, L135, L146, L205, L200, L388, L409
 - **What happens:**
   - Token check skips both CSS files (`tokens.css`, `components.css`) and never scans `.tsx`, so it checks nothing ([`scripts/check-tokens.mjs`](file:///c:/Dev/Wrriter/scripts/check-tokens.mjs#L36) line 36).
@@ -791,7 +859,8 @@ These are not single code bugs. They are things the checklist says are done, wit
   - Tests that only check config or source text: [`tests/main/m5-verification.test.ts`](file:///c:/Dev/Wrriter/tests/main/m5-verification.test.ts) and [`tests/main/installer-config.test.ts`](file:///c:/Dev/Wrriter/tests/main/installer-config.test.ts).
 - **How to fix:** Make each check read the real files and fail on a real violation, and replace the simulated tests with ones that exercise the real code.
 
-### B5. Long-run and environment claims with no run behind them
+### ○ B5. Long-run and environment claims with no run behind them
+- **Effort & complexity:** Effort: Large (3 to 5 days). Complexity: Medium. Mostly waiting time: an 8 hour run, an offline run and an audit run, each with stored output.
 - **Checklist:** L501, L502, L503, L504, L506
 - **What happens:**
   - The 8-hour memory run is a unit test pushing 2,000 strings onto an array capped at 100 ([`tests/main/m5-verification.test.ts`](file:///c:/Dev/Wrriter/tests/main/m5-verification.test.ts#L34-L46) lines 34–46). "About 210 MB stabilised" has no source. The undo cap of 100 is real code.
@@ -801,38 +870,45 @@ These are not single code bugs. They are things the checklist says are done, wit
   - No `npm audit` output exists anywhere. The DEPENDENCIES.md licence column still reads "to verify", and Playwright and Stylelint are listed but are in neither `package.json` nor `node_modules`.
 - **How to fix:** Run each one for real and store the output.
 
-### B6. PERFORMANCE.md pre-ship checklist is fully ticked
+### ○ B6. PERFORMANCE.md pre-ship checklist is fully ticked
+- **Effort & complexity:** Effort: Small (half a day). Complexity: Low. Untick what has no data and fill in the rest as measurements arrive.
 - **Checklist:** L507
 - **Where:** [`PERFORMANCE.md`](file:///c:/Dev/Wrriter/PERFORMANCE.md#L236-L252) · Lines 236–252
 - **What happens:** All 15 boxes are ticked, plus "All checks passed for Version 1.0.0 release". Several are contradicted by missing data (8-hour run, idle memory, key-to-screen, dropped frames, slow-disk, main-process blocks over 50 ms). `run.log` records main-process blocks of 53, 66 and 936 ms (undated, probably a dev run). The status paragraph at the top of the same file still says "None has been measured yet".
 - **How to fix:** Untick what has no data and fill it in as the data arrives.
 
-### B7. No end-to-end tests, and Playwright and Stylelint were never added
+### ○ B7. No end-to-end tests, and Playwright and Stylelint were never added
+- **Effort & complexity:** Effort: Large (4 to 6 days). Complexity: High. Add Playwright against the packaged Electron app, then cover each feature in an empty, filled and interaction state.
 - **Checklist:** L72, L108, DONE.md section 7
 - **What happens:** There is no `playwright`, `_electron` or `e2e` directory. DONE.md requires an end-to-end test of the empty state, the filled state and one interaction for every feature. Every "tested in the packaged build" claim therefore left no trace. Stylelint was due in M1 with the token checks and is absent.
 - **How to fix:** Add Playwright against the packaged app and cover each feature's empty, filled and one interaction state.
 
-### B8. No release tag, and the version is 0.1.0
+### ○ B8. No release tag, and the version is 0.1.0
+- **Effort & complexity:** Effort: Small (under half a day). Complexity: Low. Version bump and tag are quick, but they are blocked until the Tier 1 issues and evidence gaps are closed.
 - **Checklist:** L496, L508, L509
 - **What happens:** `git tag` is empty, `package.json` says `0.1.0`, the installer is named `Wrriter Setup 0.1.0.exe`, and `RELEASE_NOTES.md` says "Version 1.0.0". The pre-ship checklist says "Version 1.0.0 release". There is no `v1.0.0` commit, and many fix commits followed the last M5 commit (`5a10138`, 2026-11-02). Whether the repo is public cannot be checked offline; only the remote is set. `build:win` skips the checks, so the shipped installer is not gated. Release notes claim "under 200 ms on 50,000 notes" and "completely replace Obsidian", which no packaged measurement backs.
 - **How to fix:** Do not tag until Part A Tier 1 and the evidence gaps are closed.
 
-### B9. DONE.md has zero ticks
+### ○ B9. DONE.md has zero ticks
+- **Effort & complexity:** Effort: Medium (2 to 3 days). Complexity: Low. A manual walk-through of every feature, recorded in DONE.md.
 - **Checklist:** L515, plus DONE.md
 - **What happens:** DONE.md is a per-feature template and it is completely unticked. It asks for packaged-build checks on the reference machine and end-to-end tests. L515 says every Done-when check passes, with no walk-through record. L520 "Krishna uses Wrriter as his only notes app" cannot be shown from code or files.
 - **How to fix:** Walk it for each feature, or untick L515 and L520.
 
-### B10. "Each UI slice was shown beside the mockup" has no stored comparison
+### ○ B10. "Each UI slice was shown beside the mockup" has no stored comparison
+- **Effort & complexity:** Effort: Medium (2 days). Complexity: Medium. Needs a screenshot harness that compares each slice with its mockup in both themes.
 - **Checklist:** L271, L329, L330, L333
 - **What happens:** No screenshot comparison exists. There is no Playwright, no pixelmatch, and nothing uses the `mockup images/` folder (reference PNGs and a video). The Weekly plan check is `planSave(text, text)`, and that note contains a mid-note code block and a `| :--- | :---: | ---: |` table that the converter alters. "UI hand-off sections 4 to 8 Done-when" has no harness.
 - **How to fix:** Screenshot each slice beside its mockup at the same size in both themes, and keep the pictures.
 
-### B11. Open decisions are still open, but the features they block were built or ticked
+### ○ B11. Open decisions are still open, but the features they block were built or ticked
+- **Effort & complexity:** Effort: Small (half a day). Complexity: Low. Recording the decisions is quick. Reverting anything built without a decision would take longer.
 - **Checklist:** L72 to L87 (rows 9 to 17), L232, L351, L386, L434, L461
 - **What happens:** Rows 9 to 17 (Archive and Trash tiles, saved-state and word-count location, highlight storage, quote elements, tag colour, `created:` format, where progress shows, the capture strip, non-drag reorder) have no recorded answer, yet the lines that "wait on" them are ticked or built. The strip is always visible, reorder via Alt+Shift+Up/Down and a Move folder dialog exist, and the blockquote is built, all without a recorded decision. L351 and L386 are ticked while nothing shows the progress.
 - **How to fix:** Record Krishna's answers, or untick and revert the parts built without one.
 
-### B12. Day-one checks: partly real
+### ○ B12. Day-one checks: partly real
+- **Effort & complexity:** Effort: Medium (1 to 2 days). Complexity: Medium. Re-run both checks against the packaged app with files created while watching, then update ADR-W11.
 - **Checklist:** L117, L118, L119
 - **Where:** [`tests/day-one/results-sqlite.json`](file:///c:/Dev/Wrriter/tests/day-one/results-sqlite.json), [`tests/vault-gen/test-watcher-50k.js`](file:///c:/Dev/Wrriter/tests/vault-gen/test-watcher-50k.js#L14-L70) · Lines 14–70
 - **What happens:** The SQLite results are real (main, `worker_threads` and `utilityProcess` each ran one query), but via `electron out/main/...`, not the packaged app. ADR-W11 says Electron 39.8.10; `package.json` pins 42.11.18. The watcher script creates the 50,000 files before subscribing, then edits 100, so "survives 50,000 files created at once, no freeze, no lost track" was never tested. It runs in plain node, and `chokidar` is not a dependency, so its numbers cannot be reproduced. The rescan timing (about 1 s) is real. The vault generator is real but has only 10 leaf folders, so no 50,000-note folder exists. The ADR-W06 window check is a statement, not a run.

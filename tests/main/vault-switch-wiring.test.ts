@@ -1,0 +1,144 @@
+import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest';
+import * as path from 'path';
+import * as os from 'os';
+import * as fs from 'fs';
+
+/**
+ * Regression test for "Switching or opening a vault may not reach the main process".
+ *
+ * It loads the real production entry point (src/main/index.ts) with only Electron and the
+ * window/lifecycle classes replaced, then opens and switches vaults through the real
+ * VaultService that index.ts builds. The vault change must reach WindowService.
+ */
+
+const tmpRoot = vi.hoisted(() => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const nodeOs = require('os') as typeof import('os');
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const nodePath = require('path') as typeof import('path');
+  return nodePath.join(nodeOs.tmpdir(), `wrriter-vault-wiring-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+});
+
+const captured = vi.hoisted(() => ({
+  windowServiceOptions: null as any,
+  handleActiveVaultChanged: vi.fn(async (_vault: unknown) => {})
+}));
+
+vi.mock('electron', () => ({
+  app: {
+    quit: vi.fn(),
+    getPath: vi.fn(() => tmpRoot),
+    setAppUserModelId: vi.fn(),
+    requestSingleInstanceLock: vi.fn(() => true),
+    whenReady: vi.fn(() => new Promise(() => {})),
+    on: vi.fn()
+  },
+  ipcMain: { handle: vi.fn(), on: vi.fn() },
+  protocol: { registerSchemesAsPrivileged: vi.fn(), handle: vi.fn() },
+  BrowserWindow: class {},
+  nativeTheme: { shouldUseDarkColors: false }
+}));
+
+vi.mock('../../src/main/services/window-service', () => ({
+  WindowService: class {
+    constructor(options: unknown) {
+      captured.windowServiceOptions = options;
+    }
+    handleActiveVaultChanged = captured.handleActiveVaultChanged;
+    setOnSaveSettings() {}
+    setGetHotkeyStatus() {}
+  }
+}));
+
+vi.mock('../../src/main/services/capture-service', () => ({
+  CaptureService: class {
+    openQuickCapture = vi.fn();
+    getQuickCaptureWindow = vi.fn(() => null);
+    getPopOutWindows = vi.fn(() => []);
+  }
+}));
+
+vi.mock('../../src/main/app/app-lifecycle', () => ({
+  AppLifecycle: class {
+    initialize = vi.fn();
+    openMainWindow = vi.fn();
+    handleSaveSettings = vi.fn();
+    getHotkeyStatus = vi.fn();
+    shouldKeepRunningInBackground = vi.fn(() => true);
+  }
+}));
+
+vi.mock('../../src/main/services/index-client', () => ({
+  IndexClient: class {
+    notesBatchChanged = vi.fn();
+    reindex = vi.fn();
+    start = vi.fn();
+    close = vi.fn();
+  }
+}));
+
+vi.mock('../../src/main/ipc/router', () => ({
+  IpcRouter: class {
+    register = vi.fn();
+    initialize = vi.fn();
+  }
+}));
+
+vi.mock('../../src/main/platform/vault-protocol', () => ({
+  registerVaultProtocolPrivileges: vi.fn(),
+  setupVaultProtocolHandler: vi.fn()
+}));
+
+vi.mock('../../src/main/platform/single-instance', () => ({
+  SingleInstanceAdapter: class {
+    requestLock = vi.fn(() => true);
+  }
+}));
+
+describe('Opening or switching a vault reaches the main process (production wiring)', () => {
+  let vaultService: {
+    openVault(args: { path: string }): Promise<any>;
+    switchVault(args: { vaultId: string }): Promise<any>;
+  };
+  const vaultA = path.join(tmpRoot, 'VaultA');
+  const vaultB = path.join(tmpRoot, 'VaultB');
+
+  beforeAll(async () => {
+    await fs.promises.mkdir(vaultA, { recursive: true });
+    await fs.promises.mkdir(vaultB, { recursive: true });
+    await import('../../src/main/index');
+    vaultService = captured.windowServiceOptions.vaultService;
+  });
+
+  afterAll(async () => {
+    await fs.promises.rm(tmpRoot, { recursive: true, force: true }).catch(() => {});
+  });
+
+  it('tells WindowService about the vault after first-run "Open folder"', async () => {
+    captured.handleActiveVaultChanged.mockClear();
+
+    const res = await vaultService.openVault({ path: vaultA });
+
+    expect(res.ok).toBe(true);
+    expect(captured.handleActiveVaultChanged).toHaveBeenCalledTimes(1);
+    const passed = captured.handleActiveVaultChanged.mock.calls[0]?.[0] as { id: string; path: string };
+    expect(passed.id).toBe(res.value.vaultId);
+    expect(path.resolve(passed.path)).toBe(path.resolve(vaultA));
+  });
+
+  it('tells WindowService about the new vault when switching vaults', async () => {
+    const opened = await vaultService.openVault({ path: vaultB });
+    expect(opened.ok).toBe(true);
+    const listed = await (vaultService as any).listVaults();
+    const vaultAInfo = listed.value.find((v: { path: string }) => path.resolve(v.path) === path.resolve(vaultA));
+    expect(vaultAInfo).toBeTruthy();
+
+    captured.handleActiveVaultChanged.mockClear();
+    const res = await vaultService.switchVault({ vaultId: vaultAInfo.id });
+
+    expect(res.ok).toBe(true);
+    expect(captured.handleActiveVaultChanged).toHaveBeenCalledTimes(1);
+    const passed = captured.handleActiveVaultChanged.mock.calls[0]?.[0] as { id: string };
+    expect(passed.id).toBe(vaultAInfo.id);
+  });
+});

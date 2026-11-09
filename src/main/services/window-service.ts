@@ -793,8 +793,13 @@ export class WindowService {
       // 2. Start file watcher
       if (this.watcherFactory && this.activeVault) {
         try {
-          const watcher = this.watcherFactory(this.activeVault.path);
-          await watcher.start();
+          // Remember the watcher so a vault change or tray idle can stop it. A vault change
+          // that already started its own watcher is left alone.
+          if (!this.activeWatcher) {
+            const watcher = this.watcherFactory(this.activeVault.path);
+            this.activeWatcher = watcher;
+            await watcher.start();
+          }
         } catch {
           // Ignore watcher startup errors
         }

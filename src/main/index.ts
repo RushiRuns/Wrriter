@@ -55,7 +55,11 @@ const linkService = new LinkService({
 });
 const vaultService = new VaultService({
   appDataStore,
-  safeWriter
+  safeWriter,
+  // WindowService only wires this callback itself when it builds its own VaultService. This one
+  // is passed in, so without the callback a vault opened or switched here never reached the main
+  // process. WindowService is created below; the callback only runs later, once it exists.
+  onActiveVaultChanged: (vault) => windowService.handleActiveVaultChanged(vault)
 });
 const attachmentService = new AttachmentService({
   safeWriter

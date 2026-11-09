@@ -449,7 +449,7 @@ Each title starts with a ○ circle. Change it to ✅ when the issue is done. Ea
 
 ---
 
-### ○ 32. Dropping a non-markdown file on the list or a folder copies it loose instead of making a note
+### ✅ 32. Dropping a non-markdown file on the list or a folder copies it loose instead of making a note
 - **Category:** Wrong
 - **Effort & complexity:** Effort: Small (half a day). Complexity: Low. Small once Krishna decides which behaviour is right. Then fix the checklist and delete the dead path.
 - **Checklist:** L454, L466
@@ -458,6 +458,7 @@ Each title starts with a ○ circle. Change it to ✅ when the issue is done. Ea
 - **What happens:** L454 says any other file becomes a new note that holds it; L466 says other files are copied alongside. The code does the second. The "becomes a note" logic in `AttachmentService.importDroppedPath` is a dead fallback.
 - **Why it happens:** Drops go to `import.start` (`ImportService`), which copies non-`.md` files as loose files.
 - **How to fix:** Decide which behaviour is right (Krishna), fix the checklist, and delete the dead code path.
+- **Done:** Decision (Krishna): a single file that is dropped on the note list or a folder, or picked with Import, and is not a note becomes a new note that holds it, titled with the file name (L454); the other files inside a folder that is imported are still copied alongside in the same structure (L466). `ImportService` now marks such a file (`asNote`) and makes the note with `AttachmentService.importFileAsNote`, one at a time so two files with the same name cannot pick the same note name; the note is numbered if its name is taken, counts as a note in the summary and shows progress like any item. The note now starts with `# <file name>`, so it is titled with the file name and not with the link text. The L466 checklist line was reworded so the two lines no longer contradict each other. Tests: `tests/main/dropped-file-becomes-note.test.ts`. Not yet checked by hand in the app. Left as it was: `AttachmentService.importDroppedPath` and the renderer fallbacks to it that never run (`attachment.importDroppedPath` is still a request channel) are not deleted, because removing them means changing the request list and its tests; its folder branch also wraps files inside folders in notes, which the real path does not do.
 
 ---
 

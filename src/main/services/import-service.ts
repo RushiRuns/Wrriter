@@ -1,6 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { SafeWriter } from './safe-writer';
+import { AttachmentService } from './attachment-service';
 import { Result, ok, err } from '../../shared/result';
 import { IdGenerator, SystemIdGenerator } from '../../shared/id-generator';
 import { parseFrontmatter, updateFrontmatter, formatCreatedDate } from '../../shared/domain/frontmatter';
@@ -12,6 +13,8 @@ import type {
 
 export interface ImportServiceOptions {
   readonly safeWriter?: SafeWriter | undefined;
+  /** Makes the note that holds a dropped file; by default one built on the same safe writer */
+  readonly attachmentService?: AttachmentService | undefined;
   readonly idGenerator?: IdGenerator | undefined;
   readonly concurrency?: number | undefined;
   readonly dialogShowOpenDialog?:
@@ -24,6 +27,11 @@ export interface CollectedImportItem {
   readonly targetRelDir: string;
   readonly originalName: string;
   readonly isMarkdown: boolean;
+  /**
+   * A file that is dropped by itself and is not a note: it becomes a new note that holds it, titled
+   * with the file name. Files found inside a dropped folder are not this; they are copied alongside.
+   */
+  readonly asNote?: boolean;
 }
 
 export interface PlannedImportItem extends CollectedImportItem {
@@ -84,12 +92,17 @@ export class ImportService {
     | ((options: any) => Promise<{ canceled: boolean; filePaths: string[] }>)
     | undefined;
 
+  private readonly attachmentService: AttachmentService;
+  /** Notes that hold a dropped file are made one at a time, so two files cannot pick the same note name */
+  private noteQueue: Promise<unknown> = Promise.resolve();
+
   private readonly activeJobs = new Map<string, ActiveJob>();
   private readonly progressListeners: ((progress: ImportProgressEvent) => void)[] = [];
   private readonly completedListeners: ((result: ImportResultSummary) => void)[] = [];
 
   constructor(options: ImportServiceOptions = {}) {
     this.safeWriter = options.safeWriter ?? new SafeWriter();
+    this.attachmentService = options.attachmentService ?? new AttachmentService({ safeWriter: this.safeWriter });
     this.idGen = options.idGenerator ?? new SystemIdGenerator();
     this.concurrency = options.concurrency ?? 10;
     this.dialogShowOpenDialog = options.dialogShowOpenDialog;
@@ -249,7 +262,7 @@ export class ImportService {
         continue;
       }
 
-      await this.collectSourceItem(src, cleanTargetFolder, collectedItems);
+      await this.collectSourceItem(src, cleanTargetFolder, collectedItems, true);
     }
 
     if (collectedItems.length === 0) {
@@ -355,7 +368,8 @@ export class ImportService {
   private async collectSourceItem(
     sourcePath: string,
     targetRelDir: string,
-    outList: CollectedImportItem[]
+    outList: CollectedImportItem[],
+    isDropped = false
   ): Promise<void> {
     const stat = await fs.promises.stat(sourcePath);
 
@@ -366,7 +380,9 @@ export class ImportService {
         sourcePath,
         targetRelDir,
         originalName,
-        isMarkdown
+        isMarkdown,
+        // A file dropped by itself becomes a note that holds it (Features 5)
+        ...(isDropped && !isMarkdown ? { asNote: true } : {})
       });
       return;
     }
@@ -404,6 +420,12 @@ export class ImportService {
     const reservedRelPaths = new Set<string>();
 
     for (const item of items) {
+      // A file that becomes a note gets its note name when it is made (one at a time)
+      if (item.asNote) {
+        planned.push({ ...item, destRelPath: '', wasRenamed: false });
+        continue;
+      }
+
       const ext = path.extname(item.originalName);
       const titleOrBase = path.basename(item.originalName, ext);
 
@@ -440,6 +462,11 @@ export class ImportService {
     job: ActiveJob
   ): Promise<void> {
     if (job.isCancelled) return;
+
+    if (item.asNote) {
+      await this.importFileAsNote(vaultRoot, item, job);
+      return;
+    }
 
     const fullDestPath = path.join(vaultRoot, item.destRelPath);
     const fullDestDir = path.dirname(fullDestPath);
@@ -497,6 +524,27 @@ export class ImportService {
         } catch {}
       }
     }
+  }
+
+  /**
+   * A file dropped by itself that is not a note: the file is saved in attachments/ and a new note,
+   * named and titled with the file name, holds it. Wrriter lists only notes, so a loose copy would
+   * not be seen. Counts as a note, and as renamed if the note name had to be numbered.
+   */
+  private async importFileAsNote(vaultRoot: string, item: PlannedImportItem, job: ActiveJob): Promise<void> {
+    const run = this.noteQueue.then(async () => {
+      if (job.isCancelled) return;
+      const res = await this.attachmentService.importFileAsNote(vaultRoot, item.targetRelDir, item.sourcePath);
+      if (!res.ok) {
+        throw new Error(`Could not make a note for ${item.originalName}: ${JSON.stringify(res.error)}`);
+      }
+      job.notesCount++;
+      if (path.posix.basename(res.value.notePath) !== `${res.value.title}.md`) {
+        job.renamedCount++;
+      }
+    });
+    this.noteQueue = run.catch(() => undefined);
+    await run;
   }
 
   private async atomicRenameWithRetry(source: string, destination: string, retries: number): Promise<void> {

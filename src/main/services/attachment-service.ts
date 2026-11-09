@@ -410,7 +410,8 @@ export class AttachmentService {
       const saveRes = await this.saveAttachment(vaultRoot, noteRelPath, baseName, buffer);
       if (!saveRes.ok) return saveRes;
 
-      const noteBody = `${saveRes.value.markdown}\n`;
+      // The note starts with the title, so it is titled with the file name and not with the link
+      const noteBody = `# ${title}\n\n${saveRes.value.markdown}\n`;
       const writeRes = await this.safeWriter.write(vaultRoot, noteRelPath, noteBody);
       if (!writeRes.ok) return writeRes;
 

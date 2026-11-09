@@ -33,145 +33,349 @@ function imageDescriptor(alt: string, width: number | null | undefined, alignmen
 export function parseInlineMarkdown(text: string): TipTapNodeJSON[] {
   if (!text) return [];
 
-  // Regex matching inline formatting tokens
+  // Tokens that are read whole and never contain emphasis delimiters of their own:
   // 1: Wikilink [[target|alias]]
-  // 2: Link [text](url) (web url or vault markdown note)
-  // 3: Code `code`
-  // 4: Bold **text**
-  // 5: Strike ~~text~~
-  // 6: Italic *text*
-  const TOKEN_REGEX = /(\[\[([^\]\n]+)\]\])|(\[([^\]]+)\]\(([^\s\)]+)\))|(`([^`]+)`)|(\*\*([^*]+)\*\*)|(~~([^~]+)~~)|(\*([^*]+)\*)/g;
+  // 3: Link [text](url) (web url or vault markdown note), its text is read for marks inside it
+  // 6: Code `code`
+  // 8: Strike ~~text~~, its text is read for marks inside it
+  const ATOM_REGEX = /(\[\[([^\]\n]+)\]\])|(\[([^\]]+)\]\(([^\s\)]+)\))|(`([^`]+)`)|(~~([^~]+)~~)/g;
 
-  const result: TipTapNodeJSON[] = [];
+  const pieces: InlinePiece[] = [];
+  const pushText = (chunk: string, prevIsAtom: boolean, nextIsAtom: boolean) => {
+    if (!chunk) return;
+    splitEmphasisRuns(chunk, prevIsAtom, nextIsAtom, pieces);
+  };
+
   let lastIndex = 0;
+  let prevIsAtom = false;
   let match: RegExpExecArray | null;
 
-  while ((match = TOKEN_REGEX.exec(text)) !== null) {
-    if (match.index > lastIndex) {
-      result.push({
-        type: 'text',
-        text: text.slice(lastIndex, match.index)
-      });
-    }
+  while ((match = ATOM_REGEX.exec(text)) !== null) {
+    pushText(text.slice(lastIndex, match.index), prevIsAtom, true);
 
+    let nodes: TipTapNodeJSON[];
+    let hasCode = false;
     if (match[1]) {
       // Wikilink [[inner]]
       const inner = match[2] ?? '';
       const parsed = parseWikilinkContent(inner, match[1]);
       if (!parsed) {
         // Unknown form (e.g. [[Note#^id]]) or empty: keep as plain text byte for byte
-        result.push({
-          type: 'text',
-          text: match[1]
-        });
+        nodes = [{ type: 'text', text: match[1] }];
       } else {
-        result.push({
-          type: 'text',
-          text: parsed.displayText,
-          marks: [
-            {
-              type: 'wikilink',
-              attrs: {
-                target: parsed.target,
-                alias: parsed.alias ?? '',
-                heading: parsed.heading ?? ''
+        nodes = [
+          {
+            type: 'text',
+            text: parsed.displayText,
+            marks: [
+              {
+                type: 'wikilink',
+                attrs: {
+                  target: parsed.target,
+                  alias: parsed.alias ?? '',
+                  heading: parsed.heading ?? ''
+                }
               }
-            }
-          ]
-        });
+            ]
+          }
+        ];
       }
     } else if (match[3]) {
-      // Link [text](url)
+      // Link [text](url): marks inside the text are kept, and the link goes around them
       const linkText = match[4] ?? '';
       const href = match[5] ?? '';
-      result.push({
-        type: 'text',
-        text: linkText,
-        marks: [{ type: 'webLink', attrs: { href, title: linkText } }]
+      nodes = withMarkAround(parseInlineMarkdown(linkText), linkText, {
+        type: 'webLink',
+        attrs: { href, title: linkText }
       });
     } else if (match[6]) {
       // Code `code`
-      result.push({
-        type: 'text',
-        text: match[7] ?? '',
-        marks: [{ type: 'code' }]
-      });
-    } else if (match[8]) {
-      // Bold **text**
-      result.push({
-        type: 'text',
-        text: match[9] ?? '',
-        marks: [{ type: 'bold' }]
-      });
-    } else if (match[10]) {
+      nodes = [{ type: 'text', text: match[7] ?? '', marks: [{ type: 'code' }] }];
+      hasCode = true;
+    } else {
       // Strike ~~text~~
-      result.push({
-        type: 'text',
-        text: match[11] ?? '',
-        marks: [{ type: 'strike' }]
-      });
-    } else if (match[12]) {
-      // Italic *text*
-      result.push({
-        type: 'text',
-        text: match[13] ?? '',
-        marks: [{ type: 'italic' }]
-      });
+      const strikeText = match[9] ?? '';
+      nodes = withMarkAround(parseInlineMarkdown(strikeText), strikeText, { type: 'strike' });
     }
+    pieces.push({ kind: 'atom', nodes, hasCode });
 
     lastIndex = match.index + match[0].length;
+    prevIsAtom = true;
   }
 
-  if (lastIndex < text.length) {
-    result.push({
-      type: 'text',
-      text: text.slice(lastIndex)
-    });
-  }
+  pushText(text.slice(lastIndex), prevIsAtom, false);
 
+  applyEmphasis(pieces);
+
+  const result = piecesToNodes(pieces);
   return result.length > 0 ? result : [{ type: 'text', text }];
 }
 
+type InlineMark = { type: string; attrs?: Record<string, unknown> };
+
+/** One part of a paragraph while bold and italic are being worked out */
+type InlinePiece =
+  | { kind: 'text'; text: string; marks: InlineMark[] }
+  | { kind: 'atom'; nodes: TipTapNodeJSON[]; hasCode: boolean }
+  | {
+      kind: 'delim';
+      char: '*' | '_';
+      length: number;
+      origLength: number;
+      canOpen: boolean;
+      canClose: boolean;
+      active: boolean;
+      marks: InlineMark[];
+    };
+
+/**
+ * The nodes of a link or strike with its mark added around the marks already inside. The editor
+ * does not allow other marks on code, so a text with code in it stays one flat run of text, as
+ * it was before marks inside links were read, and nothing is lost when it is saved.
+ */
+function withMarkAround(inner: TipTapNodeJSON[], flatText: string, mark: InlineMark): TipTapNodeJSON[] {
+  if (inner.length === 0 || inner.some((n) => n.marks?.some((m) => m.type === 'code'))) {
+    return [{ type: 'text', text: flatText, marks: [mark] }];
+  }
+  return inner.map((n) => ({ ...n, marks: [...(n.marks ?? []), mark] }));
+}
+
+const isWhitespaceChar = (c: string): boolean => /\s/.test(c);
+const isPunctuationChar = (c: string): boolean => /[\p{P}\p{S}]/u.test(c);
+
+/**
+ * Splits plain text into text and runs of * or _, and works out whether each run can open or close
+ * emphasis, by the CommonMark rules: a run opens only when it is followed by a non-space, and
+ * closes only when it is preceded by one, so "2 * 3 * 4" is not italic, and an underscore inside
+ * a word (snake_case) is not either. A backslash before a delimiter makes it plain text.
+ */
+function splitEmphasisRuns(
+  chunk: string,
+  prevIsAtom: boolean,
+  nextIsAtom: boolean,
+  out: InlinePiece[]
+): void {
+  let buffer = '';
+  const flush = () => {
+    if (buffer) out.push({ kind: 'text', text: buffer, marks: [] });
+    buffer = '';
+  };
+
+  let i = 0;
+  while (i < chunk.length) {
+    const c = chunk[i] as string;
+    if (c !== '*' && c !== '_') {
+      buffer += c;
+      i++;
+      continue;
+    }
+
+    let backslashes = 0;
+    while (i - 1 - backslashes >= 0 && chunk[i - 1 - backslashes] === '\\') backslashes++;
+    if (backslashes % 2 === 1) {
+      buffer += c;
+      i++;
+      continue;
+    }
+
+    let j = i;
+    while (j < chunk.length && chunk[j] === c) j++;
+    const length = j - i;
+
+    // What is next to the run. A link, code span or wikilink next to it counts as punctuation, and
+    // the ends of the paragraph count as white space.
+    const before = i > 0 ? (chunk[i - 1] as string) : prevIsAtom ? '.' : ' ';
+    const after = j < chunk.length ? (chunk[j] as string) : nextIsAtom ? '.' : ' ';
+    const left = !isWhitespaceChar(after) && (!isPunctuationChar(after) || isWhitespaceChar(before) || isPunctuationChar(before));
+    const right = !isWhitespaceChar(before) && (!isPunctuationChar(before) || isWhitespaceChar(after) || isPunctuationChar(after));
+    const canOpen = c === '*' ? left : left && (!right || isPunctuationChar(before));
+    const canClose = c === '*' ? right : right && (!left || isPunctuationChar(after));
+
+    flush();
+    out.push({
+      kind: 'delim',
+      char: c,
+      length,
+      origLength: length,
+      canOpen,
+      canClose,
+      active: true,
+      marks: []
+    });
+    i = j;
+  }
+  flush();
+}
+
+/**
+ * Pairs the opening and closing runs (CommonMark's emphasis rules) and adds the bold and italic
+ * marks to what is between them. The pair nearest to the text is made first, so its mark comes
+ * first on the text and an outer pair's mark comes after it: ***both*** is italic around bold.
+ * A pair is never made across a code span, because the editor does not allow other marks on code.
+ */
+function applyEmphasis(pieces: InlinePiece[]): void {
+  for (let c = 0; c < pieces.length; c++) {
+    const closer = pieces[c];
+    if (!closer || closer.kind !== 'delim' || !closer.canClose || !closer.active) continue;
+
+    while (closer.length > 0) {
+      let o = -1;
+      for (let j = c - 1; j >= 0; j--) {
+        const p = pieces[j];
+        if (!p) continue;
+        if (p.kind === 'atom' && p.hasCode) break;
+        if (p.kind !== 'delim' || !p.active || !p.canOpen || p.length === 0 || p.char !== closer.char) continue;
+        // The rule of three: runs whose lengths add up to a multiple of three do not pair, unless both are
+        const oddMatch = (p.canClose || closer.canOpen) && (p.origLength + closer.origLength) % 3 === 0;
+        if (oddMatch && !(p.origLength % 3 === 0 && closer.origLength % 3 === 0)) continue;
+        o = j;
+        break;
+      }
+      if (o === -1) break;
+
+      const opener = pieces[o] as Extract<InlinePiece, { kind: 'delim' }>;
+      const strong = opener.length >= 2 && closer.length >= 2;
+      const mark: InlineMark = { type: strong ? 'bold' : 'italic' };
+
+      for (let k = o + 1; k < c; k++) {
+        const between = pieces[k];
+        if (!between) continue;
+        if (between.kind === 'atom') {
+          for (const node of between.nodes) node.marks = [...(node.marks ?? []), mark];
+        } else {
+          between.marks.push(mark);
+          // Runs left between a pair can no longer pair with anything; they stay as text
+          if (between.kind === 'delim') between.active = false;
+        }
+      }
+
+      const used = strong ? 2 : 1;
+      opener.length -= used;
+      closer.length -= used;
+      if (opener.length === 0) opener.active = false;
+    }
+    if (closer.length === 0) closer.active = false;
+  }
+}
+
+/** The nodes for the pieces; neighbouring plain text with the same marks becomes one node */
+function piecesToNodes(pieces: InlinePiece[]): TipTapNodeJSON[] {
+  const out: TipTapNodeJSON[] = [];
+  let lastMergeable: TipTapNodeJSON | null = null;
+  let lastKey = '';
+
+  for (const p of pieces) {
+    if (p.kind === 'atom') {
+      out.push(...p.nodes);
+      lastMergeable = null;
+      continue;
+    }
+    const text = p.kind === 'text' ? p.text : p.char.repeat(p.length);
+    if (!text) continue;
+    const key = JSON.stringify(p.marks);
+    if (lastMergeable && key === lastKey) {
+      lastMergeable.text = (lastMergeable.text ?? '') + text;
+      continue;
+    }
+    const node: TipTapNodeJSON = { type: 'text', text };
+    if (p.marks.length > 0) node.marks = p.marks.map((m) => ({ ...m }));
+    out.push(node);
+    lastMergeable = node;
+    lastKey = key;
+  }
+  return out;
+}
+
+/**
+ * The marks that wrap text in markdown, outermost first. They are written in this order whatever
+ * order the editor lists them in, so the same text always gives the same markdown.
+ */
+const WRAP_ORDER = ['webLink', 'strike', 'bold', 'italic'];
+
+const markKey = (m: InlineMark): string =>
+  m.type === 'webLink' ? `webLink:${(m.attrs?.['href'] as string) ?? ''}` : m.type;
+
+const openDelimiter = (m: InlineMark): string =>
+  m.type === 'webLink' ? '[' : m.type === 'strike' ? '~~' : m.type === 'bold' ? '**' : '*';
+
+const closeDelimiter = (m: InlineMark): string =>
+  m.type === 'webLink' ? `](${(m.attrs?.['href'] as string) ?? ''})` : openDelimiter(m);
+
 /**
  * Serializes inline text nodes with marks back to standard markdown.
+ *
+ * Marks stay open across neighbouring nodes that share them, so **b *i* b** is written as one bold
+ * run with italic inside it. White space at the edge of a marked run is written outside the
+ * marks, because markdown does not read "**word **" as bold.
  */
 export function serializeInlineNodes(nodes: TipTapNodeJSON[] | undefined): string {
   if (!nodes || nodes.length === 0) return '';
 
-  return nodes
-    .map((node) => {
-      let t = node.text || '';
-      if (!t && node.content) {
-        t = serializeInlineNodes(node.content);
-      }
-      if (!node.marks || node.marks.length === 0) return t;
+  let out = '';
+  const active: InlineMark[] = [];
 
-      for (const mark of node.marks) {
-        if (mark.type === 'bold') {
-          t = `**${t}**`;
-        } else if (mark.type === 'italic') {
-          t = `*${t}*`;
-        } else if (mark.type === 'strike') {
-          t = `~~${t}~~`;
-        } else if (mark.type === 'code') {
-          t = `\`${t}\``;
-        } else if (mark.type === 'wikilink') {
-          const target = (mark.attrs?.['target'] as string) || t;
-          const heading = (mark.attrs?.['heading'] as string) || '';
-          const alias = (mark.attrs?.['alias'] as string) || '';
-          const defaultText = heading ? `${target} > ${heading}` : (target.includes('/') ? target.slice(target.lastIndexOf('/') + 1) : target);
-          t = formatWikilink(target, {
-            heading: heading || undefined,
-            alias: alias || (t !== defaultText && t !== target ? t : undefined)
-          });
-        } else if (mark.type === 'webLink') {
-          const href = (mark.attrs?.['href'] as string) || '';
-          t = `[${t}](${href})`;
-        }
+  const closeDownTo = (keep: number) => {
+    while (active.length > keep) {
+      const m = active.pop() as InlineMark;
+      if (m.type === 'webLink') {
+        out += closeDelimiter(m);
+        continue;
       }
-      return t;
-    })
-    .join('');
+      const trailing = /\s+$/.exec(out)?.[0] ?? '';
+      out = out.slice(0, out.length - trailing.length) + closeDelimiter(m) + trailing;
+    }
+  };
+
+  for (const node of nodes) {
+    let t = node.text || '';
+    if (!t && node.content) {
+      t = serializeInlineNodes(node.content);
+    }
+    const marks = node.marks ?? [];
+
+    // Code and wikilinks are written whole, and the other marks wrap them
+    for (const mark of marks) {
+      if (mark.type === 'code') {
+        t = `\`${t}\``;
+      } else if (mark.type === 'wikilink') {
+        const target = (mark.attrs?.['target'] as string) || t;
+        const heading = (mark.attrs?.['heading'] as string) || '';
+        const alias = (mark.attrs?.['alias'] as string) || '';
+        const defaultText = heading ? `${target} > ${heading}` : (target.includes('/') ? target.slice(target.lastIndexOf('/') + 1) : target);
+        t = formatWikilink(target, {
+          heading: heading || undefined,
+          alias: alias || (t !== defaultText && t !== target ? t : undefined)
+        });
+      }
+    }
+
+    // Only white space: it is written as it is and does not open or close any marks
+    if (t.trim() === '') {
+      out += t;
+      continue;
+    }
+
+    const wrappers = marks
+      .filter((m) => WRAP_ORDER.includes(m.type))
+      .sort((a, b) => WRAP_ORDER.indexOf(a.type) - WRAP_ORDER.indexOf(b.type));
+
+    // Keep the marks already open that this text also has, close the rest, open what is new
+    let keep = 0;
+    while (keep < active.length && wrappers.some((w) => markKey(w) === markKey(active[keep] as InlineMark))) keep++;
+    closeDownTo(keep);
+
+    const lead = /^\s*/.exec(t)?.[0] ?? '';
+    out += lead;
+    for (const w of wrappers) {
+      if (active.some((a) => markKey(a) === markKey(w))) continue;
+      out += openDelimiter(w);
+      active.push(w);
+    }
+    out += t.slice(lead.length);
+  }
+  closeDownTo(0);
+
+  return out;
 }
 
 /** Language of the code block that shows broken frontmatter at the top of a note. */

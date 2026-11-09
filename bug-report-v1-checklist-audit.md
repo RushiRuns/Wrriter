@@ -344,7 +344,7 @@ Each title starts with a ○ circle. Change it to ✅ when the issue is done. Ea
 
 ---
 
-### ○ 24. Bold and italic nesting is parsed wrongly
+### ✅ 24. Bold and italic nesting is parsed wrongly
 - **Category:** Wrong
 - **Effort & complexity:** Effort: Medium (1 to 3 days). Complexity: Medium. Replace the regex inline parser with a stack-based one, while keeping notes byte-exact (see issue 1).
 - **Checklist:** L260
@@ -352,6 +352,7 @@ Each title starts with a ○ circle. Change it to ✅ when the issue is done. Ea
 - **What happens:** `**b *i* b**` marks the wrong spans. `***both***` shows literal asterisks around bold text. `**x**` inside a link shows raw asterisks. `_it_` and `__bd__` stay plain. The bytes still round-trip, but the display is wrong.
 - **Why it happens:** The inline parser is a set of regexes with no nesting support, and `**` and `*` are checked separately.
 - **How to fix:** Replace the regexes with a small stack-based inline parser, or match `***` first and support nesting.
+- **Done:** `parseInlineMarkdown` now reads bold and italic with the CommonMark rules for runs of `*` and `_` (pairing, nesting, `***both***`, no emphasis inside a word or around spaces, a backslash makes a delimiter plain text), and reads the marks inside a link or strike. `_it_` and `__bd__` work. `serializeInlineNodes` keeps marks open across neighbouring text, so nested marks are written as one nested run, in the same order whatever order the editor lists the marks, with spaces at the edge of a run written outside it. Decision (Krishna): a paragraph that is edited and has `_it_` or `__bd__` is saved with `*it*` and `**bd**`; paragraphs that are not edited keep their bytes. Left as they were: the editor does not allow other marks on code, so emphasis is not paired across a code span and a link or strike with code in it stays flat text. Tests: `tests/renderer/inline-emphasis-regression.test.ts`. Not yet checked by hand in the app.
 
 ---
 

@@ -78,3 +78,39 @@ test('Replace all of 5,000 matches in a 1 MB note takes under a second in the re
   expect(openMs).toBeLessThan(5000);
   expect(findMs).toBeLessThan(4000);
 });
+
+
+test('typing in a 1 MB note stays responsive', async () => {
+  test.setTimeout(240_000);
+  t = await launchApp({ notes: { 'Big.md': bigNote(), 'Small.md': '# Small\n\nhi\n' } });
+  const { page } = t;
+  await page.locator('.row', { hasText: 'Small' }).first().click();
+  await expect(page.locator('.wrriter-prosemirror')).toContainText('hi');
+  await page.locator('.row', { hasText: 'Big' }).first().click();
+  await expect(page.locator('.wrriter-prosemirror')).toContainText('TARGET_TERM', { timeout: 120_000 });
+
+  // Click into a paragraph in the middle of the note, then time each key from the key to the next frame
+  await page.locator('.wrriter-prosemirror p', { hasText: 'Block 2500:' }).first().click();
+  await page.evaluate(() => {
+    const w = window as unknown as { __keyTimes: number[] };
+    w.__keyTimes = [];
+    document.addEventListener(
+      'keydown',
+      () => {
+        const start = performance.now();
+        requestAnimationFrame(() => requestAnimationFrame(() => w.__keyTimes.push(performance.now() - start)));
+      },
+      true
+    );
+  });
+  await page.keyboard.type('the quick brown fox', { delay: 120 });
+  await page.waitForTimeout(300);
+  const times = (await page.evaluate(() => (window as unknown as { __keyTimes: number[] }).__keyTimes)).sort((a, b) => a - b);
+  const median = times[Math.floor(times.length / 2)]!;
+  const worst = times[times.length - 1]!;
+  console.log(`typing in a 1 MB note: ${times.length} keys, median ${Math.round(median)} ms, worst ${Math.round(worst)} ms`);
+  expect(times.length).toBeGreaterThanOrEqual(15);
+  // A small note answers in about 12 ms and this one in 50 to 90 ms (mostly the browser's own layout), so
+  // the ceiling is loose: it catches a return of the old per-key cost, not small changes
+  expect(median).toBeLessThan(150);
+});

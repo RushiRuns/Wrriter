@@ -49,9 +49,10 @@ export async function launchApp(options: LaunchOptions = {}): Promise<TestApp> {
       path.join(dataDir, 'vaults.json'),
       JSON.stringify({ version: 1, vaults: [{ id: vaultId, name: 'Test vault', path: vaultDir, createdAt: now, lastOpenedAt: now }] })
     );
-    if (options.settings) {
-      fs.writeFileSync(path.join(dataDir, 'settings.json'), JSON.stringify({ version: 1, settings: options.settings }));
-    }
+    // Not kept running in the tray: the window closing then ends the app, so a test can quit it. (Quit from the
+    // tray ends the app in either case; with the setting on, closing the window only hides it.)
+    const settings = { keepRunningInBackground: false, ...(options.settings ?? {}) };
+    fs.writeFileSync(path.join(dataDir, 'settings.json'), JSON.stringify({ version: 1, settings }));
   }
 
   const app = await electron.launch({

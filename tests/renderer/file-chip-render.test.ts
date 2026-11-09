@@ -141,8 +141,11 @@ describe('A chip made by a drop is complete from the start', () => {
 describe('Copy on a file chip copies the file (wiring)', () => {
   // EditorHost cannot be mounted in these tests, so this reads the source
   const source = read('renderer/editor/EditorHost.tsx');
+  // The menu item, and the function it and the command palette both run
   const start = source.indexOf("id: 'copy'");
-  const block = source.slice(start, start + 900);
+  const menuItem = source.slice(start, start + 300);
+  const actionStart = source.indexOf('const runFileChipAction =');
+  const block = source.slice(actionStart, source.indexOf('const runFileChipActionRef', actionStart));
 
   it('asks main to put the file on the clipboard', () => {
     expect(block).toMatch(/attachment\s*\?\.copyToClipboard/);
@@ -155,7 +158,8 @@ describe('Copy on a file chip copies the file (wiring)', () => {
   });
 
   it('is not offered for a file that is missing', () => {
-    expect(block).toMatch(/isDisabled:\s*fileChipContextMenu\.missing/);
+    expect(menuItem).toMatch(/isDisabled:\s*fileChipContextMenu\.missing/);
+    expect(menuItem).toContain("runFileChipAction('copy'");
   });
 
   it('tells the user when the file could not be copied', () => {

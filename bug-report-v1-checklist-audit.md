@@ -620,7 +620,7 @@ Each title starts with a ○ circle. Change it to ✅ when the issue is done. Ea
 
 ---
 
-### ○ 45. Command palette: many shortcuts and right-click actions have no command
+### ✅ 45. Command palette: many shortcuts and right-click actions have no command
 - **Category:** Partial
 - **Effort & complexity:** Effort: Medium (2 to 3 days). Complexity: Medium. Generate commands from the right-click menus and `SHORTCUTS`, and route the theme toggle through the settings path.
 - **Checklist:** L302, L303, L304, L190
@@ -633,6 +633,7 @@ Each title starts with a ○ circle. Change it to ✅ when the issue is done. Ea
   - Commands are registered in a `useEffect` that re-runs on every `notes` change; there is no "prepared after first paint" step.
 - **Why it happens:** Registration was done by hand for a subset.
 - **How to fix:** Generate commands from the right-click menus and from `SHORTCUTS`, route the theme toggle through the settings path, and register once.
+- **Done (built), not yet tried by hand:** 1) Shortcut text is read from `SHORTCUTS` (`palette/app-commands.ts`: `COMMAND_SHORTCUT_IDS`, `applyShortcuts`), and no command in `MainWindow` types its shortcut any more (the two move-note items in the note menu read it too). A test fails if any shortcut has neither a palette command nor a written reason (`SHORTCUTS_WITHOUT_COMMAND`: drag a note out, the palette itself, F3 and Shift+F3 which only work with the find bar open, and the global quick capture key). Bold, italic and strikethrough already had palette commands (an earlier fix) and now show their shortcuts. 2) New commands: Rename note (F2), Undo, Redo, Move block up and down, Paste as plain text, Copy wikilink, Rename folder, Delete folder, Show folder in File Explorer, Rename vault, Remove vault from Wrriter, Locate vault, Rename tag, Merge tag into, and the file chip actions Open file, Show file in File Explorer, Copy file and Remove file from note. Each fires a window event and the part of the app that owns the menu listens and runs the same code as its menu item, on what is selected: the open note, the selected folder, the selected tag, the active vault (the first missing vault for Locate), the selected file chip. They are only offered when there is something to act on. The folder and tag commands first show the sidebar and the right tile, and the vault commands open the vault menu first. The file chip menu now calls one function (`runFileChipAction`) that the palette shares. 3) "Toggle light / dark theme" and the Settings theme buttons now both use `applyThemeChoice` (`renderer/theme-change.ts`): cross-fade, tell the other windows, save the setting. 4) The commands are built by one builder that is replaced at every render and registered once after the first paint, when the browser is idle (`latest-commands.ts`); each command runs, and says whether it is offered, from the latest version, so nothing is registered again when the note list changes. Tests: `tests/renderer/palette-coverage.test.ts`; three older source-reading tests were updated for the moved code. **Not done:** Pin note still has no shortcut, because the shortcut list (the spec) defines none; choosing a key for it is for Krishna. **Needs checking by hand:** run each new command with its target (folder, tag, vault, file chip selected), and the theme toggle with another window open.
 
 ---
 

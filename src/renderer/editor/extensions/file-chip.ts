@@ -1,5 +1,6 @@
 import { Node, mergeAttributes } from '@tiptap/core';
 import { formatFileSize, getFileTypeBadge } from '../../../shared/domain/attachments';
+import { NodeSelection, type EditorState } from '@tiptap/pm/state';
 
 /**
  * The attributes of a chip for a file that was just saved by a drop: the size as text and the type
@@ -113,3 +114,26 @@ export const FileChipNode = Node.create({
     ];
   }
 });
+
+/** A file chip as the editor acts on it (open, show in File Explorer, copy, remove) */
+export interface FileChipTarget {
+  readonly nodePos: number;
+  readonly nodeSize: number;
+  readonly name: string;
+  readonly path: string;
+  readonly missing: boolean;
+}
+
+/** The file chip that is selected in the note, if one is: what the palette's file chip commands act on */
+export function fileChipAtSelection(state: EditorState): FileChipTarget | null {
+  const { selection } = state;
+  if (!(selection instanceof NodeSelection) || selection.node.type.name !== 'fileChip') return null;
+  const attrs = selection.node.attrs;
+  return {
+    nodePos: selection.from,
+    nodeSize: selection.node.nodeSize,
+    name: (attrs['name'] as string) || 'Attachment',
+    path: (attrs['path'] as string) || '',
+    missing: Boolean(attrs['missing'])
+  };
+}

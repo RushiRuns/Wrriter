@@ -150,6 +150,34 @@ export const TagTree: React.FC<TagTreeProps> = ({
     loadNoteCount(node.tag);
   };
 
+  // Rename and merge for the selected tag, from the command palette (the same as the right-click menu)
+  useEffect(() => {
+    const findTagNode = (list: readonly TagNode[], tag: string): TagNode | null => {
+      for (const n of list) {
+        if (n.normalizedTag === tag) return n;
+        const sub = findTagNode(n.children, tag);
+        if (sub) return sub;
+      }
+      return null;
+    };
+    const target = (): TagNode | null => (selectedTag ? findTagNode(tree, normalizeTag(selectedTag)) : null);
+
+    const onRename = () => {
+      const node = target();
+      if (node) handleStartRename(node);
+    };
+    const onMerge = () => {
+      const node = target();
+      if (node) handleStartMerge(node);
+    };
+    window.addEventListener('wrriter:rename-tag', onRename);
+    window.addEventListener('wrriter:merge-tag', onMerge);
+    return () => {
+      window.removeEventListener('wrriter:rename-tag', onRename);
+      window.removeEventListener('wrriter:merge-tag', onMerge);
+    };
+  }, [tree, selectedTag]);
+
   const handleExecuteAction = async () => {
     if (!actionModal || actionModal.isExecuting) return;
 

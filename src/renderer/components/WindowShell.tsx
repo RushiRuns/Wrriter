@@ -60,6 +60,15 @@ export const WindowShell: React.FC<WindowShellProps> = ({
     return () => window.removeEventListener('keydown', handleGlobalKeyDown);
   }, [isEditingName, noteName]);
 
+  // "Rename note" in the command palette (the same as F2)
+  useEffect(() => {
+    const handleRenameCommand = () => {
+      if (noteName) setIsEditingName(true);
+    };
+    window.addEventListener('wrriter:rename-note', handleRenameCommand);
+    return () => window.removeEventListener('wrriter:rename-note', handleRenameCommand);
+  }, [noteName]);
+
   const commitRename = () => {
     setIsEditingName(false);
     const trimmed = editedName.trim().slice(0, 60);

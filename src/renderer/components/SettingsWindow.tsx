@@ -4,6 +4,7 @@ import { SHORTCUTS, type ShortcutDefinition } from '../../shared/shortcuts';
 import { CloseIcon, WebLinkGlobeIcon } from './icons';
 import { crossFadeTransition, broadcastThemeChange, applyMotionSetting } from '../motion';
 import { captureVaultChoices } from './capture-vault-choice';
+import { applyThemeChoice } from '../theme-change';
 
 export interface SettingsWindowProps {
   isOpen: boolean;
@@ -91,15 +92,8 @@ export const SettingsWindow: React.FC<SettingsWindowProps> = ({
   // Handle Theme Change with Slow Cross-Fade
   const handleThemeChange = (nextTheme: AppSettingsContract['theme']) => {
     setTheme(nextTheme);
-    void crossFadeTransition(() => {
-      let effectiveTheme = nextTheme;
-      if (nextTheme === 'follow-windows' && typeof window !== 'undefined' && window.matchMedia) {
-        effectiveTheme = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-      }
-      document.documentElement.setAttribute('data-theme', effectiveTheme);
-    });
-    broadcastThemeChange('theme', nextTheme);
-    void onSaveSettings({ theme: nextTheme });
+    // Cross-fade, tell the other windows, save the setting: the same path as the palette's theme toggle
+    void applyThemeChoice(nextTheme, onSaveSettings);
   };
 
   // Handle Accent Change with Slow Cross-Fade

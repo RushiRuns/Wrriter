@@ -109,7 +109,8 @@ describe('The capture and pop-out windows use it (wiring)', () => {
   it('the editor never hands out the bare path for attachments', () => {
     expect(editorHost).not.toMatch(/getActiveNotePath:\s*\(\)\s*=>\s*activePathRef\.current\s*[,}\n]/);
     expect(editorHost).not.toMatch(/notePath:\s*activePathRef\.current\s*\|\|\s*''/);
-    expect((editorHost.match(/attachmentNotePath\(/g) ?? []).length).toBeGreaterThanOrEqual(6);
+    // Paste, drop, opening a chip by double click, and the one function the chip menu and the palette share
+    expect((editorHost.match(/attachmentNotePath\(/g) ?? []).length).toBeGreaterThanOrEqual(4);
   });
 
   it('the editor can be asked to flush and report when it is done', () => {

@@ -221,6 +221,41 @@ export const FolderTree: React.FC<FolderTreeProps> = ({
     setRenameError(null);
   };
 
+  // Rename, delete and show in File Explorer for the selected folder, from the command palette.
+  // They run the same code as the right-click menu items.
+  useEffect(() => {
+    const findFolderNode = (list: readonly FolderNode[], relPath: string): FolderNode | null => {
+      for (const f of list) {
+        if (f.relPath === relPath) return f;
+        const sub = f.children ? findFolderNode(f.children, relPath) : null;
+        if (sub) return sub;
+      }
+      return null;
+    };
+    const target = (): FolderNode | null => (selectedFolder ? findFolderNode(folders, selectedFolder) : null);
+
+    const onRename = () => {
+      const f = target();
+      if (f) handleStartRename(f);
+    };
+    const onDelete = () => {
+      const f = target();
+      if (f) setDeleteConfirm({ folder: f });
+    };
+    const onShow = () => {
+      const f = target();
+      if (f?.relPath && window.wrriter?.showItemInFolder) void window.wrriter.showItemInFolder(f.relPath);
+    };
+    window.addEventListener('wrriter:rename-folder', onRename);
+    window.addEventListener('wrriter:delete-folder', onDelete);
+    window.addEventListener('wrriter:show-folder-in-explorer', onShow);
+    return () => {
+      window.removeEventListener('wrriter:rename-folder', onRename);
+      window.removeEventListener('wrriter:delete-folder', onDelete);
+      window.removeEventListener('wrriter:show-folder-in-explorer', onShow);
+    };
+  }, [folders, selectedFolder]);
+
   const commitRename = async (folder: FolderNode) => {
     const trimmed = renameValue.trim();
     if (trimmed === folder.name) {

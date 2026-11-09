@@ -23,7 +23,7 @@ import { BoldMark, ItalicMark, StrikeMark, CodeMark } from './extensions/marks';
 import { CalloutNode } from './extensions/callout';
 import { TableNode, TableRowNode, TableHeaderNode, TableCellNode } from './extensions/table';
 import { ImageNode } from './extensions/image';
-import { FileChipNode } from './extensions/file-chip';
+import { FileChipNode, fileChipAtSelection, type FileChipTarget } from './extensions/file-chip';
 import { WikilinkMark, WebLinkMark } from './extensions/links';
 import { MarkdownShortcutsExtension } from './extensions/markdown-shortcuts';
 import { PasteHandlerExtension } from './extensions/paste-handler';
@@ -31,7 +31,7 @@ import { DropHandlerExtension } from './extensions/drop-handler';
 import { attachmentNotePath } from './quick-capture';
 import { FindReplaceExtension, findReplacePluginKey } from './extensions/find-replace-extension';
 import { HeadingFoldingExtension, headingFoldingPluginKey } from './extensions/heading-folding';
-import { KeyboardMoveExtension } from './extensions/keyboard-move';
+import { KeyboardMoveExtension, moveBlockUnderCaret } from './extensions/keyboard-move';
 import { BlockHandlesExtension } from './extensions/block-handles';
 import { BlockDragExtension } from './extensions/block-drag';
 import { SlashMenuExtension, type SlashMenuState } from './extensions/slash-menu';
@@ -648,6 +648,92 @@ export const EditorHost: React.FC<EditorHostProps> = ({
   }, [saveTabSession]);
   const flushOpenTabsRef = useRef(flushOpenTabs);
   flushOpenTabsRef.current = flushOpenTabs;
+
+  // What the file chip menu does (open, show in File Explorer, copy, remove). The command palette
+  // runs the same code on the file chip that is selected in the note.
+  const runFileChipAction = (action: 'open' | 'show' | 'copy' | 'remove', chip: FileChipTarget): void => {
+    const notePath = attachmentNotePath(activePathRef.current, isQuickCapture);
+    if (action === 'open') {
+      void window.wrriter?.attachment?.open?.({ notePath, path: chip.path });
+    } else if (action === 'show') {
+      void window.wrriter?.attachment?.showInExplorer?.({ notePath, path: chip.path });
+    } else if (action === 'copy') {
+      // The file itself goes on the clipboard, so it can be pasted into File Explorer
+      void window.wrriter?.attachment
+        ?.copyToClipboard?.({ notePath, path: chip.path })
+        .then((res: any) => {
+          if (res && !res.ok) {
+            onNoticeRef.current?.(`Could not copy "${chip.name}". Use Show in File Explorer to copy it from there.`);
+          }
+        });
+    } else if (editorRef.current) {
+      const tr = editorRef.current.state.tr.delete(chip.nodePos, chip.nodePos + chip.nodeSize);
+      editorRef.current.view.dispatch(tr);
+    }
+  };
+  const runFileChipActionRef = useRef(runFileChipAction);
+  runFileChipActionRef.current = runFileChipAction;
+
+  // Command palette: undo, redo, move block, paste as plain text, and the file chip actions
+  useEffect(() => {
+    const withView = (action: (view: NonNullable<typeof editorRef.current>['view']) => void) => () => {
+      const editor = editorRef.current;
+      if (editor && !editor.isDestroyed) action(editor.view);
+    };
+    const onUndo = withView((view) => {
+      undo(view.state, view.dispatch);
+      view.focus();
+    });
+    const onRedo = withView((view) => {
+      redo(view.state, view.dispatch);
+      view.focus();
+    });
+    const onMoveUp = withView((view) => {
+      moveBlockUnderCaret(view, 'up');
+      view.focus();
+    });
+    const onMoveDown = withView((view) => {
+      moveBlockUnderCaret(view, 'down');
+      view.focus();
+    });
+    const onPastePlain = withView((view) => {
+      void navigator.clipboard
+        ?.readText()
+        .then((text) => {
+          if (text && !view.isDestroyed) {
+            view.dispatch(view.state.tr.replaceSelectionWith(view.state.schema.text(text)).scrollIntoView());
+            view.focus();
+          }
+        })
+        .catch(() => onNoticeRef.current?.('Could not read the clipboard.'));
+    });
+
+    const chipAction = (action: 'open' | 'show' | 'copy' | 'remove') =>
+      withView((view) => {
+        const chip = fileChipAtSelection(view.state);
+        if (!chip) {
+          onNoticeRef.current?.('Select a file in the note first.');
+        } else if (chip.missing && action !== 'remove') {
+          onNoticeRef.current?.(`"${chip.name}" was not found.`);
+        } else {
+          runFileChipActionRef.current(action, chip);
+        }
+      });
+
+    const listeners: Array<[string, () => void]> = [
+      ['wrriter:edit-undo', onUndo],
+      ['wrriter:edit-redo', onRedo],
+      ['wrriter:edit-move-block-up', onMoveUp],
+      ['wrriter:edit-move-block-down', onMoveDown],
+      ['wrriter:edit-paste-plain', onPastePlain],
+      ['wrriter:file-chip-open', chipAction('open')],
+      ['wrriter:file-chip-show', chipAction('show')],
+      ['wrriter:file-chip-copy', chipAction('copy')],
+      ['wrriter:file-chip-remove', chipAction('remove')]
+    ];
+    listeners.forEach(([event, handler]) => window.addEventListener(event, handler));
+    return () => listeners.forEach(([event, handler]) => window.removeEventListener(event, handler));
+  }, []);
 
   // A large note cuts the typing touches (the new-letter fade first): say so, once for each stage
   useEffect(() => {
@@ -2511,56 +2597,26 @@ export const EditorHost: React.FC<EditorHostProps> = ({
               id: 'open',
               label: 'Open',
               isDisabled: fileChipContextMenu.missing,
-              onClick: () => {
-                void window.wrriter?.attachment?.open?.({
-                  notePath: attachmentNotePath(activePathRef.current, isQuickCapture),
-                  path: fileChipContextMenu.path
-                });
-              }
+              onClick: () => runFileChipAction('open', fileChipContextMenu)
             },
             {
               id: 'show-in-explorer',
               label: 'Show in File Explorer',
               isDisabled: fileChipContextMenu.missing,
-              onClick: () => {
-                void window.wrriter?.attachment?.showInExplorer?.({
-                  notePath: attachmentNotePath(activePathRef.current, isQuickCapture),
-                  path: fileChipContextMenu.path
-                });
-              }
+              onClick: () => runFileChipAction('show', fileChipContextMenu)
             },
             {
               id: 'copy',
               label: 'Copy',
               isDisabled: fileChipContextMenu.missing,
-              onClick: () => {
-                // The file itself goes on the clipboard, so it can be pasted into File Explorer
-                void window.wrriter?.attachment
-                  ?.copyToClipboard?.({
-                    notePath: attachmentNotePath(activePathRef.current, isQuickCapture),
-                    path: fileChipContextMenu.path
-                  })
-                  .then((res: any) => {
-                    if (res && !res.ok) {
-                      onNoticeRef.current?.(`Could not copy "${fileChipContextMenu.name}". Use Show in File Explorer to copy it from there.`);
-                    }
-                  });
-              }
+              onClick: () => runFileChipAction('copy', fileChipContextMenu)
             },
             { id: 'div-1', label: '', isDivider: true },
             {
               id: 'remove',
               label: 'Remove from note',
               isDanger: true,
-              onClick: () => {
-                if (editorRef.current) {
-                  const tr = editorRef.current.state.tr.delete(
-                    fileChipContextMenu.nodePos,
-                    fileChipContextMenu.nodePos + fileChipContextMenu.nodeSize
-                  );
-                  editorRef.current.view.dispatch(tr);
-                }
-              }
+              onClick: () => runFileChipAction('remove', fileChipContextMenu)
             }
           ]}
         />

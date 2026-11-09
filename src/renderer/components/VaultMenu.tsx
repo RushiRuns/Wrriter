@@ -35,6 +35,16 @@ export const VaultMenu: React.FC<VaultMenuProps> = ({
 
   const menuRef = useRef<HTMLUListElement | null>(null);
 
+  // Rename, remove and locate from the command palette. The menu is opened first (it lists the vaults
+  // and holds the rename box), and the action runs on the active vault, or for locate on the first
+  // vault that cannot be found, with the same code as the right-click menu.
+  const [pendingAction, setPendingAction] = useState<'rename' | 'remove' | 'locate' | null>(null);
+  const actionsRef = useRef<{
+    rename: (v: VaultListItem) => void;
+    remove: (id: string) => void;
+    locate: (id: string) => void;
+  } | null>(null);
+
   const loadVaults = async () => {
     if (window.wrriter?.vault?.list) {
       const res = await window.wrriter.vault.list();
@@ -64,6 +74,39 @@ export const VaultMenu: React.FC<VaultMenuProps> = ({
     window.addEventListener('wrriter:close-all-menus', handleCloseAll);
     return () => window.removeEventListener('wrriter:close-all-menus', handleCloseAll);
   }, [onClose]);
+
+  useEffect(() => {
+    const ask = (action: 'rename' | 'remove' | 'locate') => () => {
+      setPendingAction(action);
+      window.dispatchEvent(new CustomEvent('wrriter:open-vault-menu'));
+    };
+    const onRename = ask('rename');
+    const onRemove = ask('remove');
+    const onLocate = ask('locate');
+    window.addEventListener('wrriter:rename-vault', onRename);
+    window.addEventListener('wrriter:remove-vault', onRemove);
+    window.addEventListener('wrriter:locate-vault', onLocate);
+    return () => {
+      window.removeEventListener('wrriter:rename-vault', onRename);
+      window.removeEventListener('wrriter:remove-vault', onRemove);
+      window.removeEventListener('wrriter:locate-vault', onLocate);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!pendingAction || !isOpen || vaults.length === 0 || !actionsRef.current) return;
+    const actions = actionsRef.current;
+    setPendingAction(null);
+    if (pendingAction === 'locate') {
+      const missing = vaults.find((v) => !v.isAvailable);
+      if (missing) actions.locate(missing.id);
+      return;
+    }
+    const active = vaults.find((v) => v.id === activeVaultId);
+    if (!active) return;
+    if (pendingAction === 'rename') actions.rename(active);
+    else actions.remove(active.id);
+  }, [pendingAction, isOpen, vaults, activeVaultId]);
 
   if (!isOpen) return null;
 
@@ -155,6 +198,12 @@ export const VaultMenu: React.FC<VaultMenuProps> = ({
         setErrorMsg(locateRes.error.kind === 'ruleViolation' ? locateRes.error.rule : 'Failed to relocate vault.');
       }
     }
+  };
+
+  actionsRef.current = {
+    rename: handleStartRename,
+    remove: (id) => void handleRemoveVault(id),
+    locate: (id) => void handleLocateVault(id)
   };
 
   // 5. Add vault actions

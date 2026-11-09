@@ -128,6 +128,7 @@ describe('When the commands are offered', () => {
     const source = read('windows/main/MainWindow.tsx');
 
     expect(source).toContain("from '../../palette/editor-commands'");
-    expect(source).toMatch(/commandRegistry\.registerBatch\(\s*buildEditorPaletteCommands\(/);
+    // They are part of the one list of palette commands, which is registered once (see palette-coverage.test.ts)
+    expect(source).toMatch(/\.\.\.buildEditorPaletteCommands\(/);
   });
 });

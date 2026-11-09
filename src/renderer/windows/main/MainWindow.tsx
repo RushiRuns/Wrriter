@@ -36,6 +36,9 @@ import { QuickSwitcher } from '../../components/QuickSwitcher';
 import { SearchView } from '../../components/SearchView';
 import { commandRegistry, type Command } from '../../palette/command-registry';
 import { buildEditorPaletteCommands } from '../../palette/editor-commands';
+import { applyShortcuts, buildAppEventCommands, shortcutTextFor } from '../../palette/app-commands';
+import { afterFirstPaint, createLatestCommands, registerDelegatingCommands } from '../../palette/latest-commands';
+import { applyThemeChoice } from '../../theme-change';
 import { sanitizeTabHistories, serializeTabHistories } from '../../../shared/domain/tab-history';
 import type { IndexProgressEvent, JobNoticeEvent } from '../../../shared/ipc/contracts';
 import { BackgroundProgress } from '../../components/BackgroundProgress';
@@ -65,6 +68,12 @@ import type {
 const SettingsWindow = React.lazy(() => import('../../components/SettingsWindow'));
 
 const getNotePathKey = (note: NoteListItem): string => note.path;
+
+/** The shortcut of a menu item for a command, read from SHORTCUTS: `{ shortcut: 'Alt+Shift+Up' }`, or nothing */
+const shortcutOf = (commandId: string): { shortcut?: string } => {
+  const shortcut = shortcutTextFor(commandId);
+  return shortcut ? { shortcut } : {};
+};
 
 function getNoteFolderRelPath(filePath: string): string {
   const norm = filePath.replace(/\\/g, '/');
@@ -1385,22 +1394,36 @@ export const MainWindow: React.FC = () => {
   const pinnedNotes = notes.filter((n) => n.pinned);
   const unpinnedNotes = notes.filter((n) => !n.pinned);
 
-  // Every slash menu item and toolbar action is also a palette command. They act on the open
-  // note, so they are only offered while one is open.
-  useEffect(() => {
-    commandRegistry.registerBatch(
-      buildEditorPaletteCommands({ isEnabled: () => Boolean(selectedNotePathRef.current) })
-    );
-  }, []);
+  // Some palette commands act on a part of the sidebar that is only on screen for one tile (the folder
+  // tree, the tag list). The sidebar and that tile are shown first, then the part is told.
+  const dispatchWithReveal = (event: string) => {
+    const folderEvents = ['wrriter:rename-folder', 'wrriter:delete-folder', 'wrriter:show-folder-in-explorer'];
+    const tagEvents = ['wrriter:rename-tag', 'wrriter:merge-tag'];
+    let revealed = false;
+    if (folderEvents.includes(event)) {
+      setSidebarOpen(true);
+      if (activeTile === 'tags') setActiveTile('notes');
+      revealed = activeTile === 'tags';
+    } else if (tagEvents.includes(event)) {
+      setSidebarOpen(true);
+      revealed = activeTile !== 'tags';
+      setActiveTile('tags');
+    }
+    // The part that listens is built when its tile appears, so it gets a moment to be there
+    if (revealed) setTimeout(() => window.dispatchEvent(new CustomEvent(event)), 80);
+    else window.dispatchEvent(new CustomEvent(event));
+  };
 
-  // Command Registry Batch Registration
-  useEffect(() => {
+  // The palette commands. The builder is replaced at every render (nothing is built until it is
+  // needed) and the commands are registered once, after the first paint. Each one runs, and says
+  // whether it is offered, from the latest version, so nothing is registered again as the app changes.
+  const [latestCommands] = useState(createLatestCommands);
+  latestCommands.setBuilder(() => {
     const commands: Command[] = [
       {
         id: 'wrriter:new-note',
         title: 'New note',
         category: 'File',
-        shortcut: 'Ctrl+N',
         keywords: ['create', 'note'],
         run: () => handleCreateNewNote()
       },
@@ -1408,7 +1431,6 @@ export const MainWindow: React.FC = () => {
         id: 'wrriter:close-tab',
         title: 'Close tab',
         category: 'File',
-        shortcut: 'Ctrl+W',
         keywords: ['tab', 'dismiss'],
         run: () => {
           window.dispatchEvent(new CustomEvent('wrriter:close-tab'));
@@ -1441,6 +1463,17 @@ export const MainWindow: React.FC = () => {
           const sel = notes.find((n) => n.path === selectedNotePath);
           if (sel) void handleTogglePinNote(sel);
         }
+      },
+      {
+        id: 'wrriter:copy-wikilink',
+        title: 'Copy wikilink',
+        category: 'File',
+        keywords: ['link', 'wikilink', 'copy', 'reference', 'brackets'],
+        run: () => {
+          const sel = notes.find((n) => n.path === selectedNotePath);
+          if (sel) handleCopyWikilink(sel);
+        },
+        isEnabled: () => Boolean(selectedNotePath)
       },
       {
         id: 'wrriter:duplicate-note',
@@ -1514,7 +1547,6 @@ export const MainWindow: React.FC = () => {
         id: 'wrriter:toggle-both-panes',
         title: 'Toggle both panes',
         category: 'View',
-        shortcut: 'Ctrl+\\',
         keywords: ['sidebar', 'navigation', 'hide', 'show'],
         run: () => handleToggleBothPanes()
       },
@@ -1522,7 +1554,6 @@ export const MainWindow: React.FC = () => {
         id: 'wrriter:toggle-sidebar',
         title: 'Toggle sidebar',
         category: 'View',
-        shortcut: 'Ctrl+B',
         keywords: ['folder', 'tree'],
         run: () => setSidebarOpen((open) => !open)
       },
@@ -1532,19 +1563,15 @@ export const MainWindow: React.FC = () => {
         category: 'View',
         keywords: ['dark', 'light', 'mode'],
         run: () => {
+          // The same path as Settings: cross-fade, tell the other windows, save the setting
           const cur = document.documentElement.getAttribute('data-theme');
-          const next = cur === 'dark' ? 'light' : 'dark';
-          document.documentElement.setAttribute('data-theme', next);
-          if (window.wrriter?.app?.setTheme) {
-            void window.wrriter.app.setTheme({ theme: next });
-          }
+          void applyThemeChoice(cur === 'dark' ? 'light' : 'dark', handleSaveSettings);
         }
       },
       {
         id: 'wrriter:next-tab',
         title: 'Next tab',
         category: 'Navigation',
-        shortcut: 'Ctrl+Tab',
         run: () => {
           window.dispatchEvent(new CustomEvent('wrriter:next-tab'));
         }
@@ -1553,7 +1580,6 @@ export const MainWindow: React.FC = () => {
         id: 'wrriter:prev-tab',
         title: 'Previous tab',
         category: 'Navigation',
-        shortcut: 'Ctrl+Shift+Tab',
         run: () => {
           window.dispatchEvent(new CustomEvent('wrriter:prev-tab'));
         }
@@ -1562,7 +1588,6 @@ export const MainWindow: React.FC = () => {
         id: 'wrriter:go-back',
         title: 'Go back',
         category: 'Navigation',
-        shortcut: 'Alt+Left',
         run: () => {
           handleGoBack();
         },
@@ -1572,7 +1597,6 @@ export const MainWindow: React.FC = () => {
         id: 'wrriter:go-forward',
         title: 'Go forward',
         category: 'Navigation',
-        shortcut: 'Alt+Right',
         run: () => {
           handleGoForward();
         },
@@ -1582,7 +1606,6 @@ export const MainWindow: React.FC = () => {
         id: 'wrriter:quick-switcher',
         title: 'Quick switcher: Open note',
         category: 'Navigation',
-        shortcut: 'Ctrl+P',
         keywords: ['switch', 'open', 'find', 'quick', 'goto'],
         run: () => setQuickSwitcherOpen(true)
       },
@@ -1590,7 +1613,6 @@ export const MainWindow: React.FC = () => {
         id: 'wrriter:search-in-vault',
         title: 'Search in vault',
         category: 'Search',
-        shortcut: 'Ctrl+Shift+F',
         keywords: ['search', 'find', 'vault', 'filter', 'locate'],
         run: () => {
           setActiveTile('search');
@@ -1604,7 +1626,6 @@ export const MainWindow: React.FC = () => {
         id: 'wrriter:find-in-note',
         title: 'Find in note',
         category: 'Search',
-        shortcut: 'Ctrl+F',
         keywords: ['search', 'locate'],
         run: () => {
           window.dispatchEvent(new CustomEvent('wrriter:find-in-note'));
@@ -1614,7 +1635,6 @@ export const MainWindow: React.FC = () => {
         id: 'wrriter:replace-in-note',
         title: 'Replace in note',
         category: 'Search',
-        shortcut: 'Ctrl+H',
         keywords: ['substitute'],
         run: () => {
           window.dispatchEvent(new CustomEvent('wrriter:replace-in-note'));
@@ -1653,7 +1673,6 @@ export const MainWindow: React.FC = () => {
         id: 'settings:open',
         title: 'Open settings',
         category: 'Settings',
-        shortcut: 'Ctrl+,',
         keywords: ['preferences', 'options'],
         run: () => setSettingsOpen(true)
       },
@@ -1661,7 +1680,6 @@ export const MainWindow: React.FC = () => {
         id: 'wrriter:move-note-up',
         title: 'Move note up in manual order',
         category: 'Navigation',
-        shortcut: 'Alt+Shift+Up',
         keywords: ['reorder', 'order', 'up', 'manual'],
         run: () => void handleMoveNoteUp(),
         isEnabled: () => {
@@ -1675,7 +1693,6 @@ export const MainWindow: React.FC = () => {
         id: 'wrriter:move-note-down',
         title: 'Move note down in manual order',
         category: 'Navigation',
-        shortcut: 'Alt+Shift+Down',
         keywords: ['reorder', 'order', 'down', 'manual'],
         run: () => void handleMoveNoteDown(),
         isEnabled: () => {
@@ -1728,7 +1745,6 @@ export const MainWindow: React.FC = () => {
         id: 'wrriter:format-link',
         title: 'Insert link',
         category: 'Format',
-        shortcut: 'Ctrl+K',
         keywords: ['link', 'url', 'hyperlink', 'web link'],
         run: () => {
           window.dispatchEvent(new CustomEvent('wrriter:format-link'));
@@ -1736,24 +1752,34 @@ export const MainWindow: React.FC = () => {
       }
     ];
 
-    commandRegistry.registerBatch(commands);
-  }, [
-    handleCreateNewNote,
-    selectedNotePath,
-    notes,
-    handleTogglePinNote,
-    handleDeleteNote,
-    handleToggleBothPanes,
-    canGoBack,
-    canGoForward,
-    handleGoBack,
-    handleGoForward,
-    handleMoveNoteUp,
-    handleMoveNoteDown,
-    handleImportNotes,
-    pinnedNotes,
-    unpinnedNotes
-  ]);
+    // Every slash menu item and toolbar action, and the keyboard and right-click actions, are palette
+    // commands too. The shortcut text of all of them is read from SHORTCUTS.
+    return applyShortcuts([
+      ...commands,
+      ...buildEditorPaletteCommands({ isEnabled: () => Boolean(selectedNotePathRef.current) }),
+      ...buildAppEventCommands({
+        dispatch: dispatchWithReveal,
+        hasNote: () => Boolean(selectedNotePathRef.current),
+        hasFolder: () => selectedFolder !== null,
+        hasTag: () => Boolean(selectedTagRef.current)
+      })
+    ]);
+  });
+
+  useEffect(
+    () => afterFirstPaint(() => registerDelegatingCommands(commandRegistry, latestCommands)),
+    [latestCommands]
+  );
+
+  // "Rename vault", "Remove vault" and "Locate vault" in the palette open the vault menu first
+  useEffect(() => {
+    const openVaultMenu = () => {
+      setSidebarOpen(true);
+      setVaultMenuOpen(true);
+    };
+    window.addEventListener('wrriter:open-vault-menu', openVaultMenu);
+    return () => window.removeEventListener('wrriter:open-vault-menu', openVaultMenu);
+  }, []);
 
   // Drag and drop: manual reorder notes in note list
   const handleReorderNotes = async (
@@ -2286,7 +2312,7 @@ export const MainWindow: React.FC = () => {
                   id: 'move-note-up',
                   label: 'Move note up',
                   icon: <ArrowUpIcon style={{ width: 14, height: 14 }} />,
-                  shortcut: 'Alt+Shift+Up',
+                  ...shortcutOf('wrriter:move-note-up'),
                   isDisabled: (() => {
                     const group = noteContextMenu.note.pinned ? pinnedNotes : unpinnedNotes;
                     return group.findIndex((n) => n.path === noteContextMenu.note.path) <= 0;
@@ -2297,7 +2323,7 @@ export const MainWindow: React.FC = () => {
                   id: 'move-note-down',
                   label: 'Move note down',
                   icon: <ArrowDownIcon style={{ width: 14, height: 14 }} />,
-                  shortcut: 'Alt+Shift+Down',
+                  ...shortcutOf('wrriter:move-note-down'),
                   isDisabled: (() => {
                     const group = noteContextMenu.note.pinned ? pinnedNotes : unpinnedNotes;
                     const idx = group.findIndex((n) => n.path === noteContextMenu.note.path);

@@ -41,10 +41,10 @@ export function handleNoteDragStart(
   onNotice?: ((message: string) => void) | undefined
 ): void {
   const isExportDrag = Boolean(e.shiftKey || e.ctrlKey || e.altKey);
-  console.log('[DEBUG-RENDERER][DRAG] handleNoteDragStart called. isExportDrag:', isExportDrag, 'shiftKey:', e.shiftKey, 'ctrlKey:', e.ctrlKey, 'note:', note.path);
-  // Option A: Shift/Ctrl/Alt + Drag explicitly initiates native OS file drag to Desktop / File Explorer
+  // Option A: Shift/Ctrl/Alt + Drag explicitly initiates native OS file drag to Desktop / File Explorer.
+  // A plain drag cannot also be a file drag: it carries the in-app payload that reordering, moving to
+  // a folder and link drops read. The key is listed in the shortcut list in Settings.
   if (isExportDrag) {
-    console.log('[DEBUG-RENDERER][DRAG] Export modifier drag detected! Preventing default and flushing...');
     if (typeof e.preventDefault === 'function') {
       e.preventDefault();
     }
@@ -56,19 +56,15 @@ export function handleNoteDragStart(
       );
     }
 
-    // 2. Initiate native OS file drag for File Explorer / Desktop
+    // 2. Initiate native OS file drag for File Explorer / Desktop (main hands Explorer a copy)
     if (typeof window !== 'undefined' && (window as any).wrriter?.note?.startDrag) {
-      console.log('[DEBUG-RENDERER][DRAG] calling window.wrriter.note.startDrag...');
       void (window as any).wrriter.note.startDrag({ path: note.path }).then((res: any) => {
-        console.log('[DEBUG-RENDERER][DRAG] startDrag IPC returned response:', JSON.stringify(res));
         if (res && !res.ok && res.error) {
           onNotice?.(toMessage(res.error));
         }
-      }).catch((err: any) => {
-        console.error('[DEBUG-RENDERER][DRAG] startDrag IPC rejected:', err);
+      }).catch(() => {
+        onNotice?.('Could not start dragging the note out. Try again, or use Show in File Explorer.');
       });
-    } else {
-      console.warn('[DEBUG-RENDERER][DRAG] window.wrriter.note.startDrag is not available!');
     }
     return;
   }
@@ -110,13 +106,7 @@ export const NoteRow: React.FC<NoteRowProps> = ({
     <div
       className={`row ${isSelected ? 'sel' : ''}`}
       draggable={true}
-      onMouseDown={(e) => {
-        console.log('[DEBUG-RENDERER][MOUSEDOWN] row mousedown: shiftKey=' + e.shiftKey + ', button=' + e.button + ', note=' + note.path);
-      }}
-      onDragStart={(e) => {
-        console.log('[DEBUG-RENDERER][DRAGSTART] row onDragStart fired! shiftKey=' + e.shiftKey + ', note=' + note.path);
-        handleNoteDragStart(e, note, onNotice);
-      }}
+      onDragStart={(e) => handleNoteDragStart(e, note, onNotice)}
       onDragOver={(e) => {
         if (e.dataTransfer.types.includes('application/x-wrriter-note')) {
           e.preventDefault();

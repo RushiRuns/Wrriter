@@ -457,7 +457,7 @@ Nothing that depends on a row is built until it is decided. Rows 15 to 17 are ne
 - [x] An image from a website is downloaded at the moment of the drop by `ImageDownloader`, the only network code in Wrriter. If it cannot be downloaded, a link is inserted instead (third on the cut line)
 - [x] A note dropped on a folder moves there (the M3 job). A note dropped at a new position in the list changes the manual order and switches the sort back to manual. A note dropped into an open note inserts a wikilink
 - [x] A folder dropped on another folder moves there (the M3 job)
-- [x] A note dragged out to File Explorer or the desktop copies its .md file there (`DragOut`, second on the cut line)
+- [x] A note dragged out to File Explorer or the desktop (with Shift, Ctrl or Alt held, listed in the shortcut list in Settings; a plain drag stays inside Wrriter for reordering, moving to a folder and links) puts a copy of its .md file there, made from a temporary copy so the note itself never leaves the vault (`DragOut`, second on the cut line)
 - [x] A way to reorder notes and move folders without dragging: waits on open item 17
 - [x] Every drop that makes sense in a note also works in the quick capture and pop-out windows
 

@@ -1,6 +1,8 @@
 import { BrowserWindow, nativeTheme, Menu, MenuItem, shell, nativeImage } from 'electron';
 import * as path from 'path';
+import * as os from 'os';
 import * as fs from 'fs';
+import { createDragExportCopy, pruneDragExports, DRAG_EXPORT_FOLDER } from './drag-export';
 import { AppDataStore, type AppSettings, type WindowState, type KnownVault, type FirstPaintState } from '../store/app-data-store';
 import { JobsStore } from '../store/jobs-store';
 import { createSecureWindow } from '../windows/window-factory';
@@ -538,11 +540,20 @@ export class WindowService {
         'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAS0lEQVR4nO3XwQ0AIAhDUaZjJkbnpjNIVBR+k95fGi6IkBejquNElwDuvrUAAPwNMLNQ6ywAIB3AEQJIB0SOrtYCAAD0BKQ+JuRmJgTLv6bMp7exAAAAAElFTkSuQmCC'
       );
 
+      // Explorer is handed a temporary copy, not the vault's own file: dropped on the same drive,
+      // Explorer would move the original out of the vault
+      const tempRoot = path.join(os.tmpdir(), DRAG_EXPORT_FOLDER);
+      void pruneDragExports(tempRoot);
+      const copyRes = await createDragExportCopy(fullPath, tempRoot);
+      if (!copyRes.ok) {
+        return copyRes;
+      }
+
       const targetWebContents = event?.sender ?? BrowserWindow.getFocusedWindow()?.webContents ?? this.mainWindow?.webContents;
       if (targetWebContents && !targetWebContents.isDestroyed()) {
         try {
           targetWebContents.startDrag({
-            file: fullPath,
+            file: copyRes.value,
             icon
           });
         } catch {

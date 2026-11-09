@@ -462,7 +462,7 @@ Each title starts with a ○ circle. Change it to ✅ when the issue is done. Ea
 
 ---
 
-### ○ 33. Dragging a note out to File Explorer needs a modifier key and drags the original file
+### ✅ 33. Dragging a note out to File Explorer needs a modifier key and drags the original file
 - **Category:** Wrong
 - **Effort & complexity:** Effort: Medium (1 to 2 days). Complexity: Medium. Drag a temporary copy and drop the modifier requirement. The OLE crash risk means it needs careful testing on Windows.
 - **Checklist:** L460
@@ -471,6 +471,7 @@ Each title starts with a ○ circle. Change it to ✅ when the issue is done. Ea
 - **What happens:** `startDrag` is real, with a real path and icon, but only fires when Shift, Ctrl or Alt is held. A plain drag stays internal. It drags the vault's own file, not a copy, so Explorer's same-drive default may move the note out of the vault (not tested). `NoteRow.tsx` still has 7 `[DEBUG-RENDERER]` console logs.
 - **Why it happens:** A comment says the modifier avoids an OLE crash, and the code never copies first.
 - **How to fix:** Drag a temporary copy, drop the modifier requirement (or document it), and remove the debug logs.
+- **Done:** Explorer is now handed a temporary copy of the note, never the vault's own file (`createDragExportCopy` in `main/services/drag-export.ts`): a byte for byte copy with the same name and modified time in its own folder under the system temp folder, so a move in Explorer cannot take the note out of the vault. Copies older than an hour are removed at the next drag. Decision (Krishna): keep the modifier key and document it, because a plain drag carries the in-app payload that reordering, moving to a folder and link drops read, and a file drag cannot carry both. The key is in the shortcut list in Settings (`Shift+Drag`, Shift, Ctrl or Alt), and the checklist line says so. The eight `[DEBUG-RENDERER]` console messages in `NoteRow.tsx` are gone, and a failed start now shows a plain notice instead of a console error. Tests: `tests/main/drag-export.test.ts`, the DragOut test in `tests/main/drag-out.test.ts`, `tests/renderer/note-drag-out-wiring.test.ts`. Not yet checked by hand in Windows Explorer (the audit asks for careful testing there). Left as it was: the editor is told to save the note (`wrriter:flush-note`) just before the copy is made, but main does not wait for that save.
 
 ---
 

@@ -20,6 +20,13 @@ export const SHORTCUTS: readonly ShortcutDefinition[] = [
     description: 'Create a new note in the selected folder'
   },
   {
+    id: 'file:drag-note-out',
+    key: 'Shift+Drag',
+    title: 'Drag a note out',
+    category: 'File',
+    description: 'Hold Shift, Ctrl or Alt while dragging a note from the list to File Explorer or the desktop to put a copy there'
+  },
+  {
     id: 'file:close-tab',
     key: 'Ctrl+W',
     title: 'Close tab',

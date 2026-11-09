@@ -52,6 +52,8 @@ const SAVE_PROGRESS_INTERVAL_MS = 100;
 export class WindowService {
   /** Copies of dropped files that are running, by the job id the window gave them, so a cancel can stop them */
   private readonly saveJobs = new Map<string, AbortController>();
+  /** The vault of a capture or pop-out window, by the id of its web contents. Other windows use the active vault. */
+  private readonly windowVaults = new Map<number, KnownVault>();
   private readonly appDataStore: AppDataStore;
   private readonly ipcRouter: IpcRouter;
   private readonly vaultService: VaultService;
@@ -211,6 +213,40 @@ export class WindowService {
         win.webContents.send('note:saved', { paths: [...paths] });
       }
     }
+  }
+
+  /**
+   * Makes the editor calls of one window (a capture or pop-out window) go to the given vault, whatever
+   * the vault of the main window is.
+   */
+  registerWindowVault(webContentsId: number, vault: KnownVault): void {
+    this.windowVaults.set(webContentsId, vault);
+  }
+
+  /** Forgets the vault of a window that was closed */
+  unregisterWindowVault(webContentsId: number): void {
+    this.windowVaults.delete(webContentsId);
+  }
+
+  /** The vault a call is for: the vault of the window that made it, or else the active vault */
+  private vaultFor(event?: { sender?: { id?: number } } | undefined): KnownVault | null {
+    const id = event?.sender?.id;
+    return (id !== undefined ? this.windowVaults.get(id) : undefined) ?? this.activeVault;
+  }
+
+  /**
+   * Makes sure there is an active vault. A start without a main window (--quick-note, --hidden)
+   * never makes one, and without it the editor calls of the capture window find no vault.
+   */
+  async ensureActiveVault(): Promise<void> {
+    if (this.activeVault) return;
+    if (!this.vaultService.getActiveVaultId()) {
+      await this.vaultService.initialize();
+    }
+    const activeId = this.vaultService.getActiveVaultId();
+    if (!activeId) return;
+    const vaults = await this.appDataStore.getVaults();
+    this.activeVault = vaults.find((v) => v.id === activeId) ?? null;
   }
 
   /**
@@ -471,9 +507,10 @@ export class WindowService {
     this.ipcRouter.register('vault.selectFolderDialog', (args) => this.vaultService.selectFolderDialog(args));
 
     // 5. Note channels
-    this.ipcRouter.register('note.read', async (args) => {
-      if (!this.activeVault) return err({ kind: 'vaultUnavailable' });
-      const res = await this.noteService.readNote(this.activeVault.path, args.path);
+    this.ipcRouter.register('note.read', async (args, event) => {
+      const vault = this.vaultFor(event);
+      if (!vault) return err({ kind: 'vaultUnavailable' });
+      const res = await this.noteService.readNote(vault.path, args.path);
       if (!res.ok) return res;
       return ok({
         path: args.path,
@@ -481,9 +518,10 @@ export class WindowService {
         modified: res.value.mtimeMs
       });
     });
-    this.ipcRouter.register('note.save', (args) =>
-      this.activeVault ? this.noteService.saveNote(this.activeVault.path, args.path, args.text) : err({ kind: 'vaultUnavailable' })
-    );
+    this.ipcRouter.register('note.save', (args, event) => {
+      const vault = this.vaultFor(event);
+      return vault ? this.noteService.saveNote(vault.path, args.path, args.text) : err({ kind: 'vaultUnavailable' });
+    });
     this.ipcRouter.register('note.setPinned', (args) =>
       this.activeVault ? this.noteService.setPinned(this.activeVault.path, args.path, args.pinned) : err({ kind: 'vaultUnavailable' })
     );
@@ -661,76 +699,58 @@ export class WindowService {
     );
 
     // 10. Attachment channels (M4)
-    this.ipcRouter.register('attachment.save', async (args) =>
-      this.activeVault
-        ? this.attachmentService.saveAttachment(
-            this.activeVault.path,
-            args.notePath,
-            args.fileName,
-            Buffer.from(args.bytes)
-          )
-        : err({ kind: 'vaultUnavailable' })
-    );
+    this.ipcRouter.register('attachment.save', async (args, event) => {
+      const vault = this.vaultFor(event);
+      return vault
+        ? this.attachmentService.saveAttachment(vault.path, args.notePath, args.fileName, Buffer.from(args.bytes))
+        : err({ kind: 'vaultUnavailable' });
+    });
 
-    this.ipcRouter.register('attachment.savePastedImage', async (args) =>
-      this.activeVault
-        ? this.attachmentService.savePastedImage(
-            this.activeVault.path,
-            args.notePath,
-            Buffer.from(args.bytes)
-          )
-        : err({ kind: 'vaultUnavailable' })
-    );
+    this.ipcRouter.register('attachment.savePastedImage', async (args, event) => {
+      const vault = this.vaultFor(event);
+      return vault
+        ? this.attachmentService.savePastedImage(vault.path, args.notePath, Buffer.from(args.bytes))
+        : err({ kind: 'vaultUnavailable' });
+    });
 
-    this.ipcRouter.register('attachment.getInfo', async (args) =>
-      this.activeVault
-        ? this.attachmentService.getAttachmentInfo(
-            this.activeVault.path,
-            args.notePath,
-            args.path
-          )
-        : err({ kind: 'vaultUnavailable' })
-    );
+    this.ipcRouter.register('attachment.getInfo', async (args, event) => {
+      const vault = this.vaultFor(event);
+      return vault
+        ? this.attachmentService.getAttachmentInfo(vault.path, args.notePath, args.path)
+        : err({ kind: 'vaultUnavailable' });
+    });
 
-    this.ipcRouter.register('attachment.open', async (args) =>
-      this.activeVault
-        ? this.attachmentService.openAttachment(
-            this.activeVault.path,
-            args.notePath,
-            args.path
-          )
-        : err({ kind: 'vaultUnavailable' })
-    );
+    this.ipcRouter.register('attachment.open', async (args, event) => {
+      const vault = this.vaultFor(event);
+      return vault
+        ? this.attachmentService.openAttachment(vault.path, args.notePath, args.path)
+        : err({ kind: 'vaultUnavailable' });
+    });
 
-    this.ipcRouter.register('attachment.copyToClipboard', async (args) =>
-      this.activeVault
-        ? this.attachmentService.copyAttachmentFile(
-            this.activeVault.path,
-            args.notePath,
-            args.path
-          )
-        : err({ kind: 'vaultUnavailable' })
-    );
+    this.ipcRouter.register('attachment.copyToClipboard', async (args, event) => {
+      const vault = this.vaultFor(event);
+      return vault
+        ? this.attachmentService.copyAttachmentFile(vault.path, args.notePath, args.path)
+        : err({ kind: 'vaultUnavailable' });
+    });
 
-    this.ipcRouter.register('attachment.showInExplorer', async (args) =>
-      this.activeVault
-        ? this.attachmentService.showInExplorer(
-            this.activeVault.path,
-            args.notePath,
-            args.path
-          )
-        : err({ kind: 'vaultUnavailable' })
-    );
+    this.ipcRouter.register('attachment.showInExplorer', async (args, event) => {
+      const vault = this.vaultFor(event);
+      return vault
+        ? this.attachmentService.showInExplorer(vault.path, args.notePath, args.path)
+        : err({ kind: 'vaultUnavailable' });
+    });
 
     this.ipcRouter.register('attachment.inspectPath', async (args) =>
       this.attachmentService.inspectPath(args.path)
     );
 
     this.ipcRouter.register('attachment.saveDroppedFile', async (args, event) => {
-      if (!this.activeVault) return err({ kind: 'vaultUnavailable' });
+      const vault = this.vaultFor(event);
+      if (!vault) return err({ kind: 'vaultUnavailable' });
       const jobId = args.jobId;
       if (!jobId) {
-        return this.attachmentService.saveDroppedFile(this.activeVault.path, args.notePath, args.sourcePath);
+        return this.attachmentService.saveDroppedFile(vault.path, args.notePath, args.sourcePath);
       }
 
       // A named copy reports its real progress to the window and can be cancelled
@@ -738,7 +758,7 @@ export class WindowService {
       this.saveJobs.set(jobId, controller);
       let lastSent = 0;
       try {
-        return await this.attachmentService.saveDroppedFile(this.activeVault.path, args.notePath, args.sourcePath, {
+        return await this.attachmentService.saveDroppedFile(vault.path, args.notePath, args.sourcePath, {
           signal: controller.signal,
           onProgress: (bytesDone, bytesTotal) => {
             const now = Date.now();
@@ -764,11 +784,12 @@ export class WindowService {
         : err({ kind: 'vaultUnavailable' })
     );
 
-    this.ipcRouter.register('attachment.downloadImage', async (args) =>
-      this.activeVault
-        ? this.imageDownloader.downloadAndSave(this.activeVault.path, args.notePath, args.url, args.altText)
-        : err({ kind: 'vaultUnavailable' })
-    );
+    this.ipcRouter.register('attachment.downloadImage', async (args, event) => {
+      const vault = this.vaultFor(event);
+      return vault
+        ? this.imageDownloader.downloadAndSave(vault.path, args.notePath, args.url, args.altText)
+        : err({ kind: 'vaultUnavailable' });
+    });
 
     // 10. Import channels (M4)
     this.ipcRouter.register('import.start', async (args) => {

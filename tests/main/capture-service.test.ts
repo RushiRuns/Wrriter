@@ -103,6 +103,9 @@ describe('CaptureService (M4 Quick Capture & Pop-Out)', () => {
     };
 
     mockWindowService = {
+      ensureActiveVault: vi.fn().mockResolvedValue(undefined),
+      registerWindowVault: vi.fn(),
+      unregisterWindowVault: vi.fn(),
       getMainWindow: vi.fn(() => null),
       createMainWindow: vi.fn(async () => {
         const win = new BrowserWindow();

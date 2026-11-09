@@ -530,7 +530,7 @@ Each title starts with a ○ circle. Change it to ✅ when the issue is done. Ea
 
 ---
 
-### ○ 38. Capture window: no "fixed vault" setting, and editor calls fail after a hidden start
+### ✅ 38. Capture window: no "fixed vault" setting, and editor calls fail after a hidden start
 - **Category:** Partial
 - **Effort & complexity:** Effort: Medium (1 to 2 days). Complexity: Medium. New Settings control and routing editor IPC to the capture vault. Shares its root cause with issue 7.
 - **Checklist:** L436, L441, L473
@@ -539,6 +539,7 @@ Each title starts with a ○ circle. Change it to ✅ when the issue is done. Ea
 - **What happens:** The back end resolves a fixed `captureVault`, but no Settings control lets the user pick one. Editor calls (`note.read`, attachments) use `WindowService`'s active vault, not the capture target, so a fixed vault different from the active one would break follow-up reads. After a `--quick-note` or hidden start, `activeVault` is null until a main window exists, so editor calls in the capture window return `vaultUnavailable`. The `--quick-note` flag itself works.
 - **Why it happens:** Same root cause as issue 7.
 - **How to fix:** Add the Settings control, route editor IPC to the capture target vault, and set the active vault before the capture window opens.
+- **Done:** 1) Settings, System tab, has a new "Quick capture goes to" control: "The vault I used last" or one vault by name, saved as `captureVault` (choices in `renderer/components/capture-vault-choice.ts`; a stored vault that was removed is shown as the last used one, as capture itself falls back). 2) `WindowService.ensureActiveVault()` sets the active vault when there is no main window, and `CaptureService` calls it before it opens quick capture or a pop-out, so after `--quick-note` or `--hidden` the editor's calls no longer return `vaultUnavailable`. 3) Each capture or pop-out window is registered with its vault (`registerWindowVault` by web contents id, forgotten when it closes) and the editor channels `note.read`, `note.save` and all `attachment.*` calls that use a vault look it up from the sender (`vaultFor`), falling back to the active vault, so a fixed capture vault that differs from the main window's vault gets its own notes and attachments. A pop-out is registered with the vault the app is using (the note comes from there), not with the capture vault. A window prepared in advance (ready mode) is registered again with the current choice when it is shown. Decision (Krishna): windows keep their own vault (a new rule: editor calls follow the window, not only one global vault). Tests: `tests/main/capture-vault-routing.test.ts` (routing by window, hidden start, registering and forgetting, the Settings wiring) and `tests/renderer/capture-vault-choice.test.ts`; the mocks of the two older capture tests got the new methods. Not yet checked by hand: choose a second vault in Settings, press the shortcut, paste an image, and open the capture from a `--quick-note` start. Left as it was, not covered by this fix: in a capture window on another vault, images still preview from the app's vault (the `wrriter-vault://` links use the active vault) and wikilink suggestions come from the active vault's index; note-list, folder, tag and index channels, which the capture window does not use, still use the active vault.
 
 ---
 

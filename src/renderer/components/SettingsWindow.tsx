@@ -3,6 +3,7 @@ import type { AppSettingsContract } from '../../shared/ipc/contracts';
 import { SHORTCUTS, type ShortcutDefinition } from '../../shared/shortcuts';
 import { CloseIcon, WebLinkGlobeIcon } from './icons';
 import { crossFadeTransition, broadcastThemeChange, applyMotionSetting } from '../motion';
+import { captureVaultChoices } from './capture-vault-choice';
 
 export interface SettingsWindowProps {
   isOpen: boolean;
@@ -47,6 +48,7 @@ export const SettingsWindow: React.FC<SettingsWindowProps> = ({
   const [hotkeyStatusMessage, setHotkeyStatusMessage] = useState<string | null>(null);
   const [hotkeyIsError, setHotkeyIsError] = useState<boolean>(false);
   const [shortcutFilter, setShortcutFilter] = useState('');
+  const [vaultList, setVaultList] = useState<ReadonlyArray<{ id: string; name: string }>>([]);
 
   const dialogRef = useRef<HTMLDivElement>(null);
 
@@ -60,6 +62,14 @@ export const SettingsWindow: React.FC<SettingsWindowProps> = ({
     setStartWithWindows(currentSettings.startWithWindows);
     setCaptureHotkey(currentSettings.captureHotkey || 'Ctrl+Alt+N');
   }, [currentSettings]);
+
+  // The vaults offered for "Quick capture goes to"
+  useEffect(() => {
+    if (!isOpen) return;
+    void window.wrriter?.vault?.list?.().then((res: { ok: boolean; value?: ReadonlyArray<{ id: string; name: string }> }) => {
+      if (res?.ok && res.value) setVaultList(res.value.map((v) => ({ id: v.id, name: v.name })));
+    });
+  }, [isOpen]);
 
   // Handle Escape key
   useEffect(() => {
@@ -477,6 +487,34 @@ export const SettingsWindow: React.FC<SettingsWindowProps> = ({
                     {hotkeyStatusMessage}
                   </div>
                 )}
+              </div>
+
+              {/* Vault that quick capture saves into */}
+              <div className="wr-settings-section">
+                <div className="wr-settings-label">Quick capture goes to</div>
+                <div className="wr-settings-desc">
+                  The vault where new quick notes are saved. Pasted and dropped files in the capture window are saved in the same vault
+                </div>
+                {(() => {
+                  const { options, selected } = captureVaultChoices(vaultList, currentSettings.captureVault);
+                  return (
+                    <select
+                      className="wr-settings-shortcuts-search"
+                      style={{ marginTop: 'var(--s-2)', minWidth: '220px' }}
+                      aria-label="Quick capture goes to"
+                      value={selected}
+                      onChange={(e) => {
+                        void onSaveSettings({ captureVault: e.target.value });
+                      }}
+                    >
+                      {options.map((o) => (
+                        <option key={o.value} value={o.value}>
+                          {o.label}
+                        </option>
+                      ))}
+                    </select>
+                  );
+                })()}
               </div>
             </>
           )}

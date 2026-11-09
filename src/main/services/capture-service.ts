@@ -1,7 +1,7 @@
 import { BrowserWindow, nativeTheme, type WebContents } from 'electron';
 import * as path from 'path';
 import * as fs from 'fs';
-import { AppDataStore, type CaptureWindowState, DEFAULT_CAPTURE_WINDOW_STATE } from '../store/app-data-store';
+import { AppDataStore, type CaptureWindowState, type KnownVault, DEFAULT_CAPTURE_WINDOW_STATE } from '../store/app-data-store';
 import { SafeWriter } from './safe-writer';
 import { VaultReader } from './vault-reader';
 import { VaultService } from './vault-service';
@@ -113,6 +113,9 @@ export class CaptureService {
    * Opens or focuses the single Quick Capture window.
    */
   async openQuickCapture(): Promise<BrowserWindow> {
+    // After --quick-note or --hidden there is no main window, so no vault is set for the editor yet
+    await this.windowService.ensureActiveVault();
+
     // If capture window already exists, bring it forward
     if (this.quickCaptureWindow && !this.quickCaptureWindow.isDestroyed()) {
       if (this.quickCaptureWindow.isMinimized()) {
@@ -128,6 +131,9 @@ export class CaptureService {
       const win = this.prewarmedCaptureWindow;
       this.prewarmedCaptureWindow = null;
       this.quickCaptureWindow = win;
+      // The window was built earlier; the vault chosen in Settings may have changed since
+      const vault = await this.resolveTargetVault();
+      if (vault) this.windowService.registerWindowVault(win.webContents.id, vault);
       win.show();
       win.focus();
       return win;
@@ -155,6 +161,8 @@ export class CaptureService {
    * Opens a note in a standalone pop-out window.
    */
   async openPopOut(notePath: string): Promise<BrowserWindow> {
+    await this.windowService.ensureActiveVault();
+
     const existing = this.popOutWindows.get(notePath);
     if (existing && !existing.isDestroyed()) {
       if (existing.isMinimized()) existing.restore();
@@ -185,7 +193,7 @@ export class CaptureService {
   /**
    * Resolves the target vault for quick capture based on settings.
    */
-  async resolveTargetVault(): Promise<{ id: string; name: string; path: string } | null> {
+  async resolveTargetVault(): Promise<KnownVault | null> {
     const settings = await this.appDataStore.getSettings();
     const vaults = await this.appDataStore.getVaults();
     if (vaults.length === 0) return null;
@@ -206,6 +214,14 @@ export class CaptureService {
     return sorted[0] ?? null;
   }
 
+  /** The vault the app is using now (the one the main window shows), if it is known */
+  private async resolveActiveVault(): Promise<KnownVault | null> {
+    const activeId = this.vaultService.getActiveVaultId();
+    if (!activeId) return null;
+    const vaults = await this.appDataStore.getVaults();
+    return vaults.find((v) => v.id === activeId) ?? null;
+  }
+
   /**
    * Builds a secure small window adhering to the unified capture/pop-out specification.
    */
@@ -213,11 +229,14 @@ export class CaptureService {
     mode: 'quick-capture' | 'pop-out';
     notePath?: string;
   }): Promise<BrowserWindow> {
-    const [settings, savedCaptureState, targetVault] = await Promise.all([
+    const [settings, savedCaptureState, captureTarget] = await Promise.all([
       this.appDataStore.getSettings(),
       this.appDataStore.getCaptureWindowState(),
       this.resolveTargetVault()
     ]);
+    // A new quick note goes to the vault chosen for capture. A pop-out shows a note that already
+    // exists, so it belongs to the vault the app is using, whatever the capture vault is.
+    const targetVault = params.mode === 'pop-out' ? ((await this.resolveActiveVault()) ?? captureTarget) : captureTarget;
 
     this.currentCaptureState = savedCaptureState;
 
@@ -248,6 +267,13 @@ export class CaptureService {
     });
 
     win.setAlwaysOnTop(savedCaptureState.isAlwaysOnTop);
+
+    // Its editor calls (notes, attachments) go to this vault, and the window is forgotten when it closes
+    const webContentsId = win.webContents.id;
+    if (targetVault && typeof webContentsId === 'number') {
+      this.windowService.registerWindowVault(webContentsId, targetVault);
+      win.on('closed', () => this.windowService.unregisterWindowVault(webContentsId));
+    }
 
     // Save window size and position changes
     const trackBounds = () => {

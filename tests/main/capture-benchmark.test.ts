@@ -100,6 +100,9 @@ describe('M4 Capture Approaches Benchmark & Measurement', () => {
     };
 
     mockWindowService = {
+      ensureActiveVault: vi.fn().mockResolvedValue(undefined),
+      registerWindowVault: vi.fn(),
+      unregisterWindowVault: vi.fn(),
       getMainWindow: vi.fn(() => null),
       createMainWindow: vi.fn(async () => new BrowserWindow())
     };

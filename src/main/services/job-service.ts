@@ -143,11 +143,26 @@ export class JobService {
       });
 
       if (result.ok) {
-        job.status = 'completed';
-        job.completedCount = job.files.length;
-        await this.store.markCompleted(job.vaultId, job.id);
-        const jobLabel = job.type.toLowerCase().includes('tag') ? 'updating tags' : 'updating links';
-        this.dispatchNotice(job.id, `Finished job ${job.id}: ${jobLabel} (${result.value.processed} files)`);
+        const failures = result.value.failed ?? [];
+        if (failures.length > 0) {
+          // Some files could not be written. The job is not finished: it stays at the first
+          // file that failed, and the user is told how many files were not updated.
+          job.status = 'failed';
+          job.completedCount = result.value.processed;
+          job.error = `${failures.length} file${failures.length === 1 ? '' : 's'} could not be written (${failures[0]!.reason}): ${failures[0]!.path}`;
+          await this.store.updateProgress(job.vaultId, job.id, job.completedCount, 'failed');
+          const jobLabel = job.type.toLowerCase().includes('tag') ? 'tags' : 'links';
+          this.dispatchNotice(
+            job.id,
+            `Could not finish updating ${jobLabel}: ${failures.length} file${failures.length === 1 ? '' : 's'} not updated (${failures[0]!.reason})`
+          );
+        } else {
+          job.status = 'completed';
+          job.completedCount = job.files.length;
+          await this.store.markCompleted(job.vaultId, job.id);
+          const jobLabel = job.type.toLowerCase().includes('tag') ? 'updating tags' : 'updating links';
+          this.dispatchNotice(job.id, `Finished job ${job.id}: ${jobLabel} (${result.value.processed} files)`);
+        }
       }
     } catch (err: any) {
       job.status = 'failed';

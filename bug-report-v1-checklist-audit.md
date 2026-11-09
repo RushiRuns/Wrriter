@@ -142,7 +142,7 @@ Each title starts with a ○ circle. Change it to ✅ when the issue is done. Ea
 
 ---
 
-### ○ 9. Bulk jobs: no job worker, resume can skip files, errors counted as done
+### ✅ 9. Bulk jobs: no job worker, resume can skip files, errors counted as done
 - **Category:** Wrong
 - **Effort & complexity:** Effort: Large (3 to 5 days). Complexity: High. Per-file completion state, resume logic, error propagation, and either a real worker or an ADR change.
 - **Checklist:** L149, L150, L388, L409

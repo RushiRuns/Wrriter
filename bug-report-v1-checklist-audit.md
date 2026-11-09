@@ -277,7 +277,7 @@ Each title starts with a ○ circle. Change it to ✅ when the issue is done. Ea
 
 ---
 
-### ○ 19. A plain click on a note opens a new tab every time
+### ✅ 19. A plain click on a note opens a new tab every time
 - **Category:** Wrong
 - **Effort & complexity:** Effort: Medium (1 to 2 days). Complexity: Medium. Needs a new-tab flag passed from `MainWindow` into `EditorHost`, and a replace-current-tab path.
 - **Checklist:** L296, L297

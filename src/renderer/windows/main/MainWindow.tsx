@@ -901,9 +901,19 @@ export const MainWindow: React.FC = () => {
     }
   }, [sidebarOpen, listWidth]);
 
+  // The note a plain click is opening. A plain click opens in the current tab, so the editor
+  // lets this note take the place of that tab; Ctrl+click and middle-click leave it unset and
+  // get a new tab. The editor asks while it switches, and it is cleared after the render.
+  const replaceTargetRef = useRef<string | null>(null);
+  const shouldReplaceCurrentTab = useCallback((notePath: string) => replaceTargetRef.current === notePath, []);
+  useEffect(() => {
+    replaceTargetRef.current = null;
+  }, [selectedNotePath]);
+
   const handleSelectNote = useCallback(
     (e: React.MouseEvent | undefined, notePath: string) => {
       const isNewTab = e && (e.ctrlKey || e.metaKey || e.button === 1);
+      replaceTargetRef.current = isNewTab ? null : notePath;
       if (isNewTab) {
         setSelectedNotePath(notePath);
         const match = notes.find((n) => n.path === notePath);
@@ -2377,6 +2387,7 @@ export const MainWindow: React.FC = () => {
           noteMargin={noteMargin}
           availableNotes={linkTargets}
           onFollowLink={handleFollowLink}
+          shouldReplaceCurrentTab={shouldReplaceCurrentTab}
           onTitleChange={(title) => {
             setNoteTitle(title);
             setNotes((prev) => prev.map((n) => (n.path === selectedNotePath ? { ...n, title } : n)));

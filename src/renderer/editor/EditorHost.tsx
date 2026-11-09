@@ -61,6 +61,7 @@ import { encodeUtf8 } from '../../shared/markdown/save';
 import { parseFrontmatter, formatCreatedDate } from '../../shared/domain/frontmatter';
 import { parseTagsInput } from '../../shared/domain/tags';
 import { createMissingLinkDecorator } from './link-targets';
+import { planTabOpen, moveToIndex } from './tab-navigation';
 import { WikilinkSuggestExtension, type WikilinkSuggestState } from './extensions/wikilink-suggest';
 import { PropertiesLineExtension, propertiesLinePluginKey } from './extensions/properties-line';
 import { Dialog } from '../components/Dialog';
@@ -225,6 +226,11 @@ export interface EditorHostProps {
   onTabsUpdate?: (tabs: readonly TabSession[], activePath: string | null) => void;
   onNoteSummaryChange?: (summary: { path: string; title: string; preview: string; hasImage: boolean; imageSrc?: string | undefined }) => void;
   onFollowLink?: (target: string, isNewTab: boolean) => void;
+  /**
+   * Asked when a note that has no tab is opened: true means it takes the place of the current
+   * tab (a plain click), false means it gets a new tab (Ctrl+click, middle-click).
+   */
+  shouldReplaceCurrentTab?: (notePath: string) => boolean;
   hideTabStrip?: boolean;
   isQuickCapture?: boolean;
 }
@@ -240,6 +246,7 @@ export const EditorHost: React.FC<EditorHostProps> = ({
   onTabsUpdate,
   onNoteSummaryChange,
   onFollowLink,
+  shouldReplaceCurrentTab,
   hideTabStrip = false,
   isQuickCapture = false
 }) => {
@@ -260,6 +267,8 @@ export const EditorHost: React.FC<EditorHostProps> = ({
   }, [availableNotes]);
   const onFollowLinkRef = useRef(onFollowLink);
   onFollowLinkRef.current = onFollowLink;
+  const shouldReplaceCurrentTabRef = useRef(shouldReplaceCurrentTab);
+  shouldReplaceCurrentTabRef.current = shouldReplaceCurrentTab;
   const onTitleChangeRef = useRef(onTitleChange);
   onTitleChangeRef.current = onTitleChange;
   const onNoteSummaryChangeRef = useRef(onNoteSummaryChange);
@@ -620,10 +629,11 @@ export const EditorHost: React.FC<EditorHostProps> = ({
 
   // Checks and executes title-based file rename on leaving note
   const checkRenameOnLeave = useCallback(
-    async (tab: TabSession): Promise<void> => {
-      if (!tab.editorState) return;
+    // Resolves with the path the tab has afterwards (it changes when the note is renamed)
+    async (tab: TabSession): Promise<string> => {
+      if (!tab.editorState) return tab.path;
       // The top of a note with broken frontmatter is the frontmatter, not a title
-      if (tab.isBrokenFrontmatter) return;
+      if (tab.isBrokenFrontmatter) return tab.path;
 
       const firstLine = tab.editorState.doc.firstChild?.textContent ?? '';
       const newTitle = extractTitleFromFirstLine(firstLine);
@@ -661,9 +671,11 @@ export const EditorHost: React.FC<EditorHostProps> = ({
             onTitleChangeRef.current?.(newTitle);
             notifyTabs();
             void checkExternalChanges();
+            return newPath;
           }
         }
       }
+      return tab.path;
     },
     [notifyTabs]
   );
@@ -1310,6 +1322,12 @@ export const EditorHost: React.FC<EditorHostProps> = ({
         return;
       }
 
+      // Asked now, before anything is awaited: did a plain click open this note (it takes the
+      // place of the current tab) or Ctrl+click / middle-click (it gets a new tab)?
+      const replaceCurrent =
+        !tabsRef.current.has(activeNotePath) && Boolean(shouldReplaceCurrentTabRef.current?.(activeNotePath));
+      let replaceIndex = -1;
+
       // 1. Save and remember previous tab state
       if (prevPath && prevPath !== activeNotePath) {
         const prevTab = tabsRef.current.get(prevPath);
@@ -1328,8 +1346,25 @@ export const EditorHost: React.FC<EditorHostProps> = ({
           }
           // A note whose text is not on disk stays open and keeps retrying; renaming it
           // now would move the file away from the path the retry writes to.
+          let prevKey = prevPath;
           if (!hasUnsavedText(prevTab)) {
-            await checkRenameOnLeave(prevTab);
+            prevKey = await checkRenameOnLeave(prevTab);
+          }
+
+          // A plain click: the new note takes the place of this tab, which is closed now that
+          // it is saved. A tab whose text could not be saved is kept (planTabOpen opens a new one).
+          const plan = planTabOpen({
+            openPaths: Array.from(tabsRef.current.keys()),
+            currentPath: prevKey,
+            targetPath: activeNotePath,
+            replaceCurrent,
+            currentHasUnsavedText: hasUnsavedText(tabsRef.current.get(prevKey) ?? prevTab)
+          });
+          if (plan.kind === 'replace') {
+            replaceIndex = plan.replaceIndex;
+            const closing = tabsRef.current.get(prevKey);
+            if (closing) retrySchedulerRef.current?.cancel(closing);
+            tabsRef.current.delete(prevKey);
           }
         }
       }
@@ -1405,6 +1440,10 @@ export const EditorHost: React.FC<EditorHostProps> = ({
           }
         };
         tabsRef.current.set(activeNotePath, targetTab);
+        // It takes the place in the strip of the tab it replaced
+        if (replaceIndex >= 0) {
+          tabsRef.current = moveToIndex(tabsRef.current, activeNotePath, replaceIndex);
+        }
 
         // Load the note into a fresh state so this tab starts with an empty undo history
         editor.view.updateState(createFreshNoteState(editor.state, docJson as any));

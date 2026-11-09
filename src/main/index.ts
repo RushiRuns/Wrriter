@@ -86,6 +86,10 @@ const windowService = new WindowService({
         const mdPaths = events.map((e) => e.path).filter((p) => p.endsWith('.md'));
         if (mdPaths.length > 0) {
           void indexClient.notesBatchChanged(mdPaths);
+          // Open windows are told too, so a note changed outside Wrriter shows at once instead of
+          // at the next poll. A window only needs to know that something changed, so a big burst
+          // (a sync delivering thousands of notes) sends the first 200 paths, not all of them.
+          windowService.broadcastNotesChanged(mdPaths.slice(0, 200));
         }
       },
       onRescanNeeded: () => {

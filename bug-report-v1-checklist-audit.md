@@ -261,7 +261,7 @@ Each title starts with a ○ circle. Change it to ✅ when the issue is done. Ea
 
 ---
 
-### ○ 18. A file watcher leaks, and "nothing runs while idle in the tray" is not true
+### ✅ 18. A file watcher leaks, and "nothing runs while idle in the tray" is not true
 - **Category:** Wrong
 - **Effort & complexity:** Effort: Small (half a day to 1 day). Complexity: Medium. Assigning the watcher is one line, but starting and stopping it correctly on idle and vault change depends on issue 7.
 - **Checklist:** L147, L166, L428

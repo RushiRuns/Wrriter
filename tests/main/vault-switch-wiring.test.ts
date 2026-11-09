@@ -22,6 +22,7 @@ const tmpRoot = vi.hoisted(() => {
 const captured = vi.hoisted(() => ({
   windowServiceOptions: null as any,
   linkServiceOptions: null as any,
+  watcherCallbacks: null as any,
   handleActiveVaultChanged: vi.fn(async (_vault: unknown) => {}),
   broadcastNotesChanged: vi.fn((_files: string[]) => {})
 }));
@@ -50,6 +51,16 @@ vi.mock('../../src/main/services/window-service', () => ({
     broadcastNotesChanged = captured.broadcastNotesChanged;
     setOnSaveSettings() {}
     setGetHotkeyStatus() {}
+  }
+}));
+
+vi.mock('../../src/main/services/watcher-adapter', () => ({
+  WatcherAdapter: class {
+    start = vi.fn();
+    stop = vi.fn();
+    constructor(_vaultPath: string, _safeWriter: unknown, callbacks: unknown) {
+      captured.watcherCallbacks = callbacks;
+    }
   }
 }));
 
@@ -143,6 +154,43 @@ describe('Opening or switching a vault reaches the main process (production wiri
     captured.linkServiceOptions.onNotesRewritten(['a.md', 'b/c.md']);
 
     expect(captured.broadcastNotesChanged).toHaveBeenCalledWith(['a.md', 'b/c.md']);
+  });
+
+  it('sends file watcher events for notes to the open windows, not only to the index', () => {
+    captured.broadcastNotesChanged.mockClear();
+    captured.windowServiceOptions.watcherFactory(vaultA);
+    const { onEvents } = captured.watcherCallbacks;
+
+    onEvents([
+      { type: 'update', path: 'Work/Plan.md' },
+      { type: 'create', path: 'attachments/pic.png' },
+      { type: 'delete', path: 'Old.md' }
+    ]);
+
+    // only notes, and only what a window needs to refresh
+    expect(captured.broadcastNotesChanged).toHaveBeenCalledTimes(1);
+    expect(captured.broadcastNotesChanged).toHaveBeenCalledWith(['Work/Plan.md', 'Old.md']);
+  });
+
+  it('keeps one message small when thousands of notes arrive at once', () => {
+    captured.broadcastNotesChanged.mockClear();
+    captured.windowServiceOptions.watcherFactory(vaultA);
+    const { onEvents } = captured.watcherCallbacks;
+
+    onEvents(Array.from({ length: 5000 }, (_, i) => ({ type: 'create', path: `n${i}.md` })));
+
+    const sent = captured.broadcastNotesChanged.mock.calls[0]?.[0] as string[];
+    expect(sent.length).toBeGreaterThan(0);
+    expect(sent.length).toBeLessThanOrEqual(200);
+  });
+
+  it('does not message the windows for events that are not notes', () => {
+    captured.broadcastNotesChanged.mockClear();
+    captured.windowServiceOptions.watcherFactory(vaultA);
+
+    captured.watcherCallbacks.onEvents([{ type: 'create', path: 'attachments/pic.png' }]);
+
+    expect(captured.broadcastNotesChanged).not.toHaveBeenCalled();
   });
 
   it('tells WindowService about the new vault when switching vaults', async () => {

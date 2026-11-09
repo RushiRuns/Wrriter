@@ -73,6 +73,8 @@ export class WindowService {
 
   private boundsSaveTimer: NodeJS.Timeout | null = null;
   private isIdleWorkStarted = false;
+  /** Counts tray pauses, so idle work that was still starting when one happened can see it and stop */
+  private trayPauseCount = 0;
 
   constructor(options: WindowServiceOptions) {
     this.appDataStore = options.appDataStore;
@@ -747,6 +749,8 @@ export class WindowService {
    * while Wrriter is idle in the Windows Notification Area (system tray).
    */
   async pauseForTrayIdle(shutdownIndexWorker = false): Promise<void> {
+    // Idle work that is still starting up must not start a watcher after this
+    this.trayPauseCount++;
     if (this.boundsSaveTimer) {
       clearTimeout(this.boundsSaveTimer);
       this.boundsSaveTimer = null;
@@ -785,11 +789,12 @@ export class WindowService {
   triggerIdleWork(): void {
     if (this.isIdleWorkStarted) return;
     this.isIdleWorkStarted = true;
+    const pausesAtStart = this.trayPauseCount;
+    const pausedSinceStart = (): boolean => this.trayPauseCount !== pausesAtStart;
 
     // Use setImmediate to defer until the current event loop iteration completes
     setImmediate(async () => {
       if (!this.activeVault) return;
-
       // 1. Start index worker (M3)
       if (this.indexClient && this.activeVault) {
         try {
@@ -803,6 +808,9 @@ export class WindowService {
           // Ignore index worker startup errors
         }
       }
+
+      // The window was closed to the tray while the index worker was starting: nothing runs now
+      if (pausedSinceStart()) return;
 
       // 2. Start file watcher
       if (this.watcherFactory && this.activeVault) {
@@ -819,11 +827,17 @@ export class WindowService {
         }
       } else if (this.watcherAdapter) {
         try {
-          await this.watcherAdapter.start();
+          // Remembered too, so the tray can stop it
+          if (!this.activeWatcher) {
+            this.activeWatcher = this.watcherAdapter;
+            await this.watcherAdapter.start();
+          }
         } catch {
           // Ignore watcher startup errors
         }
       }
+
+      if (pausedSinceStart()) return;
 
       // 3. Sync note list from index/disk to update first paint cache
       try {

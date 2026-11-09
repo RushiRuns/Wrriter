@@ -326,7 +326,7 @@ Each title starts with a ○ circle. Change it to ✅ when the issue is done. Ea
 
 ---
 
-### ○ 23. Callouts: no icon, wrong colours, fold writes to disk
+### ✅ 23. Callouts: no icon, wrong colours, fold writes to disk
 - **Category:** Wrong
 - **Effort & complexity:** Effort: Medium (2 to 3 days). Complexity: Medium. Icons, colour rules for every type and the marker rule are easy. Nested callouts and lists inside a callout are the hard part.
 - **Checklist:** L266, L277
@@ -340,6 +340,7 @@ Each title starts with a ○ circle. Change it to ✅ when the issue is done. Ea
   - The type is lowercased, so an unknown type is not kept by its original name.
 - **Why it happens:** The icon is never filled, colour classes cover a few names, and the serialiser uses `marker || folded ? '-'`.
 - **How to fix:** Render the SVG icon and make it the dropdown target, add colour rules for every type, write markers only when the user set them, and keep the type as typed.
+- **Done:** The header icon is now a drawing from the UI reference (info, tip, warning, danger; a note, a quote and any other type use the info drawing), so the type dropdown has something to click. "warning" and "warn" get the warning colours, and a note, a quote or an unknown type keeps the grey look as the hand-off describes. Folding or opening a callout no longer changes the markers in the file (only the markers it was written with are saved). The body of a callout is read as real blocks, so lists, code and nested callouts are kept. The type keeps the name it was written with (`[!NOTE]` stays `[!NOTE]`). Tests: `tests/renderer/callout-icons-colours-fold-regression.test.ts`. Not yet checked by hand in the app. Left as they were: other names such as caution, error or success have no colours in the hand-off, so they stay grey, and a plain `>` blockquote still reads its body as paragraphs.
 
 ---
 

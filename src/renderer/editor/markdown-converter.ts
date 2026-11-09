@@ -275,7 +275,9 @@ export function markdownToTipTapDoc(source: string): TipTapDocJSON {
       const calloutMatch = firstLine.match(/^[ ]{0,3}>[ \t]*\[!([a-zA-Z0-9_-]+)\]([+-]?)[ \t]*(.*)$/);
 
       if (calloutMatch) {
-        const type = calloutMatch[1]?.toLowerCase() || 'info';
+        // The type keeps the name it was written with ([!NOTE], [!My_Type]); colours and icons
+        // compare it without regard to case
+        const type = calloutMatch[1] || 'info';
         const marker = calloutMatch[2] || null;
         const title = calloutMatch[3]?.trim() || '';
         const isFolded = marker === '-';
@@ -287,9 +289,17 @@ export function markdownToTipTapDoc(source: string): TipTapDocJSON {
           if (l === undefined) continue;
           bodyLines.push(l.replace(/^[ ]{0,3}>[ \t]?/, ''));
         }
-        const bodyText = bodyLines.join('\n').trim();
+        const bodyText = bodyLines
+          .join('\n')
+          .replace(/^(?:[ \t]*\n)+/, '')
+          .trimEnd();
 
-        const paragraphs = bodyText ? bodyText.split(/\n\s*\n/) : [''];
+        // The body is read as blocks of its own, so lists, nested callouts, code and the rest stay
+        // what they are. The leading line break keeps a body that starts with --- from being read
+        // as the note's frontmatter.
+        const bodyBlocks: TipTapNodeJSON[] = bodyText
+          ? markdownToTipTapDoc(`\n${bodyText}`).content
+          : [{ type: 'paragraph', content: [] }];
 
         content.push({
           type: 'callout',
@@ -299,10 +309,7 @@ export function markdownToTipTapDoc(source: string): TipTapDocJSON {
             marker,
             folded: isFolded
           },
-          content: paragraphs.map((p) => ({
-            type: 'paragraph',
-            content: parseInlineMarkdown(p)
-          }))
+          content: bodyBlocks
         });
         continue;
       }
@@ -807,7 +814,9 @@ function serializeBlockquote(node: TipTapNodeJSON): string {
 
 function serializeCallout(node: TipTapNodeJSON): string {
   const type = (node.attrs?.['type'] as string) || 'info';
-  const marker = (node.attrs?.['marker'] as string) || (node.attrs?.['folded'] ? '-' : '');
+  // The - and + markers are only the state a callout starts in. Folding or opening it in the
+  // editor never changes them, so a callout written without one is saved without one.
+  const marker = (node.attrs?.['marker'] as string) || '';
   const title = (node.attrs?.['title'] as string) || '';
   const headerLine = `> [!${type}]${marker}${title ? ` ${title}` : ''}`;
 

@@ -175,7 +175,7 @@ Each title starts with a ○ circle. Change it to ✅ when the issue is done. Ea
 
 ---
 
-### ○ 11. Wikilinks resolve against the visible note list only, so clicking a link can create a duplicate note
+### ✅ 11. Wikilinks resolve against the visible note list only, so clicking a link can create a duplicate note
 - **Category:** Wrong
 - **Effort & complexity:** Effort: Medium (1 to 2 days). Complexity: Medium. Pass the index title list instead of the folder list, and cache the lookup so decorations do not rescan on every change.
 - **Checklist:** L374, L375, L399

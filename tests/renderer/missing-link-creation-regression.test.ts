@@ -40,7 +40,7 @@ describe('Missing Link Note Creation Regression Test', () => {
     const content = readFileSync(mainWindowPath, 'utf-8');
 
     // Extract the handleFollowLink implementation
-    const followLinkMatch = content.match(/handleFollowLink[\s\S]*?\[selectedNotePath, notes, handleSelectNote, refreshFolders, refreshNotes\]/);
+    const followLinkMatch = content.match(/handleFollowLink[\s\S]*?\[selectedNotePath, linkLookup, handleSelectNote, refreshFolders, refreshNotes\]/);
     expect(followLinkMatch).toBeTruthy();
     const followLinkCode = followLinkMatch![0];
 

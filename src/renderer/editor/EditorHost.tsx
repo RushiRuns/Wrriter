@@ -3,7 +3,6 @@ import { flushSync } from 'react-dom';
 import { Extension } from '@tiptap/core';
 import { Editor } from '@tiptap/core';
 import { EditorState, Plugin as ProseMirrorPlugin, Transaction } from '@tiptap/pm/state';
-import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import { history, undo, redo } from '@tiptap/pm/history';
 import { keymap } from '@tiptap/pm/keymap';
 import {
@@ -61,7 +60,7 @@ import type { AppError } from '../../shared/result';
 import { encodeUtf8 } from '../../shared/markdown/save';
 import { parseFrontmatter, formatCreatedDate } from '../../shared/domain/frontmatter';
 import { parseTagsInput } from '../../shared/domain/tags';
-import { resolveLink, resolveMarkdownLink } from '../../shared/domain/links';
+import { createMissingLinkDecorator } from './link-targets';
 import { WikilinkSuggestExtension, type WikilinkSuggestState } from './extensions/wikilink-suggest';
 import { PropertiesLineExtension, propertiesLinePluginKey } from './extensions/properties-line';
 import { Dialog } from '../components/Dialog';
@@ -251,6 +250,14 @@ export const EditorHost: React.FC<EditorHostProps> = ({
   // Stable callback refs to isolate effect/useCallback dependencies from parent re-renders
   const availableNotesRef = useRef(availableNotes ?? []);
   availableNotesRef.current = availableNotes ?? [];
+
+  // When the list of notes links can point at changes, mark missing links again right away
+  // instead of at the next edit
+  useEffect(() => {
+    const editor = editorRef.current;
+    if (!editor || editor.isDestroyed) return;
+    editor.view.dispatch(editor.state.tr.setMeta('addToHistory', false));
+  }, [availableNotes]);
   const onFollowLinkRef = useRef(onFollowLink);
   onFollowLinkRef.current = onFollowLink;
   const onTitleChangeRef = useRef(onTitleChange);
@@ -940,35 +947,14 @@ export const EditorHost: React.FC<EditorHostProps> = ({
         Extension.create({
           name: 'wikilinkDecorations',
           addProseMirrorPlugins() {
+            // Links are checked against every note in the vault (availableNotes), and the answer
+            // is kept until the document, the notes or the note's path change
+            const markMissingLinks = createMissingLinkDecorator();
             return [
               new ProseMirrorPlugin({
                 props: {
-                  decorations: (state) => {
-                    const available = availableNotesRef.current;
-                    if (!available || available.length === 0) return DecorationSet.empty;
-                    const decos: Decoration[] = [];
-                    const activePath = activePathRef.current ?? '';
-                    state.doc.descendants((node, pos) => {
-                      if (node.isText && node.marks) {
-                        for (const mark of node.marks) {
-                          if (mark.type.name === 'wikilink') {
-                            const target = (mark.attrs['target'] as string) || node.text || '';
-                            const res = resolveLink(target, activePath, available);
-                            if (res.isMissing) {
-                              decos.push(Decoration.inline(pos, pos + node.nodeSize, { class: 'missing unresolved' }));
-                            }
-                          } else if (mark.type.name === 'webLink') {
-                            const href = (mark.attrs['href'] as string) || '';
-                            const mdRes = resolveMarkdownLink(href, activePath, available);
-                            if (mdRes && mdRes.isMissing) {
-                              decos.push(Decoration.inline(pos, pos + node.nodeSize, { class: 'missing unresolved' }));
-                            }
-                          }
-                        }
-                      }
-                    });
-                    return DecorationSet.create(state.doc, decos);
-                  }
+                  decorations: (state) =>
+                    markMissingLinks(state, activePathRef.current ?? '', availableNotesRef.current)
                 }
               })
             ];

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback, Suspense } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo, Suspense } from 'react';
 import { WindowShell } from '../../components/WindowShell';
 import {
   NotesTileIcon,
@@ -41,7 +41,7 @@ import { SearchView } from '../../components/SearchView';
 import { commandRegistry, type Command } from '../../palette/command-registry';
 import { matchesShortcut } from '../../../shared/shortcuts';
 import { formatDefaultTitle, deriveFileNameFromTitle } from '../../../shared';
-import { resolveLink, resolveMarkdownLink } from '../../../shared/domain/links';
+import { mergeLinkTargets, createLinkLookup, type LinkTarget } from '../../editor/link-targets';
 import { crossFadeTransition, subscribeThemeSync } from '../../motion';
 import type {
   FolderNode,
@@ -927,6 +927,43 @@ export const MainWindow: React.FC = () => {
     [selectedNotePath, notes]
   );
 
+  // Every note in the vault, from the index, so a link to a note in another folder (or beyond
+  // the first rows of the list) is found. The list on screen only shows one folder or tag.
+  const [vaultTitles, setVaultTitles] = useState<readonly LinkTarget[]>([]);
+  const refreshVaultTitles = useCallback(async () => {
+    if (!window.wrriter?.index?.getTitleList) return;
+    const res = await window.wrriter.index.getTitleList();
+    if (res.ok) {
+      setVaultTitles(
+        res.value.map((n: { path: string; title: string; mtime_ms: number }) => ({
+          path: n.path,
+          title: n.title,
+          modified: n.mtime_ms
+        }))
+      );
+    }
+  }, []);
+
+  // Load when the vault or the number of notes changes, and now and then for moves and renames
+  useEffect(() => {
+    void refreshVaultTitles();
+  }, [refreshVaultTitles, activeVault?.vaultId, totalVaultNotesCount]);
+  useEffect(() => {
+    const timer = setInterval(() => void refreshVaultTitles(), 30000);
+    return () => clearInterval(timer);
+  }, [refreshVaultTitles]);
+
+  // What links can point at: the whole vault, with the list on screen laid over it
+  const linkTargets = useMemo(
+    () =>
+      mergeLinkTargets(
+        vaultTitles,
+        notes.map((n) => ({ path: n.path, title: n.title, modified: n.modified }))
+      ),
+    [vaultTitles, notes]
+  );
+  const linkLookup = useMemo(() => createLinkLookup(linkTargets), [linkTargets]);
+
   // Handle external open in main window & note saved cross-window sync
   useEffect(() => {
     const handleOpenedInMain = (e: Event) => {
@@ -937,6 +974,7 @@ export const MainWindow: React.FC = () => {
     };
     const handleNoteSaved = () => {
       void refreshNotes();
+      void refreshVaultTitles();
     };
 
     window.addEventListener('wrriter:note-opened-in-main', handleOpenedInMain);
@@ -945,7 +983,7 @@ export const MainWindow: React.FC = () => {
       window.removeEventListener('wrriter:note-opened-in-main', handleOpenedInMain);
       window.removeEventListener('wrriter:note-saved', handleNoteSaved);
     };
-  }, [handleSelectNote, refreshNotes]);
+  }, [handleSelectNote, refreshNotes, refreshVaultTitles]);
 
   // Duplicate note action
   const handleDuplicateNote = useCallback(
@@ -968,14 +1006,26 @@ export const MainWindow: React.FC = () => {
     async (targetOrHref: string, isNewTab: boolean) => {
       const activePath = selectedNotePath ?? '';
 
-      // 1. Check if it's a vault markdown link [text](path.md)
-      const mdResolved = resolveMarkdownLink(targetOrHref, activePath, notes);
+      // While the index is still being built the list of notes is incomplete, and a link that
+      // looks missing may point at a note that is not listed yet. Never create a note then.
+      const indexIsStillBuilding = async (): Promise<boolean> => {
+        const status = await window.wrriter?.index?.getStatus?.();
+        if (status?.ok && status.value.isIndexing) {
+          setNoticeMessage('Still indexing your notes. Try the link again in a moment.');
+          return true;
+        }
+        return false;
+      };
+
+      // 1. Check if it's a vault markdown link [text](path.md), against every note in the vault
+      const mdResolved = linkLookup.resolveMarkdownLink(targetOrHref, activePath);
       if (mdResolved) {
         if (mdResolved.resolved && mdResolved.path) {
           handleSelectNote(isNewTab ? ({ ctrlKey: true } as any) : undefined, mdResolved.path);
           return;
         }
         if (mdResolved.isMissing && mdResolved.path) {
+          if (await indexIsStillBuilding()) return;
           const targetRelPath = mdResolved.path.endsWith('.md') ? mdResolved.path : `${mdResolved.path}.md`;
           const defaultContent = `# ${mdResolved.targetName}\n\n`;
           if (window.wrriter?.note?.save) {
@@ -994,7 +1044,7 @@ export const MainWindow: React.FC = () => {
       }
 
       // 2. Resolve as wikilink [[target]]
-      const resolved = resolveLink(targetOrHref, activePath, notes);
+      const resolved = linkLookup.resolveLink(targetOrHref, activePath);
       if (resolved.resolved && resolved.path) {
         handleSelectNote(isNewTab ? ({ ctrlKey: true } as any) : undefined, resolved.path);
         return;
@@ -1002,6 +1052,7 @@ export const MainWindow: React.FC = () => {
 
       // 3. Link to missing note: create note in current folder
       if (resolved.isMissing) {
+        if (await indexIsStillBuilding()) return;
         const sourceFolder = getNoteFolderRelPath(activePath);
         const fileNameBase = deriveFileNameFromTitle(resolved.targetName);
         const fileName = fileNameBase.endsWith('.md') ? fileNameBase : `${fileNameBase}.md`;
@@ -1021,7 +1072,7 @@ export const MainWindow: React.FC = () => {
         }
       }
     },
-    [selectedNotePath, notes, handleSelectNote, refreshFolders, refreshNotes]
+    [selectedNotePath, linkLookup, handleSelectNote, refreshFolders, refreshNotes]
   );
 
   // Manual reorder notes without dragging (Alt+Shift+Up / Move note up)
@@ -2313,7 +2364,7 @@ export const MainWindow: React.FC = () => {
         <EditorHost
           activeNotePath={selectedNotePath}
           noteMargin={noteMargin}
-          availableNotes={notes}
+          availableNotes={linkTargets}
           onFollowLink={handleFollowLink}
           onTitleChange={(title) => {
             setNoteTitle(title);

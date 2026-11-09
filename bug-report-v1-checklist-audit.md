@@ -385,7 +385,7 @@ Each title starts with a ○ circle. Change it to ✅ when the issue is done. Ea
 
 ---
 
-### ○ 27. Tag rename and merge: blocks the app, wrong confirmation count, no progress
+### ✅ 27. Tag rename and merge: blocks the app, wrong confirmation count, no progress
 - **Category:** Partial
 - **Effort & complexity:** Effort: Medium (1 to 2 days). Complexity: Medium. Make the job return early, count distinct notes, and show progress. Depends on issues 9 and 25.
 - **Checklist:** L369
@@ -394,6 +394,7 @@ Each title starts with a ○ circle. Change it to ✅ when the issue is done. Ea
 - **What happens:** It does go through `JobService` first and touches only `tags`. But `submitJob` is awaited, so the IPC call blocks until the whole job finishes. The confirmation note count adds per-tag counts, so a note with both a parent and child tag is counted twice. Merge is the same rename call, and there is no progress display.
 - **Why it happens:** The job runs in the main process (issue 9) and the count is a sum, not a distinct count.
 - **How to fix:** Return after the job is written and let it run in the background, count distinct notes, and show progress (issue 25).
+- **Done:** `TagService.renameTag` now runs the job in the background and returns as soon as the job is saved, so the window is not left waiting. The index is told about the rewritten notes only after the job has ended (`JobService.submitJob` has a new optional hook, `onSettled`). The dialog asks the index for the exact number of notes with a new read-only request, `tag.countNotes` (decision: recommended option), which uses the distinct count that `TagService.getNotesCountForTag` already had, so a note with a tag and a child of it is counted once. The notice after starting says "Renaming tag #x across N notes" and progress shows in the pill from issue 25 ("Updating tags 120 of 3,400"), with the finish notice when the job ends. The sidebar tag counts, and the notes list of a selected tag, are read again when the index changes. Merge is the same job and has all of this. Tests: `tests/main/tag-rename-background.test.ts`, `tests/renderer/tag-actions.test.ts`; the two older tag service tests now wait for the background job. Not yet checked by hand in the app. Left as it was: the tree total in the sidebar (`buildTagTree`) still adds a child's count to its parent; it is shown only for a parent with no notes of its own. An interrupted tag job that resumes at the next start does not tell the index afterwards.
 
 ---
 

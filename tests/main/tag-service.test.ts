@@ -18,6 +18,24 @@ describe('TagService & Tag Jobs (src/main/services/tag-service.ts)', () => {
   let jobService: JobService;
   let tagService: TagService;
 
+  /**
+   * Renames a tag and waits for the job to end. renameTag returns as soon as the job is saved, and
+   * the notes are rewritten in the background.
+   */
+  async function renameTagAndWait(oldTag: string, newTag: string) {
+    const ended = new Promise<void>((resolve) => {
+      const stop = jobService.onNotice((n) => {
+        if (n.kind !== 'progress') {
+          stop();
+          resolve();
+        }
+      });
+    });
+    const res = await tagService.renameTag('vault-1', vaultDir, oldTag, newTag);
+    if (res.ok && res.value.affectedCount > 0) await ended;
+    return res;
+  }
+
   beforeEach(async () => {
     tempDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'wrriter-tag-test-'));
     vaultDir = path.join(tempDir, 'vault');
@@ -156,7 +174,7 @@ tags: [Architecture/Core, Design]
     await fs.promises.writeFile(path.join(vaultDir, 'note1.md'), note1Original);
     await fs.promises.writeFile(path.join(vaultDir, 'note2.md'), note2Original);
 
-    const res = await tagService.renameTag('vault-1', vaultDir, 'Architecture', 'Platform');
+    const res = await renameTagAndWait('Architecture', 'Platform');
     expect(res.ok).toBe(true);
     if (!res.ok) return;
 
@@ -188,7 +206,7 @@ tags:
 `;
     await fs.promises.writeFile(path.join(vaultDir, 'dual.md'), note);
 
-    const res = await tagService.renameTag('vault-1', vaultDir, 'Legacy', 'Modern');
+    const res = await renameTagAndWait('Legacy', 'Modern');
     expect(res.ok).toBe(true);
 
     const content = await fs.promises.readFile(path.join(vaultDir, 'dual.md'), 'utf8');

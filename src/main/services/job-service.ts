@@ -96,7 +96,9 @@ export class JobService {
     files: string[],
     params: Record<string, any>,
     handler?: JobExecutionCallbacks['fileHandler'],
-    runInBackground = false
+    runInBackground = false,
+    /** Runs when the job has ended, finished or not. Use it to do what must wait for the notes to be written. */
+    onSettled?: (job: PersistentJob) => void | Promise<void>
   ): Promise<Result<PersistentJob>> {
     if (!fs.existsSync(vaultRoot)) {
       return err({ kind: 'vaultUnavailable' });
@@ -125,15 +127,19 @@ export class JobService {
 
     // 2. Execute job (in background or awaited)
     if (runInBackground) {
-      void this.executeJob(job, effectiveHandler);
+      void this.executeJob(job, effectiveHandler, onSettled);
     } else {
-      await this.executeJob(job, effectiveHandler);
+      await this.executeJob(job, effectiveHandler, onSettled);
     }
 
     return ok(job);
   }
 
-  private async executeJob(job: PersistentJob, handler: JobExecutionCallbacks['fileHandler']): Promise<void> {
+  private async executeJob(
+    job: PersistentJob,
+    handler: JobExecutionCallbacks['fileHandler'],
+    onSettled?: (job: PersistentJob) => void | Promise<void>
+  ): Promise<void> {
     // Process one job at a time
     while (this.isProcessing) {
       await new Promise(r => setTimeout(r, 50));
@@ -191,6 +197,12 @@ export class JobService {
       this.dispatchNotice(job.id, `Could not finish updating ${noticeWord(job.type)}`, 'problem');
     } finally {
       this.isProcessing = false;
+    }
+
+    try {
+      await onSettled?.(job);
+    } catch (error) {
+      console.error(`Work after job ${job.id} failed:`, error);
     }
   }
 }

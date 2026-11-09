@@ -631,6 +631,11 @@ export class WindowService {
         ? this.tagService.renameTag(this.activeVault.id, this.activeVault.path, args.oldTag, args.newTag)
         : err({ kind: 'vaultUnavailable' })
     );
+    this.ipcRouter.register('tag.countNotes', async (args) =>
+      this.activeVault
+        ? ok({ count: await this.tagService.getNotesCountForTag(this.activeVault.path, args.tag) })
+        : err({ kind: 'vaultUnavailable' })
+    );
 
     // 10. Attachment channels (M4)
     this.ipcRouter.register('attachment.save', async (args) =>

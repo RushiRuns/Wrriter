@@ -346,6 +346,15 @@ export interface TagRenameResult {
   readonly affectedCount: number;
 }
 
+/** How many notes carry a tag or one of its child tags, each note counted once */
+export interface TagCountNotesArgs {
+  readonly tag: string;
+}
+
+export interface TagCountNotesResult {
+  readonly count: number;
+}
+
 export interface IndexSearchResultItem {
   readonly path: string;
   readonly title: string;
@@ -571,6 +580,7 @@ export interface IpcChannelTable {
   'index.getTagCounts': { args: IndexGetTagCountsArgs; result: readonly IndexTagCount[] };
   'index.getBacklinks': { args: IndexGetBacklinksArgs; result: readonly BacklinkRecord[] };
   'tag.rename': { args: TagRenameArgs; result: TagRenameResult };
+  'tag.countNotes': { args: TagCountNotesArgs; result: TagCountNotesResult };
   'attachment.save': { args: AttachmentSaveArgs; result: AttachmentSaveResult };
   'attachment.savePastedImage': { args: AttachmentSavePastedImageArgs; result: AttachmentSaveResult };
   'attachment.getInfo': { args: AttachmentGetInfoArgs; result: AttachmentGetInfoResult };
@@ -937,6 +947,13 @@ export const IPC_VALIDATORS: { readonly [K in IpcChannel]: Validator<IpcChannelT
     const newTag = validateNonEmptyString('newTag', input['newTag']);
     if (!newTag.ok) return newTag;
     return ok({ oldTag: oldTag.value, newTag: newTag.value });
+  },
+
+  'tag.countNotes': (input: unknown): Result<TagCountNotesArgs> => {
+    if (!isObject(input)) return err({ kind: 'validation', field: 'args', reason: 'expected object' });
+    const tag = validateNonEmptyString('tag', input['tag']);
+    if (!tag.ok) return tag;
+    return ok({ tag: tag.value });
   },
 
   'attachment.save': (input: unknown): Result<AttachmentSaveArgs> => {

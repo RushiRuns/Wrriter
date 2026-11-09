@@ -10,6 +10,7 @@ import {
 import { ChevronRightIcon, TagItemIcon } from './icons';
 import { ContextMenu } from './menu/ContextMenu';
 import { Dialog } from './Dialog';
+import { tagActionQuestion, tagActionStartedNotice } from './tag-actions';
 
 export interface TagTreeProps {
   tagsWithCounts: readonly IndexTagCount[];
@@ -31,6 +32,8 @@ interface TagActionModalState {
   targetTag: string;
   isExecuting: boolean;
   error: string | null;
+  /** How many notes carry the tag, each counted once; null until the index has answered */
+  noteCount: number | null;
 }
 
 export const TagTree: React.FC<TagTreeProps> = ({
@@ -112,6 +115,15 @@ export const TagTree: React.FC<TagTreeProps> = ({
     });
   };
 
+  // The exact number of notes, each counted once, from the index. The tree only has a count per tag,
+  // and adding them counts a note with a tag and a child of it twice.
+  const loadNoteCount = (tag: string) => {
+    void window.wrriter?.tag?.countNotes?.({ tag })?.then((res: any) => {
+      if (!res?.ok) return;
+      setActionModal((prev) => (prev && prev.node.tag === tag ? { ...prev, noteCount: res.value.count } : prev));
+    });
+  };
+
   const handleStartRename = (node: TagNode) => {
     setContextMenu(null);
     setActionModal({
@@ -119,8 +131,10 @@ export const TagTree: React.FC<TagTreeProps> = ({
       node,
       targetTag: node.tag,
       isExecuting: false,
-      error: null
+      error: null,
+      noteCount: null
     });
+    loadNoteCount(node.tag);
   };
 
   const handleStartMerge = (node: TagNode) => {
@@ -130,8 +144,10 @@ export const TagTree: React.FC<TagTreeProps> = ({
       node,
       targetTag: '',
       isExecuting: false,
-      error: null
+      error: null,
+      noteCount: null
     });
+    loadNoteCount(node.tag);
   };
 
   const handleExecuteAction = async () => {
@@ -173,9 +189,9 @@ export const TagTree: React.FC<TagTreeProps> = ({
         });
 
         if (res.ok) {
-          const count = res.value.affectedCount;
-          const verb = actionModal.type === 'rename' ? 'Renamed' : 'Merged';
-          onNotice?.(`${verb} tag #${actionModal.node.tag} across ${count} notes`);
+          // The job runs in the background, so this says it has started. Progress shows in the pill
+          // and the finish notice follows.
+          onNotice?.(tagActionStartedNotice(actionModal.type, actionModal.node.tag, res.value.affectedCount));
 
           // If current selection was renamed, update selection
           if (selectedTag && normalizeTag(selectedTag) === normalizeTag(actionModal.node.tag)) {
@@ -328,19 +344,13 @@ export const TagTree: React.FC<TagTreeProps> = ({
                 {actionModal.type === 'rename' ? 'Renaming' : 'Merging'} tag #{actionModal.node.tag}...
               </div>
               <div style={{ fontSize: 'var(--fs-ui)', color: 'var(--tx-sub)' }}>
-                Updating {actionModal.node.totalCount} notes in the background. No action needed.
+                Starting the update. It runs in the background, so you can keep working.
               </div>
             </div>
           ) : (
             <div>
               <p style={{ margin: '0 0 var(--s-3) 0', fontSize: 'var(--fs-ui)', color: 'var(--tx-dim)' }}>
-                {actionModal.type === 'rename'
-                  ? `Rename #${actionModal.node.tag} across ${actionModal.node.totalCount} ${
-                      actionModal.node.totalCount === 1 ? 'note' : 'notes'
-                    }? Only the tags key will be updated.`
-                  : `Merge #${actionModal.node.tag} across ${actionModal.node.totalCount} ${
-                      actionModal.node.totalCount === 1 ? 'note' : 'notes'
-                    } into another tag? Only the tags key will be updated.`}
+                {tagActionQuestion(actionModal.type, actionModal.node.tag, actionModal.noteCount)}
               </p>
 
               <label

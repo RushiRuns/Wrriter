@@ -146,7 +146,8 @@ export class TagService {
 
   /**
    * Renames or merges a tag across all notes in the vault.
-   * Runs as a persistent job through JobService (resumable, no cancel button).
+   * Runs as a persistent job through JobService (resumable, no cancel button), in the background:
+   * the result is returned once the job is saved, with the number of notes it will change.
    * Touches ONLY the tags frontmatter key.
    */
   async renameTag(
@@ -167,22 +168,28 @@ export class TagService {
       return ok({ jobId: '', affectedCount: 0 });
     }
 
-    // Submit persistent job (saved to JobsStore before the first file is touched)
+    // Submit persistent job (saved to JobsStore before the first file is touched). It runs in the
+    // background, so this returns as soon as the job is saved and the window is not left waiting
+    // while thousands of notes are rewritten. Progress goes to the windows as job notices.
     const jobRes = await this.jobService.submitJob(
       vaultId,
       vaultRoot,
       'tag.rename',
       files,
-      { oldTag: cleanOld, newTag: cleanNew }
+      { oldTag: cleanOld, newTag: cleanNew },
+      undefined,
+      true,
+      // The index is told only once the notes are rewritten. Job writes go through SafeWriter,
+      // which the file watcher ignores, so nothing else would update it.
+      async () => {
+        if (this.indexClient) {
+          await this.indexClient.notesBatchChanged(files);
+        }
+      }
     );
 
     if (!jobRes.ok) {
       return jobRes;
-    }
-
-    // Notify index of changed files
-    if (this.indexClient) {
-      void this.indexClient.notesBatchChanged(files);
     }
 
     return ok({ jobId: jobRes.value.id, affectedCount: files.length });

@@ -119,6 +119,7 @@ export interface WrriterApi {
   };
   readonly tag: {
     rename(args: import('./contracts').TagRenameArgs): Promise<Result<import('./contracts').TagRenameResult>>;
+    countNotes(args: import('./contracts').TagCountNotesArgs): Promise<Result<import('./contracts').TagCountNotesResult>>;
   };
   readonly capture: {
     openQuickCapture(): Promise<Result<void>>;

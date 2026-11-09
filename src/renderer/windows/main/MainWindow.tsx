@@ -617,6 +617,24 @@ export const MainWindow: React.FC = () => {
     };
   }, [refreshFolders, refreshNotes]);
 
+  // The tag counts in the sidebar come from the index, so they are read again when it changes: a
+  // tag renamed or merged in the background, notes saved here or changed in another app. A tag
+  // that is selected also reads its list of notes again. A burst of changes is read once.
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const unsubscribe = window.wrriter?.index?.onChanged?.(() => {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => {
+        void refreshTags();
+        if (selectedTagRef.current) void refreshNotes(null, sortBy, selectedTagRef.current);
+      }, 500);
+    });
+    return () => {
+      if (timer) clearTimeout(timer);
+      unsubscribe?.();
+    };
+  }, [refreshTags, refreshNotes, sortBy]);
+
   // Progress of indexing and of background jobs (link and tag updates) shows in a small pill.
   // The last message of a job shows as the usual pop-up notice.
   useEffect(() => {

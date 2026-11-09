@@ -2105,6 +2105,12 @@
   user-select: none;
 }
 
+/* Fades out when the selection clears, at Fast on the leave curve */
+.ftb.leaving {
+  animation: lout var(--t-fast) var(--ease-leave) both;
+  pointer-events: none;
+}
+
 .ftb-btn {
   height: var(--ctl);
   min-width: var(--ctl);
@@ -2833,6 +2839,18 @@
   to {
     opacity: 1;
     transform: translateY(0) scale(1);
+  }
+}
+
+/* Floating toolbar exit: the entry in reverse, fading to 0 while moving 4 px and shrinking to 96% */
+@keyframes lout {
+  from {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.96);
   }
 }
 

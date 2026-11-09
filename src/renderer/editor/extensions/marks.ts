@@ -8,6 +8,11 @@ export const BoldMark = Mark.create({
   renderHTML({ HTMLAttributes }) {
     return ['strong', mergeAttributes(HTMLAttributes), 0];
   },
+  addKeyboardShortcuts() {
+    return {
+      'Mod-b': () => (this.editor.commands as any).toggleBold() as boolean
+    };
+  },
   addCommands(): any {
     return {
       setBold:
@@ -37,6 +42,11 @@ export const ItalicMark = Mark.create({
   renderHTML({ HTMLAttributes }) {
     return ['em', mergeAttributes(HTMLAttributes), 0];
   },
+  addKeyboardShortcuts() {
+    return {
+      'Mod-i': () => (this.editor.commands as any).toggleItalic() as boolean
+    };
+  },
   addCommands(): any {
     return {
       setItalic:
@@ -65,6 +75,11 @@ export const StrikeMark = Mark.create({
   },
   renderHTML({ HTMLAttributes }) {
     return ['s', mergeAttributes(HTMLAttributes), 0];
+  },
+  addKeyboardShortcuts() {
+    return {
+      'Mod-Shift-x': () => (this.editor.commands as any).toggleStrike() as boolean
+    };
   },
   addCommands(): any {
     return {

@@ -1183,6 +1183,9 @@ export const MainWindow: React.FC = () => {
 
   // Global Keyboard Shortcuts handler
   useEffect(() => {
+    const isTypingInNote = (e: KeyboardEvent) =>
+      (e.target as Element | null)?.closest?.('.wrriter-prosemirror') != null;
+
     const handleKeyDown = (e: KeyboardEvent) => {
       if (matchesShortcut(e, 'Ctrl+\\')) {
         e.preventDefault();
@@ -1243,6 +1246,8 @@ export const MainWindow: React.FC = () => {
         return;
       }
       if (matchesShortcut(e, 'Ctrl+B')) {
+        // In the note, Ctrl+B is Bold (the editor handles it); elsewhere it hides or shows the sidebar
+        if (isTypingInNote(e)) return;
         e.preventDefault();
         setSidebarOpen((open) => !open);
         return;

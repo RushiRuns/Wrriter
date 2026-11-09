@@ -8,6 +8,9 @@ import {
   MoreFloatingIcon
 } from './icons';
 
+/** Longer than the slowest fade (slow-motion mode), so the toolbar never stays on screen by mistake */
+const FADE_OUT_FALLBACK_MS = 600;
+
 export interface FloatingToolbarProps {
   editor: Editor | null;
   toolbarState: FloatingToolbarState | null;
@@ -34,11 +37,33 @@ export const FloatingToolbar: React.FC<FloatingToolbarProps> = ({
     return () => window.removeEventListener('mousedown', handleOutsideClick);
   }, []);
 
-  if (!toolbarState || !toolbarState.isVisible || !toolbarState.coords || !editor) {
+  // The toolbar fades out when the selection clears: the last state is kept on screen with the
+  // "leaving" class until the fade ends (or a new selection brings it back)
+  const showing = Boolean(toolbarState && toolbarState.isVisible && toolbarState.coords);
+  const lastShownRef = useRef<FloatingToolbarState | null>(null);
+  const [, setFadeDone] = useState(0);
+  if (showing) lastShownRef.current = toolbarState;
+
+  const finishFade = () => {
+    lastShownRef.current = null;
+    setFadeDone((n) => n + 1);
+  };
+
+  useEffect(() => {
+    if (showing || !lastShownRef.current) return;
+    // The animation end normally finishes the fade; this covers a fade that never runs (reduced motion)
+    const timer = window.setTimeout(finishFade, FADE_OUT_FALLBACK_MS);
+    return () => window.clearTimeout(timer);
+  }, [showing]);
+
+  const shownState = showing ? toolbarState : lastShownRef.current;
+  const leaving = !showing && shownState !== null;
+
+  if (!shownState || !shownState.coords || !editor) {
     return null;
   }
 
-  const { coords, isBold, isItalic, isStrike, isCode, isLink, currentBlockType, currentListType } = toolbarState;
+  const { coords, isBold, isItalic, isStrike, isCode, isLink, currentBlockType, currentListType } = shownState;
 
   const getBlockTypeLabel = () => {
     switch (currentBlockType) {
@@ -152,7 +177,8 @@ export const FloatingToolbar: React.FC<FloatingToolbarProps> = ({
   return (
     <div
       ref={containerRef}
-      className="ftb"
+      className={leaving ? 'ftb leaving' : 'ftb'}
+      onAnimationEnd={leaving ? finishFade : undefined}
       style={{
         position: 'fixed',
         top: coords.top,

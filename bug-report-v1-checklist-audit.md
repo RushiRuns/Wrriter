@@ -313,7 +313,7 @@ Each title starts with a ○ circle. Change it to ✅ when the issue is done. Ea
 
 ---
 
-### ○ 22. The toolbar Link button never shows active and cannot remove a link
+### ✅ 22. The toolbar Link button never shows active and cannot remove a link
 - **Category:** Partial
 - **Effort & complexity:** Effort: Medium (1 day). Complexity: Low. Rename the mark lookup to `webLink`, add Update and Unlink, and clamp the toolbar to the editor pane.
 - **Checklist:** L291
@@ -322,6 +322,7 @@ Each title starts with a ○ circle. Change it to ✅ when the issue is done. Ea
 - **What happens:** On a link, the Link button stays unlit, "Update" and "Unlink" never appear, and an empty URL cannot remove a link. The toolbar is positioned inside the window, not the editor pane, so it can cover the notes list. It repositions whenever the selection start moves more than 10 positions, and fades in but not out. Bold, Italic and Strike tooltips advertise shortcuts that do nothing (issue 48).
 - **Why it happens:** The code looks for a mark named `link`, but the real mark is `webLink` (`extensions/links.ts` line 57). The test schema defines a `link` mark, which hides the bug.
 - **How to fix:** Check for `webLink`, clamp to the editor pane, and fix the test to use the real schema.
+- **Done:** The toolbar checks for `webLink`, so the Link button lights and Update, Unlink and "empty URL removes the link" work. It is placed inside the editor pane (`.edscroll`), keeps the place it was given when the selection appeared (the old position was never stored, so it moved on every editor update), and fades out at Fast on the leave curve. The tooltip shortcuts now work (issue 48). New tests use the real editor schema and plugin (`tests/renderer/floating-toolbar-regression.test.ts`). Not yet checked by hand in the app.
 
 ---
 
@@ -644,7 +645,7 @@ Each title starts with a ○ circle. Change it to ✅ when the issue is done. Ea
 
 ---
 
-### ○ 48. Keyboard shortcuts for Bold, Italic and Strike do nothing
+### ✅ 48. Keyboard shortcuts for Bold, Italic and Strike do nothing
 - **Category:** Missing
 - **Effort & complexity:** Effort: Small (1 day). Complexity: Low. Add key handlers to the marks and connect `MainWindow` to `SHORTCUTS`. Krishna must settle the Ctrl+B conflict.
 - **Checklist:** L304
@@ -653,6 +654,7 @@ Each title starts with a ○ circle. Change it to ✅ when the issue is done. Ea
 - **What happens:** `SHORTCUTS` only feeds the read-only list in Settings. Real handlers use hard-coded literals. Ctrl+B is listed as both Bold and Toggle sidebar, and in practice only toggles the sidebar (even while text is selected). Ctrl+I and Ctrl+Shift+X have no handler. The marks have no `addKeyboardShortcuts`, and the only `Mod-` keys in the editor are z, y and Shift-z.
 - **Why it happens:** The shortcut table and the handlers were never connected.
 - **How to fix:** Resolve the Ctrl+B conflict (Krishna), add key handlers to the marks, and have `MainWindow` read `SHORTCUTS`.
+- **Done:** Ctrl+B, Ctrl+I and Ctrl+Shift+X toggle Bold, Italic and Strikethrough in the editor (key handlers on the marks). The Ctrl+B conflict was settled as: Bold while the cursor is in a note, and show or hide the sidebar only when the cursor is anywhere else (the palette command Toggle sidebar is unchanged). Still open: `MainWindow` still uses shortcut text written in the code rather than reading `SHORTCUTS`, and the Settings list still shows Ctrl+B twice.
 
 ---
 

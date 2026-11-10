@@ -17,6 +17,7 @@ export interface WindowFactoryOptions {
 }
 
 import { applyEnglishSpellChecker } from '../platform/spellcheck';
+import { APP_CONTENT_SECURITY_POLICY, appUrlForHtml } from '../platform/app-protocol';
 
 let sessionSecurityConfigured = false;
 
@@ -39,14 +40,18 @@ export function configureSessionSecurity(): void {
   defaultSession.setPermissionCheckHandler(() => false);
   defaultSession.setDevicePermissionHandler(() => false);
 
-  // 2. Strict Content Security Policy header on all HTTP/file responses
+  // 2. Strict Content Security Policy header on every response (the app protocol sends it too, on its own)
   defaultSession.webRequest.onHeadersReceived((details, callback) => {
+    // A response that already carries a policy (the app protocol sets it) is left as it is
+    const hasPolicy = Object.keys(details.responseHeaders ?? {}).some((name) => name.toLowerCase() === 'content-security-policy');
+    if (hasPolicy) {
+      callback({});
+      return;
+    }
     callback({
       responseHeaders: {
         ...details.responseHeaders,
-        'Content-Security-Policy': [
-          "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: wrriter-vault: https: http:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none';"
-        ]
+        'Content-Security-Policy': [APP_CONTENT_SECURITY_POLICY]
       }
     });
   });
@@ -80,6 +85,7 @@ export function createSecureWindow(options: WindowFactoryOptions): BrowserWindow
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      webviewTag: false,
       webSecurity: true,
       allowRunningInsecureContent: false
     }
@@ -113,6 +119,13 @@ export function createSecureWindow(options: WindowFactoryOptions): BrowserWindow
   window.webContents.on('will-redirect', (event) => {
     event.preventDefault();
   });
+  // No <webview>, no frames: the windows never embed another page
+  window.webContents.on('will-attach-webview', (event) => {
+    event.preventDefault();
+  });
+  window.webContents.on('will-frame-navigate', (event) => {
+    if (!event.isMainFrame) event.preventDefault();
+  });
 
   // Load target file or dev URL
   if (process.env['ELECTRON_RENDERER_URL']) {
@@ -124,7 +137,8 @@ export function createSecureWindow(options: WindowFactoryOptions): BrowserWindow
     }
     window.loadURL(devUrl.toString());
   } else {
-    window.loadFile(options.htmlPath, options.query ? { query: options.query } : undefined);
+    // From the app address, never file://
+    void window.loadURL(appUrlForHtml(options.htmlPath, options.query));
   }
 
   // Prevent white flash: show only when first frame is ready. A window kept hidden on purpose

@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
+import { IPC_EVENT_CHANNELS } from '../shared/ipc/event-channels';
 
 declare const window: any;
 
@@ -30,11 +31,29 @@ import type {
 } from '../shared/ipc';
 import type { Result } from '../shared/result';
 
+/**
+ * Requests go to channels the main process registered from the fixed IPC_VALIDATORS list (it handles no
+ * other); events come only from the fixed IPC_EVENT_CHANNELS list.
+ */
+const EVENT_CHANNELS: ReadonlySet<string> = new Set(IPC_EVENT_CHANNELS);
+
 function invoke<K extends IpcChannel>(
   channel: K,
   args: IpcChannelTable[K]['args']
 ): Promise<Result<IpcChannelTable[K]['result']>> {
   return ipcRenderer.invoke(channel, args);
+}
+
+/** The one place the preload listens to the main process: only channels on the fixed event list */
+function listen(channel: (typeof IPC_EVENT_CHANNELS)[number], handler: (data: any) => void): () => void {
+  if (!EVENT_CHANNELS.has(channel)) {
+    throw new Error(`IPC channel is not on the fixed event list: ${String(channel)}`);
+  }
+  const listener = (_event: unknown, data: unknown) => handler(data);
+  ipcRenderer.on(channel, listener);
+  return () => {
+    ipcRenderer.removeListener(channel, listener);
+  };
 }
 
 const api: WrriterApi = {
@@ -76,11 +95,7 @@ const api: WrriterApi = {
     rename: (args: RenameFolderArgs) => invoke('folder.rename', args),
     delete: (args: DeleteFolderArgs) => invoke('folder.delete', args),
     list: () => invoke('folder.list', {}),
-    onChanged: (callback) => {
-      const listener = () => callback();
-      ipcRenderer.on('folders:changed', listener);
-      return () => ipcRenderer.removeListener('folders:changed', listener);
-    }
+    onChanged: (callback) => listen('folders:changed', () => callback())
   },
   app: {
     getStartupState: () => invoke('app.getStartupState', {}),
@@ -104,23 +119,11 @@ const api: WrriterApi = {
     getTags: () => invoke('index.getTags', {}),
     getTagCounts: () => invoke('index.getTagCounts', {}),
     getBacklinks: (args) => invoke('index.getBacklinks', args),
-    onProgress: (callback) => {
-      const listener = (_e: unknown, data: Parameters<typeof callback>[0]) => callback(data);
-      ipcRenderer.on('index:progress', listener);
-      return () => ipcRenderer.removeListener('index:progress', listener);
-    },
-    onChanged: (callback) => {
-      const listener = () => callback();
-      ipcRenderer.on('index:changed', listener);
-      return () => ipcRenderer.removeListener('index:changed', listener);
-    }
+    onProgress: (callback) => listen('index:progress', (data) => callback(data)),
+    onChanged: (callback) => listen('index:changed', () => callback())
   },
   job: {
-    onNotice: (callback) => {
-      const listener = (_e: unknown, data: Parameters<typeof callback>[0]) => callback(data);
-      ipcRenderer.on('job:notice', listener);
-      return () => ipcRenderer.removeListener('job:notice', listener);
-    }
+    onNotice: (callback) => listen('job:notice', (data) => callback(data))
   },
   tag: {
     rename: (args) => invoke('tag.rename', args),
@@ -144,11 +147,7 @@ const api: WrriterApi = {
     inspectPath: (args) => invoke('attachment.inspectPath', args),
     saveDroppedFile: (args) => invoke('attachment.saveDroppedFile', args),
     cancelSave: (args) => invoke('attachment.cancelSave', args),
-    onSaveProgress: (callback) => {
-      const listener = (_e: unknown, data: Parameters<typeof callback>[0]) => callback(data);
-      ipcRenderer.on('attachment:save-progress', listener);
-      return () => ipcRenderer.removeListener('attachment:save-progress', listener);
-    },
+    onSaveProgress: (callback) => listen('attachment:save-progress', (data) => callback(data)),
     importDroppedPath: (args) => invoke('attachment.importDroppedPath', args),
     downloadImage: (args) => invoke('attachment.downloadImage', args)
   },
@@ -156,16 +155,8 @@ const api: WrriterApi = {
     start: (args: any) => invoke('import.start', args),
     cancel: (args: any) => invoke('import.cancel', args),
     getStatus: (args: any) => invoke('import.getStatus', args),
-    onProgress: (callback: (data: any) => void) => {
-      const listener = (_e: any, data: any) => callback(data);
-      ipcRenderer.on('import:progress', listener);
-      return () => ipcRenderer.removeListener('import:progress', listener);
-    },
-    onCompleted: (callback: (data: any) => void) => {
-      const listener = (_e: any, data: any) => callback(data);
-      ipcRenderer.on('import:completed', listener);
-      return () => ipcRenderer.removeListener('import:completed', listener);
-    }
+    onProgress: (callback) => listen('import:progress', (data) => callback(data)),
+    onCompleted: (callback) => listen('import:completed', (data) => callback(data))
   },
   getPathForFile: (file: any): string => {
     try {
@@ -181,15 +172,15 @@ const api: WrriterApi = {
   invoke
 };
 
-ipcRenderer.on('capture:re-enter', () => {
+listen('capture:re-enter', () => {
   window.dispatchEvent(new CustomEvent('wrriter:capture-reenter'));
 });
 
-ipcRenderer.on('note:opened-in-main', (_event, data) => {
+listen('note:opened-in-main', (data) => {
   window.dispatchEvent(new CustomEvent('wrriter:note-opened-in-main', { detail: data }));
 });
 
-ipcRenderer.on('note:saved', (_event, data) => {
+listen('note:saved', (data) => {
   window.dispatchEvent(new CustomEvent('wrriter:note-saved', { detail: data }));
 });
 

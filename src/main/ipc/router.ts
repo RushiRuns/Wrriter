@@ -1,4 +1,5 @@
-import { BrowserWindow, ipcMain, type IpcMainInvokeEvent, type WebContents } from 'electron';
+import { BrowserWindow, ipcMain, type IpcMainInvokeEvent, type WebContents, type WebFrameMain } from 'electron';
+import { isTrustedPageUrl } from '../platform/app-protocol';
 import {
   IPC_VALIDATORS,
   type IpcChannel,
@@ -33,14 +34,29 @@ export class IpcRouter {
   }
 
   /**
-   * Validates sender authenticity: must be a known, non-destroyed application window.
+   * Validates sender authenticity (Electron security checklist, "Validate the sender of all IPC messages"):
+   * - a known, non-destroyed application window, and
+   * - the top frame of that window (never a frame inside it), and
+   * - a page of Wrriter itself (the app address), not a page that was somehow navigated to.
    */
-  validateSender(sender: WebContents): Result<BrowserWindow> {
+  validateSender(sender: WebContents, frame: WebFrameMain | null | undefined): Result<BrowserWindow> {
     const window = BrowserWindow.fromWebContents(sender);
     if (!window || window.isDestroyed()) {
       return err({
         kind: 'ruleViolation',
         rule: 'IPC message received from unknown or destroyed window sender'
+      });
+    }
+    if (!frame || frame !== sender.mainFrame) {
+      return err({
+        kind: 'ruleViolation',
+        rule: 'IPC message received from a frame that is not the top frame of a window'
+      });
+    }
+    if (!isTrustedPageUrl(frame.url)) {
+      return err({
+        kind: 'ruleViolation',
+        rule: 'IPC message received from a page that is not part of Wrriter'
       });
     }
     return ok(window);
@@ -55,7 +71,7 @@ export class IpcRouter {
     for (const channel of channels) {
       ipcMain.handle(channel, async (event, rawArgs: unknown) => {
         // 1. Verify sender
-        const senderResult = this.validateSender(event.sender);
+        const senderResult = this.validateSender(event.sender, event.senderFrame);
         if (!senderResult.ok) {
           return senderResult;
         }

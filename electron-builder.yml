@@ -16,6 +16,8 @@ electronFuses:
   enableNodeCliInspectArguments: false
   enableEmbeddedAsarIntegrityValidation: true
   onlyLoadAppFromAsar: true
+  # The windows are served from wrriter-app://, not file://, so file pages need no extra privileges
+  grantFileProtocolExtraPrivileges: false
 
 directories:
   output: dist

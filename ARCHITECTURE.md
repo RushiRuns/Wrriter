@@ -337,12 +337,20 @@ it again on every Electron upgrade. In particular:
   No remote content in any window. Navigation and window.open are denied.
   Web links go to the default browser after the address is checked
   (http and https only).
-  A strict Content Security Policy: scripts only from the app bundle.
-  The sender of every IPC message and every argument is validated in the
+  A strict Content Security Policy: scripts only from the app bundle (no inline
+  script, no eval), pictures only from the app, data: and the vault (never http
+  or https). Sent as a header by the app protocol and repeated in each page.
+  The windows themselves are served from wrriter-app://app/, never file://,
+  and the GrantFileProtocolExtraPrivileges fuse is off.
+  The sender of every IPC message (a known window, its top frame, a page of
+  Wrriter) and every argument is validated in the
   main process. A request that is not on the fixed list is rejected.
   Vault files reach a window only through the app protocol, never file://.
   Electron fuses that Wrriter does not use are turned off in release builds.
   Every permission request from web content is denied.
+  The preload listens only to the events on the fixed list (IPC_EVENT_CHANNELS).
+  The checklist, item by item, with the accepted exceptions:
+  docs/electron-security-checklist.md
 
 Every path that comes from a window is resolved in the main process and must
 stay inside an open vault. A path that escapes is refused, not corrected.

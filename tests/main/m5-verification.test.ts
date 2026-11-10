@@ -98,7 +98,9 @@ describe('M5 Finish: Measured and Polished Verification Suite', () => {
       expect(content).toContain('contextIsolation: true');
       expect(content).toContain('nodeIntegration: false');
       expect(content).toContain('sandbox: true');
-      expect(content).toContain("default-src 'self'");
+      // The policy itself lives in the app protocol module and is used here
+      expect(content).toContain('APP_CONTENT_SECURITY_POLICY');
+      expect(fs.readFileSync(path.join(rootDir, 'src/main/platform/app-protocol.ts'), 'utf8')).toContain("'default-src', \"'self'\"");
       expect(content).toContain('will-navigate');
       expect(content).toContain('setWindowOpenHandler');
       expect(content).toContain('setPermissionRequestHandler');

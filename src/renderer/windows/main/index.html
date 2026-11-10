@@ -3,25 +3,9 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: wrriter-vault: https: http:; font-src 'self'; connect-src 'self';" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: wrriter-vault:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none';" />
     <title>Wrriter</title>
-    <script>
-      (function() {
-        try {
-          const params = new URLSearchParams(window.location.search);
-          const theme = params.get('theme') || 'dark';
-          const accent = params.get('accent') || 'yellow';
-          const sidebarWidth = params.get('sidebarWidth') || '248';
-          const listWidth = params.get('listWidth') || '320';
-          const doc = document.documentElement;
-          doc.className = 'wr';
-          doc.dataset.theme = theme;
-          doc.dataset.accent = accent;
-          doc.style.setProperty('--sidew', sidebarWidth + 'px');
-          doc.style.setProperty('--listw', listWidth + 'px');
-        } catch (_) {}
-      })();
-    </script>
+    <script src="/boot-main.js"></script>
     <style>
       html, body, #root {
         margin: 0;

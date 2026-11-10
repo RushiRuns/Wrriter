@@ -15,6 +15,7 @@ import { IndexClient } from './services/index-client';
 import { AttachmentService } from './services/attachment-service';
 import { ImportService } from './services/import-service';
 import { registerVaultProtocolPrivileges, setupVaultProtocolHandler } from './platform/vault-protocol';
+import { setupAppProtocolHandler } from './platform/app-protocol';
 import { SingleInstanceAdapter } from './platform/single-instance';
 import { AppLifecycle } from './app/app-lifecycle';
 import { CaptureService } from './services/capture-service';
@@ -144,6 +145,8 @@ app.whenReady().then(async () => {
 
   ipcRouter.initialize();
   setupVaultProtocolHandler(vaultService);
+  // The windows are served from wrriter-app://app/, not from file:// (before the first window is made)
+  setupAppProtocolHandler(join(__dirname, '../renderer'));
 
   const isQuickNoteStartup = process.argv.includes('--quick-note');
   const isHiddenStartup = process.argv.includes('--hidden') || isQuickNoteStartup;

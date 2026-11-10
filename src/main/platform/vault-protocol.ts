@@ -4,12 +4,13 @@ import * as path from 'path';
 import * as fs from 'fs';
 import { resolveInsideVault } from '../services/vault-reader';
 import type { VaultService } from '../services/vault-service';
+import { APP_PROTOCOL_PRIVILEGES } from './app-protocol';
 
 export const VAULT_PROTOCOL_SCHEME = 'wrriter-vault';
 
 /**
- * Registers wrriter-vault as a secure privileged scheme before app ready.
- * Must be called before app.whenReady().
+ * Registers wrriter-vault (vault files) and wrriter-app (the windows themselves) as privileged schemes
+ * before app ready, in one call. Must be called before app.whenReady().
  */
 export function registerVaultProtocolPrivileges(): void {
   protocol.registerSchemesAsPrivileged([
@@ -22,7 +23,8 @@ export function registerVaultProtocolPrivileges(): void {
         corsEnabled: true,
         stream: true
       }
-    }
+    },
+    APP_PROTOCOL_PRIVILEGES
   ]);
 }
 

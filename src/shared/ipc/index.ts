@@ -42,6 +42,7 @@ import type {
 
 export * from './contracts';
 export * from './validators';
+export * from './event-channels';
 
 /**
  * The fixed contract exposed on `window.wrriter` to renderer windows.

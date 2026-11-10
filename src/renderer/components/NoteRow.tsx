@@ -105,6 +105,7 @@ export const NoteRow: React.FC<NoteRowProps> = ({
   return (
     <div
       className={`row ${isSelected ? 'sel' : ''}`}
+      data-note-path={note.path}
       draggable={true}
       onDragStart={(e) => handleNoteDragStart(e, note, onNotice)}
       onDragOver={(e) => {

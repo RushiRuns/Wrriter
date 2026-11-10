@@ -86,60 +86,112 @@ export class VaultReader {
   }
 
   /**
-   * Scans the vault for markdown notes (excluding dot folders and attachments),
-   * returning notes sorted by modified time descending for list rendering.
+   * Scans the vault for markdown notes (excluding dot folders and attachments), newest first.
+   *
+   * This is the scan used when the index cannot answer. It reads only the start of a note
+   * (PREVIEW_BYTES) for its preview, and only for the notes that need one:
+   * - previews: false gives paths, titles and times without opening any note (for callers that read
+   *   the notes themselves)
+   * - previewFor: a test for the notes that get a preview, for a list that shows one folder
+   * - limit: at most this many notes, the newest
+   * A vault that cannot be read is an error, not an empty list. A folder or note that cannot be read
+   * inside it is skipped.
    */
-  async listNotes(
-    vaultRoot: string
-  ): Promise<Result<Array<{ path: string; title: string; preview: string; modified: number; hasImage?: boolean | undefined; imageSrc?: string | undefined }>>> {
-    try {
-      const results: Array<{ path: string; title: string; preview: string; modified: number; hasImage?: boolean | undefined; imageSrc?: string | undefined }> = [];
+  async listNotes(vaultRoot: string, options: ListNotesOptions = {}): Promise<Result<ScannedNote[]>> {
+    const wantPreview = options.previews !== false;
+    const results: ScannedNote[] = [];
 
-      const scan = async (currentDir: string, relPrefix = ''): Promise<void> => {
-        const entries = await fs.promises.readdir(currentDir, { withFileTypes: true });
-        for (const entry of entries) {
-          if (entry.name.startsWith('.') || entry.name.toLowerCase() === 'attachments') {
-            continue;
+    const scan = async (currentDir: string, relPrefix: string, isRoot: boolean): Promise<Result<void>> => {
+      let entries: fs.Dirent[];
+      try {
+        entries = await fs.promises.readdir(currentDir, { withFileTypes: true });
+      } catch (error: any) {
+        if (!isRoot) return ok(undefined); // a folder that cannot be read is skipped
+        return error?.code === 'ENOENT'
+          ? err({ kind: 'notFound' })
+          : err({ kind: 'unexpected', message: error?.message ?? 'Failed to read the vault' });
+      }
+      for (const entry of entries) {
+        if (entry.name.startsWith('.') || entry.name.toLowerCase() === 'attachments') {
+          continue;
+        }
+        const fullPath = path.join(currentDir, entry.name);
+        const relPath = relPrefix ? `${relPrefix}/${entry.name}` : entry.name;
+
+        if (entry.isDirectory()) {
+          await scan(fullPath, relPath, false);
+        } else if (entry.isFile() && entry.name.endsWith('.md')) {
+          let stat: fs.Stats;
+          try {
+            stat = await fs.promises.stat(fullPath);
+          } catch {
+            continue; // removed meanwhile
           }
-          const fullPath = path.join(currentDir, entry.name);
-          const relPath = relPrefix ? `${relPrefix}/${entry.name}` : entry.name;
-
-          if (entry.isDirectory()) {
-            await scan(fullPath, relPath);
-          } else if (entry.isFile() && entry.name.endsWith('.md')) {
-            const stat = await fs.promises.stat(fullPath);
-            const title = entry.name.slice(0, -3);
-            let preview = '';
-            let imageSrc: string | undefined = undefined;
-            let hasImage = false;
-            try {
-              const text = await fs.promises.readFile(fullPath, 'utf8');
-              const summary = extractNotePreviewAndImage(text);
+          let preview = '';
+          let imageSrc: string | undefined = undefined;
+          let hasImage = false;
+          if (wantPreview && (!options.previewFor || options.previewFor(relPath))) {
+            const head = await readStart(fullPath, PREVIEW_BYTES);
+            if (head !== null) {
+              const summary = extractNotePreviewAndImage(head);
               preview = summary.preview;
               imageSrc = summary.imageSrc;
               hasImage = summary.hasImage;
-            } catch {
-              // fallback if reading fails
             }
-
-            results.push({
-              path: relPath,
-              title,
-              preview,
-              hasImage,
-              imageSrc,
-              modified: stat.mtimeMs
-            });
           }
+          results.push({
+            path: relPath,
+            title: entry.name.slice(0, -3),
+            preview,
+            hasImage,
+            imageSrc,
+            modified: stat.mtimeMs
+          });
         }
-      };
+      }
+      return ok(undefined);
+    };
 
-      await scan(vaultRoot);
-      results.sort((a, b) => b.modified - a.modified);
-      return ok(results);
-    } catch (error: any) {
-      return ok([]);
-    }
+    const scanned = await scan(vaultRoot, '', true);
+    if (!scanned.ok) return scanned;
+
+    results.sort((a, b) => b.modified - a.modified);
+    return ok(options.limit !== undefined ? results.slice(0, options.limit) : results);
   }
 }
 
+/** How much of the start of a note is read for its preview and first image */
+export const PREVIEW_BYTES = 8 * 1024;
+
+export interface ScannedNote {
+  path: string;
+  title: string;
+  preview: string;
+  modified: number;
+  hasImage?: boolean | undefined;
+  imageSrc?: string | undefined;
+}
+
+export interface ListNotesOptions {
+  /** Read the start of each note for a preview (default). False reads no note at all. */
+  previews?: boolean;
+  /** Only the notes this returns true for get a preview */
+  previewFor?: (relPath: string) => boolean;
+  /** At most this many notes, the newest */
+  limit?: number;
+}
+
+/** The first bytes of a file as text, or null when it cannot be read */
+async function readStart(fullPath: string, bytes: number): Promise<string | null> {
+  let handle: fs.promises.FileHandle | undefined;
+  try {
+    handle = await fs.promises.open(fullPath, 'r');
+    const buffer = Buffer.alloc(bytes);
+    const { bytesRead } = await handle.read(buffer, 0, bytes, 0);
+    return buffer.subarray(0, bytesRead).toString('utf8');
+  } catch {
+    return null;
+  } finally {
+    await handle?.close();
+  }
+}

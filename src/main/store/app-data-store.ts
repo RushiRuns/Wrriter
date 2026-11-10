@@ -3,6 +3,43 @@ import * as path from 'path';
 import { SafeWriter } from '../services/safe-writer';
 import { Result, ok, err } from '../../shared/result';
 import type { TabHistory } from '../../shared/domain/tab-history';
+import { DEFAULT_WINDOW_SIZE, SIDEBAR_WIDTH_LIMITS, LIST_WIDTH_LIMITS } from '../../shared/domain/layout';
+
+/**
+ * The version of each file Wrriter keeps in its data folder (SCHEMA.md, Format Versions). A file with
+ * no version was written before versions were checked and is read as version 1. A file from a newer
+ * version is read as far as it can be and is never overwritten.
+ */
+export const FILE_FORMAT_VERSION = 1;
+
+/** One step per version: MIGRATIONS[n] turns the data of version n into the data of version n + 1 */
+export type Migration = (data: Record<string, unknown>) => Record<string, unknown>;
+export const MIGRATIONS: Readonly<Record<string, readonly Migration[]>> = {
+  // Version 1 is the first version of every file, so there is nothing to migrate yet.
+  // The first change to a format adds its step here, with a test.
+};
+
+/** Brings data read from a file of an older version up to the current one, one version at a time */
+export function migrateData(
+  kind: string,
+  data: Record<string, unknown>,
+  fromVersion: number,
+  currentVersion = FILE_FORMAT_VERSION,
+  migrations: Readonly<Record<string, readonly Migration[]>> = MIGRATIONS
+): Record<string, unknown> {
+  let result = data;
+  for (let version = fromVersion; version < currentVersion; version++) {
+    const step = migrations[kind]?.[version - 1];
+    if (step) result = step(result);
+  }
+  return result;
+}
+
+export type JsonFileRead =
+  | { status: 'missing' }
+  | { status: 'corrupt' }
+  | { status: 'newer'; version: number; data: Record<string, unknown> }
+  | { status: 'ok'; version: number; data: Record<string, unknown> };
 
 export interface KnownVault {
   id: string;
@@ -67,11 +104,11 @@ export interface WindowState {
 }
 
 export const DEFAULT_WINDOW_STATE: WindowState = {
-  width: 1200,
-  height: 800,
+  width: DEFAULT_WINDOW_SIZE.width,
+  height: DEFAULT_WINDOW_SIZE.height,
   isMaximized: false,
-  sidebarWidth: 248,
-  listWidth: 320
+  sidebarWidth: SIDEBAR_WIDTH_LIMITS.default,
+  listWidth: LIST_WIDTH_LIMITS.default
 };
 
 export interface CaptureWindowState {
@@ -104,6 +141,8 @@ export interface FirstPaintState {
 export class AppDataStore {
   private readonly appDataDir: string;
   private readonly safeWriter: SafeWriter;
+  /** Damaged files already set aside in this run: a file is copied and logged once, not at every read */
+  private readonly setAsideFiles = new Set<string>();
 
   constructor(appDataDir: string, safeWriter: SafeWriter = new SafeWriter()) {
     this.appDataDir = appDataDir;
@@ -118,116 +157,177 @@ export class AppDataStore {
     return this.appDataDir;
   }
 
-  // --- Vaults List ---
-  async getVaults(): Promise<KnownVault[]> {
-    const file = path.join(this.appDataDir, 'vaults.json');
+  /**
+   * Adds a line to logs/app.log (Settings, Open log folder): what happened to the files Wrriter keeps,
+   * such as a damaged file that was set aside. Never throws: a missing log must not matter to the user.
+   */
+  async writeLog(text: string): Promise<void> {
     try {
-      if (!fs.existsSync(file)) return [];
-      const content = await fs.promises.readFile(file, 'utf8');
-      const parsed = JSON.parse(content);
-      return parsed.vaults ?? [];
+      await fs.promises.mkdir(this.getLogsDir(), { recursive: true });
+      await fs.promises.appendFile(path.join(this.getLogsDir(), 'app.log'), `${new Date().toISOString()} ${text}\n`);
     } catch {
-      return [];
+      // Not written; nothing else depends on it
     }
   }
 
-  async saveVaults(vaults: KnownVault[]): Promise<Result<void>> {
-    const file = path.join(this.appDataDir, 'vaults.json');
-    await fs.promises.mkdir(this.appDataDir, { recursive: true });
-    const payload = JSON.stringify({ version: 1, vaults }, null, 2);
-    const res = await this.safeWriter.write(this.appDataDir, 'vaults.json', payload);
+  /**
+   * Reads a JSON file of the data folder and says what it found, with the version it has.
+   * A file that cannot be read (damaged) is copied beside itself as <name>.corrupt-<time> and a line goes
+   * to the log, so the next save, which writes a new file, never destroys the only copy.
+   */
+  async readJsonFile(file: string, kind: string): Promise<JsonFileRead> {
+    let content: string;
+    try {
+      content = await fs.promises.readFile(file, 'utf8');
+    } catch (error: any) {
+      if (error?.code === 'ENOENT') return { status: 'missing' };
+      await this.setAside(file, kind, `could not be read (${error?.code ?? error?.message ?? 'unknown error'})`);
+      return { status: 'corrupt' };
+    }
+
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(content);
+    } catch {
+      await this.setAside(file, kind, 'is not valid JSON');
+      return { status: 'corrupt' };
+    }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      await this.setAside(file, kind, 'does not hold an object');
+      return { status: 'corrupt' };
+    }
+
+    const record = parsed as Record<string, unknown>;
+    // No version means the file was written before versions were checked: version 1
+    const version = typeof record['version'] === 'number' ? (record['version'] as number) : 1;
+    if (version > FILE_FORMAT_VERSION) {
+      return { status: 'newer', version, data: record };
+    }
+    return { status: 'ok', version, data: migrateData(kind, record, version) };
+  }
+
+  private async setAside(file: string, kind: string, reason: string): Promise<void> {
+    if (this.setAsideFiles.has(file)) return;
+    this.setAsideFiles.add(file);
+    const copy = `${file}.corrupt-${Date.now()}`;
+    try {
+      await fs.promises.copyFile(file, copy);
+      await this.writeLog(`${path.basename(file)} ${reason}; the damaged file was kept as ${path.basename(copy)} and Wrriter started with its defaults (${kind})`);
+    } catch {
+      await this.writeLog(`${path.basename(file)} ${reason}; it could not be copied aside (${kind})`);
+    }
+  }
+
+  /**
+   * Whether the file may be written: not when it is from a newer version of Wrriter (an older Wrriter
+   * must not overwrite what a newer one saved).
+   */
+  private async checkWritable(file: string, kind: string): Promise<Result<void>> {
+    const read = await this.readFileVersion(file);
+    if (read !== null && read > FILE_FORMAT_VERSION) {
+      await this.writeLog(`${path.basename(file)} is from a newer version of Wrriter (version ${read}); it was not overwritten (${kind})`);
+      return err({
+        kind: 'ruleViolation',
+        rule: `${path.basename(file)} was saved by a newer version of Wrriter and is left as it is`
+      });
+    }
+    return ok(undefined);
+  }
+
+  private async readFileVersion(file: string): Promise<number | null> {
+    try {
+      const parsed = JSON.parse(await fs.promises.readFile(file, 'utf8'));
+      return typeof parsed?.version === 'number' ? parsed.version : 1;
+    } catch {
+      return null;
+    }
+  }
+
+  private async writeJson(dir: string, name: string, kind: string, payload: unknown): Promise<Result<void>> {
+    await fs.promises.mkdir(dir, { recursive: true });
+    const writable = await this.checkWritable(path.join(dir, name), kind);
+    if (!writable.ok) return writable;
+    const res = await this.safeWriter.write(dir, name, JSON.stringify(payload, null, 2));
+    // A new file now stands where the damaged one was
+    this.setAsideFiles.delete(path.join(dir, name));
     if (!res.ok) return res;
     return ok(undefined);
   }
 
+  // --- Vaults List ---
+  async getVaults(): Promise<KnownVault[]> {
+    const read = await this.readJsonFile(path.join(this.appDataDir, 'vaults.json'), 'vaults');
+    if (read.status !== 'ok' && read.status !== 'newer') return [];
+    const vaults = read.data['vaults'];
+    return Array.isArray(vaults) ? (vaults as KnownVault[]) : [];
+  }
+
+  async saveVaults(vaults: KnownVault[]): Promise<Result<void>> {
+    return this.writeJson(this.appDataDir, 'vaults.json', 'vaults', { version: FILE_FORMAT_VERSION, vaults });
+  }
+
   // --- Settings ---
   async getSettings(): Promise<AppSettings> {
-    const file = path.join(this.appDataDir, 'settings.json');
-    try {
-      if (!fs.existsSync(file)) return { ...DEFAULT_APP_SETTINGS };
-      const content = await fs.promises.readFile(file, 'utf8');
-      const parsed = JSON.parse(content);
-      return { ...DEFAULT_APP_SETTINGS, ...(parsed.settings ?? {}) };
-    } catch {
-      return { ...DEFAULT_APP_SETTINGS };
-    }
+    const read = await this.readJsonFile(path.join(this.appDataDir, 'settings.json'), 'settings');
+    if (read.status !== 'ok' && read.status !== 'newer') return { ...DEFAULT_APP_SETTINGS };
+    const settings = read.data['settings'];
+    return { ...DEFAULT_APP_SETTINGS, ...(settings && typeof settings === 'object' ? (settings as object) : {}) };
   }
 
   async saveSettings(settings: Partial<AppSettings>): Promise<Result<AppSettings>> {
     const current = await this.getSettings();
     const updated = { ...current, ...settings };
-    await fs.promises.mkdir(this.appDataDir, { recursive: true });
-    const payload = JSON.stringify({ version: 1, settings: updated }, null, 2);
-    const res = await this.safeWriter.write(this.appDataDir, 'settings.json', payload);
+    const res = await this.writeJson(this.appDataDir, 'settings.json', 'settings', {
+      version: FILE_FORMAT_VERSION,
+      settings: updated
+    });
     if (!res.ok) return res;
     return ok(updated);
   }
 
   // --- Window State ---
   async getWindowState(): Promise<WindowState> {
-    const file = path.join(this.appDataDir, 'window-state.json');
-    try {
-      if (!fs.existsSync(file)) return { ...DEFAULT_WINDOW_STATE };
-      const content = await fs.promises.readFile(file, 'utf8');
-      const parsed = JSON.parse(content);
-      return { ...DEFAULT_WINDOW_STATE, ...(parsed.windowState ?? {}) };
-    } catch {
-      return { ...DEFAULT_WINDOW_STATE };
-    }
+    const read = await this.readJsonFile(path.join(this.appDataDir, 'window-state.json'), 'window-state');
+    if (read.status !== 'ok' && read.status !== 'newer') return { ...DEFAULT_WINDOW_STATE };
+    const state = read.data['windowState'];
+    return { ...DEFAULT_WINDOW_STATE, ...(state && typeof state === 'object' ? (state as object) : {}) };
   }
 
   async saveWindowState(state: WindowState): Promise<Result<void>> {
-    await fs.promises.mkdir(this.appDataDir, { recursive: true });
-    const payload = JSON.stringify({ version: 1, windowState: state }, null, 2);
-    const res = await this.safeWriter.write(this.appDataDir, 'window-state.json', payload);
-    if (!res.ok) return res;
-    return ok(undefined);
+    return this.writeJson(this.appDataDir, 'window-state.json', 'window-state', {
+      version: FILE_FORMAT_VERSION,
+      windowState: state
+    });
   }
 
   // --- Capture Window State ---
   async getCaptureWindowState(): Promise<CaptureWindowState> {
-    const file = path.join(this.appDataDir, 'capture-window-state.json');
-    try {
-      if (!fs.existsSync(file)) {
-        return { ...DEFAULT_CAPTURE_WINDOW_STATE };
-      }
-      const data = await fs.promises.readFile(file, 'utf8');
-      const parsed = JSON.parse(data);
-      return {
-        ...DEFAULT_CAPTURE_WINDOW_STATE,
-        ...(parsed.captureWindowState ?? parsed ?? {})
-      };
-    } catch {
-      return { ...DEFAULT_CAPTURE_WINDOW_STATE };
-    }
+    const read = await this.readJsonFile(path.join(this.appDataDir, 'capture-window-state.json'), 'capture-window-state');
+    if (read.status !== 'ok' && read.status !== 'newer') return { ...DEFAULT_CAPTURE_WINDOW_STATE };
+    const state = read.data['captureWindowState'] ?? read.data;
+    return { ...DEFAULT_CAPTURE_WINDOW_STATE, ...(state && typeof state === 'object' ? (state as object) : {}) };
   }
 
   async saveCaptureWindowState(state: CaptureWindowState): Promise<Result<void>> {
-    await fs.promises.mkdir(this.appDataDir, { recursive: true });
-    const payload = JSON.stringify({ version: 1, captureWindowState: state }, null, 2);
-    const res = await this.safeWriter.write(this.appDataDir, 'capture-window-state.json', payload);
-    if (!res.ok) return res;
-    return ok(undefined);
+    return this.writeJson(this.appDataDir, 'capture-window-state.json', 'capture-window-state', {
+      version: FILE_FORMAT_VERSION,
+      captureWindowState: state
+    });
   }
 
   // --- First Paint Cache ---
   async getFirstPaintState(vaultId: string): Promise<FirstPaintState | null> {
-    const file = path.join(this.appDataDir, 'first-paint', `${vaultId}.json`);
-    try {
-      if (!fs.existsSync(file)) return null;
-      const content = await fs.promises.readFile(file, 'utf8');
-      return JSON.parse(content);
-    } catch {
-      return null;
-    }
+    const read = await this.readJsonFile(path.join(this.appDataDir, 'first-paint', `${vaultId}.json`), 'first-paint');
+    if (read.status !== 'ok' && read.status !== 'newer') return null;
+    const { version: _version, ...state } = read.data;
+    void _version;
+    return state as unknown as FirstPaintState;
   }
 
   async saveFirstPaintState(vaultId: string, state: FirstPaintState): Promise<Result<void>> {
-    const dir = path.join(this.appDataDir, 'first-paint');
-    await fs.promises.mkdir(dir, { recursive: true });
-    const payload = JSON.stringify(state, null, 2);
-    const res = await this.safeWriter.write(dir, `${vaultId}.json`, payload);
-    if (!res.ok) return res;
-    return ok(undefined);
+    return this.writeJson(path.join(this.appDataDir, 'first-paint'), `${vaultId}.json`, 'first-paint', {
+      version: FILE_FORMAT_VERSION,
+      ...state
+    });
   }
 }

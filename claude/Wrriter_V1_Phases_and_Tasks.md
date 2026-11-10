@@ -11,7 +11,7 @@
 
 **What this file is.** Features 7 asks for every Version 1 feature to be assigned to a milestone and approved by Krishna before M1 starts (ARCHITECTURE.md, Open before M1, item 8). This file is that list, drafted from the guide table in the versions doc, Features 1 to 9, the UI hand-off and the governance set. Antigravity checks it against those docs and reports anything missing or misplaced. Once Krishna approves it, it replaces the Milestone column in UTILITIES.md.
 
-**Status.** Nothing is ticked. No code exists yet. The governance set was drafted on 25 Oct 2026 and has not been validated.
+**Status.** Version 1 is built and audited against this list in `bug-report-v1-checklist-audit.md`; a line is ticked when it is done and tested. The governance set was drafted on 25 Oct 2026 and has been checked against the code since.
 
 **The five checks** from the session template in SYSTEM.md hold for every task:
 

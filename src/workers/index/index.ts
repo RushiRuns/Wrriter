@@ -25,6 +25,11 @@ export interface IndexWorkerSearchPayload {
   readonly limit?: number | undefined;
 }
 
+export interface IndexWorkerSnippetsPayload {
+  readonly query: string;
+  readonly paths: readonly string[];
+}
+
 export type IndexWorkerIncomingMessage =
   | { id: string; type: 'init'; payload: IndexWorkerInitPayload }
   | { id: string; type: 'reindex'; payload?: { activeFolder?: string } }
@@ -35,6 +40,7 @@ export type IndexWorkerIncomingMessage =
   | { id: string; type: 'query.getFolderCounts'; payload?: Record<string, never> }
   | { id: string; type: 'query.getTitleList'; payload?: Record<string, never> }
   | { id: string; type: 'query.search'; payload: IndexWorkerSearchPayload }
+  | { id: string; type: 'query.snippets'; payload: IndexWorkerSnippetsPayload }
   | { id: string; type: 'query.getStatus'; payload?: Record<string, never> }
   | { id: string; type: 'query.getStatuses'; payload?: Record<string, never> }
   | { id: string; type: 'query.getTags'; payload?: Record<string, never> }
@@ -172,8 +178,22 @@ export class IndexWorkerCore {
             this.postMessage({ id, ok: false, error: 'Index worker not initialized' });
             return;
           }
-          const results = this.db.search(msg.payload.query, msg.payload.limit);
+          // No snippets here: the window asks for those of the rows it shows (query.snippets)
+          const results = this.db.search({
+            query: msg.payload.query,
+            ...(msg.payload.limit !== undefined ? { limit: msg.payload.limit } : {}),
+            withSnippets: false
+          });
           this.postMessage({ id, ok: true, data: results });
+          return;
+        }
+
+        case 'query.snippets': {
+          if (!this.db) {
+            this.postMessage({ id, ok: false, error: 'Index worker not initialized' });
+            return;
+          }
+          this.postMessage({ id, ok: true, data: this.db.getSnippets(msg.payload.query, msg.payload.paths) });
           return;
         }
 

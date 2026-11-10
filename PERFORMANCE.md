@@ -4,7 +4,7 @@
 > These targets are rejection criteria. A change that breaks one is redesigned before it ships.
 > The source is Features 9. This file is the working copy Antigravity measures against. If the two ever differ, Features 9 wins and this file is fixed.
 
-**Status of the numbers.** Every number below is a starting value from Features 9. None has been measured yet. M1 builds the benchmark harness right after the day-one check and records the first numbers on the reference machine. The numbers are tuned once with Krishna after that first measurement. From then on a number changes only by Krishna's decision. Antigravity never loosens one on its own: it reports the measured number, the cause and the options.
+**Status of the numbers.** Every number below began as a starting value from Features 9. The first measurements on the reference machine are recorded under "Measured Baselines"; the rows not measured yet say so where they appear. A number changes only by Krishna's decision. Antigravity never loosens one on its own: it reports the measured number, the cause and the options.
 
 ---
 

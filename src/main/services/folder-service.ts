@@ -1,7 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { Result, ok, err } from '../../shared/result';
-import { isValidFileName, isIgnoredDotPath, isAttachmentsFolder, getFileNameValidationError } from '../../shared/domain/names';
+import { isValidFolderName, isIgnoredDotPath, isAttachmentsFolder, getFolderNameValidationError, getPathLengthError } from '../../shared/domain/names';
 import { resolveInsideVault } from './vault-reader';
 import { sendToRecycleBin } from '../platform/recycle-bin';
 import type { FolderNode } from '../../shared/ipc/contracts';
@@ -123,7 +123,7 @@ export class FolderService {
     const normalizedRel = folderRelPath.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
     const segments = normalizedRel.split('/');
     for (const seg of segments) {
-      const segErr = getFileNameValidationError(seg);
+      const segErr = getFolderNameValidationError(seg);
       if (segErr) {
         return err({
           kind: 'validation',
@@ -136,6 +136,9 @@ export class FolderService {
 
     const resolved = resolveInsideVault(vaultRoot, normalizedRel);
     if (!resolved.ok) return resolved;
+
+    const tooLong = getPathLengthError(resolved.value);
+    if (tooLong) return err({ kind: 'validation', field: 'name', reason: tooLong });
 
     try {
       if (fs.existsSync(resolved.value)) {
@@ -170,7 +173,7 @@ export class FolderService {
 
     const segments = normalizedNew.split('/');
     for (const seg of segments) {
-      const segErr = getFileNameValidationError(seg);
+      const segErr = getFolderNameValidationError(seg);
       if (segErr) {
         return err({
           kind: 'validation',
@@ -186,6 +189,9 @@ export class FolderService {
 
     const resolvedNew = resolveInsideVault(vaultRoot, normalizedNew);
     if (!resolvedNew.ok) return resolvedNew;
+
+    const newTooLong = getPathLengthError(resolvedNew.value);
+    if (newTooLong) return err({ kind: 'validation', field: 'newPath', reason: newTooLong });
 
     if (!fs.existsSync(resolvedOld.value)) {
       return err({ kind: 'notFound' });

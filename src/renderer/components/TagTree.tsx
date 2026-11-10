@@ -246,7 +246,9 @@ export const TagTree: React.FC<TagTreeProps> = ({
     const hasChildren = node.children.length > 0;
     const isExpanded = expandedTags.has(node.normalizedTag);
     const isSelected = selectedTag !== null && normalizeTag(selectedTag) === node.normalizedTag;
-    const displayCount = node.count > 0 ? node.count : node.totalCount;
+    // The different notes under the tag, children included, whether or not it has notes of its own
+    // (it is what clicking the tag lists)
+    const displayCount = node.totalCount;
 
     return (
       <React.Fragment key={node.normalizedTag}>

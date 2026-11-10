@@ -3655,3 +3655,25 @@
 
 
 
+
+/* ==========================================================================
+   Folder opening (Features 8): the folders inside a folder ease in at Base 180 ms.
+   Opacity and a short slide only, so nothing is re-laid-out while it plays.
+   ========================================================================== */
+@keyframes wr-folder-open {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.ftree-children {
+  animation: wr-folder-open var(--t-base) var(--ease-arrive);
+}
+
+/* Every list swap and delete collapse in the note list is done in JavaScript (motion/list-motion.ts),
+   which stands still under reduced motion by itself. */

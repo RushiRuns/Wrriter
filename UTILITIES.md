@@ -4,7 +4,7 @@
 > If it is not here, it does not exist yet. If it is here, use it. Do not write a second one.
 > Updated at the end of every session that creates something reusable (DONE.md section 8).
 
-**Status: empty.** No code is written yet. The tables show the shape and the planned entries, taken from Features 1 to 9, the versions doc and the UI hand-off. A planned entry is a promise of where something will live, not code that exists. Mark an entry **Built** only when it is merged and tested.
+**Status: in use.** The tables show the shape of the shared pieces. An entry is marked **Built** only when it is merged and tested; **Planned** entries are a promise of where something will live, not code that exists.
 
 The Milestone column follows the guide table in the versions doc. The milestone list Antigravity sends Krishna before M1 replaces it once approved.
 

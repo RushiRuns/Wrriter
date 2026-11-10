@@ -6,7 +6,7 @@ import { IndexClient } from './index-client';
 import { VaultReader } from './vault-reader';
 import { SafeWriter } from './safe-writer';
 import { parseFrontmatter, updateFrontmatter } from '../../shared/domain/frontmatter';
-import { renameTagInList, cleanTag, isValidTag, normalizeTag, type TagCountItem } from '../../shared/domain/tags';
+import { renameTagInList, rollUpTagCounts, cleanTag, isValidTag, normalizeTag, type TagCountItem } from '../../shared/domain/tags';
 import type { IndexTagCount } from '../../shared/ipc/contracts';
 
 export interface TagServiceOptions {
@@ -45,23 +45,26 @@ export class TagService {
   }
 
   /**
-   * Retrieves all unique tags with their exact note count.
-   * Reads from index worker if available, falling back to disk frontmatter parsing.
+   * Retrieves every tag, and every parent of a tag, with the notes tagged exactly so (count) and the
+   * different notes under it, children included (total).
+   * The index is the source. When it answers, its answer is used as it is, also when it is empty (a
+   * vault with no tags, or an index still being built, which tells the window when it has more).
+   * The notes are read from disk only when there is no index to ask, or it failed.
    */
   async getTagsWithCounts(vaultRoot: string): Promise<Result<readonly IndexTagCount[]>> {
     if (this.indexClient) {
       const res = await this.indexClient.getTagCounts();
-      if (res.ok && res.value.length > 0) {
+      if (res.ok) {
         return res;
       }
     }
 
-    // Disk fallback: sort notes chronologically (oldest first) to ensure the first spelling used is captured
-    const scanRes = await this.vaultReader.listNotes(vaultRoot);
+    // Disk fallback: oldest notes first, so the first spelling used is the one that is kept
+    const scanRes = await this.vaultReader.listNotes(vaultRoot, { previews: false });
     if (!scanRes.ok) return scanRes;
 
     const sortedNotes = scanRes.value.slice().sort((a, b) => a.modified - b.modified);
-    const countMap = new Map<string, { tag: string; count: number }>();
+    const rows: Array<{ note: string; tag: string }> = [];
 
     for (const note of sortedNotes) {
       const noteRes = await this.vaultReader.read(vaultRoot, note.path);
@@ -70,27 +73,10 @@ export class TagService {
       const fm = parseFrontmatter(noteRes.value.text);
       if (!fm.hasFrontmatter || fm.isBroken || fm.tags.length === 0) continue;
 
-      const seenInNote = new Set<string>();
-      for (const rawTag of fm.tags) {
-        const cleaned = cleanTag(rawTag);
-        if (!cleaned || !isValidTag(cleaned)) continue;
-        const norm = normalizeTag(cleaned);
-        if (seenInNote.has(norm)) continue;
-        seenInNote.add(norm);
-
-        const existing = countMap.get(norm);
-        if (existing) {
-          existing.count += 1;
-        } else {
-          countMap.set(norm, { tag: cleaned, count: 1 });
-        }
-      }
+      for (const rawTag of fm.tags) rows.push({ note: note.path, tag: rawTag });
     }
 
-    const items: IndexTagCount[] = Array.from(countMap.values())
-      .sort((a, b) => a.tag.localeCompare(b.tag, undefined, { sensitivity: 'base' }));
-
-    return ok(items);
+    return ok(rollUpTagCounts(rows));
   }
 
   /**
@@ -118,7 +104,7 @@ export class TagService {
     }
 
     // Disk fallback
-    const scanRes = await this.vaultReader.listNotes(vaultRoot);
+    const scanRes = await this.vaultReader.listNotes(vaultRoot, { previews: false });
     if (!scanRes.ok) return [];
 
     const normTarget = normalizeTag(tag);

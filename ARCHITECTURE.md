@@ -304,6 +304,7 @@ Each of these is a thin adapter in `src/main/platform/` behind an interface, cal
 - One frameless window with the corners Windows draws (ADR-W06). A 40 px toolbar, always visible, across three panes: sidebar toggle, back and forward, the note name field, new note, the three window buttons.
 - First pane 248 px: six tiles, three to a row (Archive and Trash wait on hand-off decision 4), folders, the vault button and the settings gear.
 - Notes pane 320 px. The editor pane takes the rest.
+- Pane limits (approved by Krishna, 10 Nov 2026, kept in `src/shared/domain/layout.ts`): first pane 180 to 400 px, notes pane 240 to 500 px, smallest window 800 x 600. The window opens at 1440 x 900 (UI hand-off section 13), and never larger than 90% of the screen it opens on. A saved size is kept.
 - The note fills the editor pane with the Note margin setting each side (16 to 96 px, default 24), no width cap at any size, and a 360 px floor below which the pane scrolls sideways.
 - Tabs sit in a 32 px strip along the bottom of the editor pane. There is no bottom status bar and there are no auto-hiding bars.
 - The toolbar toggle hides the first pane. Ctrl+backslash hides both navigation panes.

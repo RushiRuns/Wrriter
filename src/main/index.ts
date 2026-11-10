@@ -58,6 +58,8 @@ const linkService = new LinkService({
 const vaultService = new VaultService({
   appDataStore,
   safeWriter,
+  // Where Windows says Documents is (it moves when OneDrive redirects it), not the home folder + Documents
+  suggestedDocsDir: app.getPath('documents'),
   // WindowService only wires this callback itself when it builds its own VaultService. This one
   // is passed in, so without the callback a vault opened or switched here never reached the main
   // process. WindowService is created below; the callback only runs later, once it exists.

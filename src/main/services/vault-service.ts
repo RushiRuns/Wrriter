@@ -76,6 +76,80 @@ export function checkVaultContainment(
   return ok(undefined);
 }
 
+/** How many levels of folders below a candidate are looked at for a vault, and how many folders at most */
+const VAULT_SCAN_DEPTH = 4;
+const VAULT_SCAN_MAX_FOLDERS = 2000;
+
+const hasVaultMarker = async (dir: string): Promise<boolean> => {
+  try {
+    await fs.promises.access(path.join(dir, '.wrriter', 'vault.json'));
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * A folder is refused when it is inside a vault or holds one, judged by the folders themselves
+ * (.wrriter/vault.json), not only by the vaults this copy of Wrriter knows. A vault opened by another
+ * copy, or one that was removed from the list, is still a vault.
+ * - Inside: any folder above it has the marker.
+ * - Holds: a folder below it (to four levels, at most 2,000 folders looked at, not dot folders or
+ *   attachments) has the marker.
+ * The folder itself having the marker is fine: that is opening a vault again.
+ */
+export async function checkVaultMarkersOnDisk(candidatePath: string): Promise<Result<void>> {
+  const candidate = path.resolve(candidatePath);
+
+  // Above
+  let parent = path.dirname(candidate);
+  while (parent && parent !== path.dirname(parent)) {
+    if (await hasVaultMarker(parent)) {
+      return err({
+        kind: 'ruleViolation',
+        rule: `Cannot open folder: "${path.basename(candidate)}" is inside an existing vault ("${path.basename(parent)}"). Nested vaults are not permitted.`
+      });
+    }
+    parent = path.dirname(parent);
+  }
+  if (parent && (await hasVaultMarker(parent))) {
+    return err({
+      kind: 'ruleViolation',
+      rule: `Cannot open folder: "${path.basename(candidate)}" is inside an existing vault. Nested vaults are not permitted.`
+    });
+  }
+
+  // Below
+  let looked = 0;
+  let level: string[] = [candidate];
+  for (let depth = 0; depth < VAULT_SCAN_DEPTH && level.length > 0; depth++) {
+    const next: string[] = [];
+    for (const dir of level) {
+      let entries: fs.Dirent[];
+      try {
+        entries = await fs.promises.readdir(dir, { withFileTypes: true });
+      } catch {
+        continue;
+      }
+      for (const entry of entries) {
+        if (!entry.isDirectory()) continue;
+        if (entry.name.startsWith('.') || entry.name.toLowerCase() === 'attachments') continue;
+        if (++looked > VAULT_SCAN_MAX_FOLDERS) return ok(undefined);
+        const sub = path.join(dir, entry.name);
+        if (await hasVaultMarker(sub)) {
+          return err({
+            kind: 'ruleViolation',
+            rule: `Cannot open folder: "${path.basename(candidate)}" contains an existing vault ("${entry.name}"). Containing vaults are not permitted.`
+          });
+        }
+        next.push(sub);
+      }
+    }
+    level = next;
+  }
+  return ok(undefined);
+}
+
 export class VaultService {
   private readonly appDataStore: AppDataStore;
   private readonly safeWriter: SafeWriter;
@@ -108,7 +182,18 @@ export class VaultService {
     const vaults = await this.appDataStore.getVaults();
     if (vaults.length > 0) {
       const sorted = vaults.slice().sort((a, b) => b.lastOpenedAt - a.lastOpenedAt);
-      const available = sorted.find((v) => fs.existsSync(v.path));
+      let available: KnownVault | undefined;
+      for (const v of sorted) {
+        // Asked of the disk without blocking: this runs while the window is being made
+        const exists = await fs.promises.access(v.path).then(
+          () => true,
+          () => false
+        );
+        if (exists) {
+          available = v;
+          break;
+        }
+      }
       this.activeVaultId = available ? available.id : (sorted[0]?.id ?? null);
     } else {
       this.activeVaultId = null;
@@ -193,6 +278,12 @@ export class VaultService {
     );
     if (!containmentCheck.ok) {
       return containmentCheck;
+    }
+
+    // Also by the folders themselves: a vault this copy does not list is still a vault
+    const markerCheck = await checkVaultMarkersOnDisk(normalizedPath);
+    if (!markerCheck.ok) {
+      return markerCheck;
     }
 
     // 3. Ensure .wrriter/vault.json exists with UUID v4

@@ -1,3 +1,4 @@
+import { MIN_WINDOW_SIZE } from '../../shared/domain/layout';
 import { BrowserWindow, type BrowserWindowConstructorOptions, session, shell } from 'electron';
 import { join } from 'path';
 
@@ -67,8 +68,8 @@ export function createSecureWindow(options: WindowFactoryOptions): BrowserWindow
   const windowOptions: BrowserWindowConstructorOptions = {
     width: options.width ?? 1200,
     height: options.height ?? 800,
-    minWidth: options.minWidth ?? 800,
-    minHeight: options.minHeight ?? 600,
+    minWidth: options.minWidth ?? MIN_WINDOW_SIZE.width,
+    minHeight: options.minHeight ?? MIN_WINDOW_SIZE.height,
     ...(options.x !== undefined ? { x: options.x } : {}),
     ...(options.y !== undefined ? { y: options.y } : {}),
     frame: false,

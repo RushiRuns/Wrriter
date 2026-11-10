@@ -1,4 +1,6 @@
-import { BrowserWindow, nativeTheme, Menu, MenuItem, shell, nativeImage } from 'electron';
+import { folderOnScreen } from './first-index-folder';
+import { BrowserWindow, nativeTheme, Menu, MenuItem, shell, nativeImage, screen } from 'electron';
+import { MIN_WINDOW_SIZE, MAX_SCREEN_FRACTION } from '../../shared/domain/layout';
 import * as path from 'path';
 import * as os from 'os';
 import * as fs from 'fs';
@@ -270,6 +272,32 @@ export class WindowService {
   }
 
   /**
+   * The size the window opens at: the saved one, or the default 1440 x 900 of the UI hand-off, and
+   * never more than 90% of the screen it opens on, so the default still fits a small laptop.
+   */
+  private fitToScreen(state: WindowState): WindowState {
+    try {
+      const { width, height } = screen.getPrimaryDisplay().workAreaSize;
+      return {
+        ...state,
+        width: Math.min(state.width, Math.floor(width * MAX_SCREEN_FRACTION)),
+        height: Math.min(state.height, Math.floor(height * MAX_SCREEN_FRACTION))
+      };
+    } catch {
+      return state;
+    }
+  }
+
+  /** Works out the active vault and loads its cached first-paint state */
+  private async loadActiveVaultState(): Promise<void> {
+    await this.vaultService.initialize();
+    const vaults = await this.appDataStore.getVaults();
+    const activeId = this.vaultService.getActiveVaultId();
+    this.activeVault = activeId ? (vaults.find((v) => v.id === activeId) ?? null) : null;
+    this.firstPaintState = this.activeVault ? await this.appDataStore.getFirstPaintState(this.activeVault.id) : null;
+  }
+
+  /**
    * Creates the primary application window adhering strictly to Startup requirements:
    * 1. Read settings before window creation.
    * 2. Determine effective theme and create window hidden with the theme's background colour.
@@ -280,26 +308,15 @@ export class WindowService {
       return this.mainWindow;
     }
     this.isIdleWorkStarted = false;
-    // 1. Initialize vault service and read settings, window state, and vaults
-    await this.vaultService.initialize();
-    const [settings, windowState, vaults] = await Promise.all([
+    // 1. Before the window: the settings and the window state, nothing else (Startup)
+    const [settings, windowState] = await Promise.all([
       this.appDataStore.getSettings(),
-      this.appDataStore.getWindowState(),
-      this.appDataStore.getVaults()
+      this.appDataStore.getWindowState()
     ]);
 
     this.currentSettings = settings;
-    this.currentWindowState = windowState;
-
-    const activeId = this.vaultService.getActiveVaultId();
-    this.activeVault = activeId ? (vaults.find((v) => v.id === activeId) ?? null) : null;
-
-    // 2. Load cached first-paint state for the active vault if available
-    if (this.activeVault) {
-      this.firstPaintState = await this.appDataStore.getFirstPaintState(this.activeVault.id);
-    } else {
-      this.firstPaintState = null;
-    }
+    const fitted = this.fitToScreen(windowState);
+    this.currentWindowState = fitted;
 
     // 3. Compute effective theme and canvas background color
     const isDark =
@@ -309,25 +326,30 @@ export class WindowService {
     const backgroundColor = effectiveTheme === 'dark' ? '#1E1E1E' : '#F5F4F2';
 
     // 4. Create window hidden in theme background color
+    const sized = fitted;
     const win = createSecureWindow({
-      width: windowState.width,
-      height: windowState.height,
-      minWidth: 800,
-      minHeight: 600,
-      ...(windowState.x !== undefined ? { x: windowState.x } : {}),
-      ...(windowState.y !== undefined ? { y: windowState.y } : {}),
+      width: sized.width,
+      height: sized.height,
+      minWidth: MIN_WINDOW_SIZE.width,
+      minHeight: MIN_WINDOW_SIZE.height,
+      ...(sized.x !== undefined ? { x: sized.x } : {}),
+      ...(sized.y !== undefined ? { y: sized.y } : {}),
       backgroundColor,
       htmlPath: this.htmlPath,
       query: {
         theme: effectiveTheme,
         accent: settings.accent,
         sidebarWidth: String(windowState.sidebarWidth || 248),
-        listWidth: String(windowState.listWidth || 320),
-        activeVaultId: this.activeVault?.id ?? ''
+        listWidth: String(windowState.listWidth || 320)
       }
     });
 
     this.mainWindow = win;
+
+    // The vault and its first-paint state are read while the page loads, not before the window exists
+    this.activeVault = null;
+    this.firstPaintState = null;
+    await this.loadActiveVaultState();
 
     // 5. Restore maximized state on show
     win.once('ready-to-show', () => {
@@ -682,6 +704,9 @@ export class WindowService {
     this.ipcRouter.register('index.search', async (args) =>
       this.searchService ? this.searchService.search(args.query, args.limit) : ok([])
     );
+    this.ipcRouter.register('index.snippets', async (args) =>
+      this.indexClient ? this.indexClient.getSnippets(args.query, args.paths) : ok([])
+    );
     this.ipcRouter.register('index.getStatus', async () =>
       this.indexClient ? this.indexClient.getStatus() : ok({ isIndexing: false, totalNotes: 0 })
     );
@@ -846,7 +871,12 @@ export class WindowService {
     if (vault) {
       this.firstPaintState = await this.appDataStore.getFirstPaintState(vault.id);
       if (this.indexClient) {
-        void this.indexClient.start(vault.id, vault.path, this.appDataStore.getAppDataDir(), '');
+        void this.indexClient.start(
+          vault.id,
+          vault.path,
+          this.appDataStore.getAppDataDir(),
+          folderOnScreen(this.firstPaintState)
+        );
       }
       if (this.watcherFactory) {
         try {
@@ -945,7 +975,7 @@ export class WindowService {
             this.activeVault.id,
             this.activeVault.path,
             this.appDataStore.getAppDataDir(),
-            ''
+            folderOnScreen(this.firstPaintState)
           );
           // The real time to start the worker, to weigh against the memory it saves while idle
           const afterShutdown = this.indexShutDownWhileIdle;

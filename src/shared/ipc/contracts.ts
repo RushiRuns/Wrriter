@@ -314,6 +314,17 @@ export interface IndexSearchArgs {
   readonly limit?: number | undefined;
 }
 
+/** The snippets (the matching text) of some rows of a search: the rows the window is showing */
+export interface IndexSnippetsArgs {
+  readonly query: string;
+  readonly paths: readonly string[];
+}
+
+export interface IndexSnippetItem {
+  readonly path: string;
+  readonly snippet: string;
+}
+
 export type IndexGetStatusArgs = Record<string, never>;
 export type IndexGetStatusesArgs = Record<string, never>;
 export type IndexGetTagsArgs = Record<string, never>;
@@ -334,7 +345,10 @@ export interface BacklinkRecord {
 
 export interface IndexTagCount {
   readonly tag: string;
+  /** Notes tagged with exactly this tag */
   readonly count: number;
+  /** Different notes under this tag, its children included */
+  readonly total?: number | undefined;
 }
 
 // 7. tag.*
@@ -595,6 +609,7 @@ export interface IpcChannelTable {
   'index.getFolderCounts': { args: IndexGetFolderCountsArgs; result: readonly IndexFolderCount[] };
   'index.getTitleList': { args: IndexGetTitleListArgs; result: readonly IndexTitleItem[] };
   'index.search': { args: IndexSearchArgs; result: readonly IndexSearchResultItem[] };
+  'index.snippets': { args: IndexSnippetsArgs; result: readonly IndexSnippetItem[] };
   'index.getStatus': { args: IndexGetStatusArgs; result: IndexStatus };
   'index.getStatuses': { args: IndexGetStatusesArgs; result: readonly string[] };
   'index.getTags': { args: IndexGetTagsArgs; result: readonly string[] };
@@ -949,6 +964,17 @@ export const IPC_VALIDATORS: { readonly [K in IpcChannel]: Validator<IpcChannelT
     if (!query.ok) return query;
     const limit = typeof input['limit'] === 'number' && !isNaN(input['limit']) ? input['limit'] : undefined;
     return ok({ query: query.value, limit });
+  },
+
+  'index.snippets': (input: unknown): Result<IndexSnippetsArgs> => {
+    if (!isObject(input)) return err({ kind: 'validation', field: 'args', reason: 'expected object' });
+    const query = validateString('query', input['query']);
+    if (!query.ok) return query;
+    const rawPaths = input['paths'];
+    if (!Array.isArray(rawPaths) || rawPaths.length > 200 || !rawPaths.every((p) => typeof p === 'string')) {
+      return err({ kind: 'validation', field: 'paths', reason: 'expected up to 200 paths' });
+    }
+    return ok({ query: query.value, paths: rawPaths as string[] });
   },
 
   'index.getStatus': validateEmptyArgs,

@@ -47,3 +47,19 @@ test('an accent chosen in the main window reaches a pop-out window', async () =>
   await expect.poll(() => page.evaluate(() => document.documentElement.getAttribute('data-accent'))).toBe('coral');
   await expect.poll(() => popOut.evaluate(() => document.documentElement.getAttribute('data-accent'))).toBe('coral');
 });
+
+test('a first start opens at 1440 x 900, or 90% of the screen when that is smaller, and not under 800 x 600', async () => {
+  t = await launchApp({ notes: { 'One.md': '# One\n' } });
+  const size = await t.app.evaluate(({ BrowserWindow, screen }) => {
+    const win = BrowserWindow.getAllWindows()[0]!;
+    const [width, height] = win.getSize();
+    const area = screen.getPrimaryDisplay().workAreaSize;
+    return { width, height, area };
+  });
+  const expectedWidth = Math.min(1440, Math.floor(size.area.width * 0.9));
+  const expectedHeight = Math.min(900, Math.floor(size.area.height * 0.9));
+  expect(Math.abs(size.width - expectedWidth)).toBeLessThanOrEqual(2);
+  expect(Math.abs(size.height - expectedHeight)).toBeLessThanOrEqual(2);
+  expect(size.width).toBeGreaterThanOrEqual(800);
+  expect(size.height).toBeGreaterThanOrEqual(600);
+});

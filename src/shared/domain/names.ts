@@ -3,8 +3,10 @@
  * Strictly pure logic: no Node.js or DOM imports (ARCHITECTURE.md rule 4).
  */
 
-const WINDOWS_FORBIDDEN_CHARS_PATTERN = /[\\/:*?"<>|]/;
-const WINDOWS_FORBIDDEN_CHARS_GLOBAL = /[\\/:*?"<>|]/g;
+// The characters Windows does not allow in a name: \ / : * ? " < > | and the control characters 0 to 31
+const WINDOWS_FORBIDDEN_CHARS_PATTERN = /[\\/:*?"<>|\u0000-\u001f]/;
+const CONTROL_CHARS_PATTERN = /[\u0000-\u001f]/;
+const WINDOWS_FORBIDDEN_CHARS_GLOBAL = /[\\/:*?"<>|\u0000-\u001f]/g;
 const TRAILING_DOTS_SPACES_REGEX = /[. ]+$/;
 
 const WINDOWS_RESERVED_NAMES = new Set([
@@ -13,7 +15,11 @@ const WINDOWS_RESERVED_NAMES = new Set([
   'LPT1', 'LPT2', 'LPT3', 'LPT4', 'LPT5', 'LPT6', 'LPT7', 'LPT8', 'LPT9'
 ]);
 
+/** The cap on the name of a note file (Features 2): 100 characters, in the file name only */
 export const MAX_FILE_NAME_LENGTH = 100;
+/** Windows' own limit on one name (a file or a folder) in a path */
+export const WINDOWS_MAX_NAME_COMPONENT = 255;
+/** The traditional Windows path limit: 260 characters, counting the drive and the end mark, so 259 of text */
 export const WINDOWS_MAX_PATH_TRADITIONAL = 260;
 
 /**
@@ -29,23 +35,41 @@ export function isReservedWindowsName(name: string): boolean {
  * Validates whether a file or folder name is valid on Windows.
  */
 export function isValidFileName(name: string): boolean {
-  if (!name || name.trim().length === 0) return false;
-  if (name.length > MAX_FILE_NAME_LENGTH) return false;
-  if (WINDOWS_FORBIDDEN_CHARS_PATTERN.test(name)) return false;
-  if (name.endsWith('.') || name.endsWith(' ')) return false;
-  if (isReservedWindowsName(name)) return false;
-  return true;
+  return getFileNameValidationError(name) === null;
+}
+
+/**
+ * Validates a folder name. The 100-character cap is for the name of a note file only; a folder
+ * name is held to Windows' own limit of 255.
+ */
+export function isValidFolderName(name: string): boolean {
+  return getFolderNameValidationError(name) === null;
 }
 
 /**
  * Returns a user-friendly error message if a file or folder name is invalid on Windows, or null if valid.
  */
 export function getFileNameValidationError(name: string): string | null {
+  return nameValidationError(name, MAX_FILE_NAME_LENGTH);
+}
+
+/**
+ * The same rules for a folder name, without the 100-character cap of a note file (the limit is
+ * Windows' own 255).
+ */
+export function getFolderNameValidationError(name: string): string | null {
+  return nameValidationError(name, WINDOWS_MAX_NAME_COMPONENT);
+}
+
+function nameValidationError(name: string, maxLength: number): string | null {
   if (!name || name.trim().length === 0) {
     return 'Name cannot be empty';
   }
-  if (name.length > MAX_FILE_NAME_LENGTH) {
-    return `Name cannot exceed ${MAX_FILE_NAME_LENGTH} characters`;
+  if (name.length > maxLength) {
+    return `Name cannot exceed ${maxLength} characters`;
+  }
+  if (CONTROL_CHARS_PATTERN.test(name)) {
+    return 'Name cannot contain a control character (a character you cannot see, such as a tab)';
   }
   if (WINDOWS_FORBIDDEN_CHARS_PATTERN.test(name)) {
     return 'Name cannot contain any of these characters: \\ / : * ? " < > |';
@@ -55,6 +79,18 @@ export function getFileNameValidationError(name: string): string | null {
   }
   if (isReservedWindowsName(name)) {
     return `"${name}" is a reserved device name in Windows`;
+  }
+  return null;
+}
+
+/**
+ * Whether a full path is too long for Windows without long path support. A path of 260 characters
+ * or more cannot be opened by many programs, so a note or folder that would get one is refused, with
+ * the reason.
+ */
+export function getPathLengthError(fullPath: string): string | null {
+  if (fullPath.length >= WINDOWS_MAX_PATH_TRADITIONAL) {
+    return `The path would be ${fullPath.length} characters long, and Windows allows ${WINDOWS_MAX_PATH_TRADITIONAL - 1}. Use a shorter name or a shallower folder.`;
   }
   return null;
 }

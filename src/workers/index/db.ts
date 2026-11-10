@@ -3,10 +3,15 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { parseSearchQuery } from '../../shared/domain/search-filters';
 import { ftsEscape } from './fts';
+import { cleanTag, isValidTag, splitTagSegments, type RolledUpTagCount } from '../../shared/domain/tags';
 
-// Version 4: markdown links to notes, [text](Note.md), are stored with the links. An index saved by
-// an older version is deleted and rebuilt, so notes already in a vault get those links too.
-export const INDEX_SCHEMA_VERSION = '4';
+// Version 4: markdown links to notes, [text](Note.md), are stored with the links.
+// Version 5: the full-text row of a note has the same row number as the note, so a note is replaced
+// in the full-text table by that number. Before, it was found by its path in a column that has no
+// index, which read the whole table for every note written: indexing a vault took time that grew with
+// the square of the number of notes (minutes for 50,000).
+// An index saved by an older version is deleted and rebuilt, so notes already in a vault get the new layout.
+export const INDEX_SCHEMA_VERSION = '5';
 
 export interface NoteRecord {
   readonly path: string;
@@ -55,7 +60,18 @@ export interface KeysetCursor {
   readonly sortVal: string | number;
 }
 
+export interface SnippetItem {
+  readonly path: string;
+  readonly snippet: string;
+}
+
 export interface IndexSearchOptions {
+  /**
+   * Build the highlighted snippet of every returned row (default). The window turns this off and asks
+   * for the snippets of the rows on screen with getSnippets, because building them for up to 100
+   * rows is work nobody sees.
+   */
+  readonly withSnippets?: boolean;
   readonly query?: string;
   readonly textQuery?: string;
   readonly tags?: readonly string[];
@@ -94,6 +110,7 @@ export class IndexDb {
 
   private stmtInsertFts!: Statement;
   private stmtDeleteFts!: Statement;
+  private stmtNoteRowid!: Statement;
   private stmtSearchFts!: Statement;
 
   // Keyset queries for note listing
@@ -322,7 +339,7 @@ export class IndexDb {
       ORDER BY tag COLLATE NOCASE ASC
     `);
     this.stmtGetTagCounts = db.prepare(`
-      SELECT tag, COUNT(*) as count
+      SELECT tag, COUNT(DISTINCT note_path) as count
       FROM note_tags
       GROUP BY tag COLLATE NOCASE
       ORDER BY tag COLLATE NOCASE ASC
@@ -337,8 +354,10 @@ export class IndexDb {
       WHERE tag = ? COLLATE NOCASE OR tag LIKE (? || '/%')
     `);
 
-    this.stmtInsertFts = db.prepare(`INSERT INTO fts_notes (path, title, body) VALUES (?, ?, ?)`);
-    this.stmtDeleteFts = db.prepare(`DELETE FROM fts_notes WHERE path = ?`);
+    // The full-text row of a note has the row number of the note, so it is found without a scan
+    this.stmtInsertFts = db.prepare(`INSERT INTO fts_notes (rowid, path, title, body) VALUES (?, ?, ?, ?)`);
+    this.stmtDeleteFts = db.prepare(`DELETE FROM fts_notes WHERE rowid = ?`);
+    this.stmtNoteRowid = db.prepare(`SELECT rowid FROM notes WHERE path = ?`);
 
     this.stmtSearchFts = db.prepare(`
       SELECT
@@ -456,6 +475,10 @@ export class IndexDb {
     bodyForSearch: string,
     attachments?: readonly string[]
   ): void {
+    // 0. The full-text row of the note as it was, found by the row number of the note
+    const before = this.stmtNoteRowid.get(note.path) as { rowid: number } | undefined;
+    if (before) this.stmtDeleteFts.run(before.rowid);
+
     // 1. Upsert core note
     this.stmtInsertNote.run(
       note.path,
@@ -494,20 +517,21 @@ export class IndexDb {
       }
     }
 
-    // 5. Update FTS
-    this.stmtDeleteFts.run(note.path);
-    this.stmtInsertFts.run(note.path, note.title, bodyForSearch);
+    // 5. Update FTS, under the row number the note has now
+    const now = this.stmtNoteRowid.get(note.path) as { rowid: number };
+    this.stmtInsertFts.run(now.rowid, note.path, note.title, bodyForSearch);
   }
 
   /**
    * Deletes a note and its corresponding tags, links, attachments, and FTS records.
    */
   deleteNote(path: string): void {
+    const row = this.stmtNoteRowid.get(path) as { rowid: number } | undefined;
+    if (row) this.stmtDeleteFts.run(row.rowid);
     this.stmtDeleteNote.run(path);
     this.stmtDeleteTags.run(path);
     this.stmtDeleteLinks.run(path);
     this.stmtDeleteAttachments.run(path);
-    this.stmtDeleteFts.run(path);
   }
 
   /**
@@ -601,9 +625,31 @@ export class IndexDb {
    * Retrieves all unique tags with their exact note count from the index.
    * Preserves the first spelling used, grouped case-insensitively.
    */
-  getTagCounts(): { tag: string; count: number }[] {
-    const rows = this.stmtGetTagCounts.all() as { tag: string; count: number }[];
-    return rows;
+  getTagCounts(): RolledUpTagCount[] {
+    // Every tag and every parent of a tag, with the notes tagged exactly so (count) and the different
+    // notes under it, children included (total). The same number shows for a parent whether or not it
+    // has notes of its own, and a note with a parent and a child tag is counted once.
+    // Only the distinct tags are looked at (a few hundred in a big vault), and a total is asked of the
+    // index only for a tag that has children; a tag without children has its own count.
+    const own = this.stmtGetTagCounts.all() as { tag: string; count: number }[];
+    const entries = new Map<string, { tag: string; count: number; hasChildren: boolean }>();
+    for (const row of own) {
+      const cleaned = cleanTag(row.tag);
+      if (!isValidTag(cleaned)) continue;
+      const segments = splitTagSegments(cleaned);
+      for (let i = 0; i < segments.length; i++) {
+        const display = segments.slice(0, i + 1).join('/');
+        const norm = display.toLowerCase();
+        const isLeaf = i === segments.length - 1;
+        const entry = entries.get(norm) ?? { tag: display, count: 0, hasChildren: false };
+        if (isLeaf) entry.count += row.count;
+        else entry.hasChildren = true;
+        entries.set(norm, entry);
+      }
+    }
+    return Array.from(entries.values())
+      .map((e) => ({ tag: e.tag, count: e.count, total: e.hasChildren ? this.getTagNotesCount(e.tag) : e.count }))
+      .sort((a, b) => a.tag.localeCompare(b.tag, undefined, { sensitivity: 'base' }));
   }
 
   /**
@@ -632,6 +678,7 @@ export class IndexDb {
     const statuses: string[] = [];
     const folders: string[] = [];
     let maxLimit = limit;
+    let withSnippets = true;
 
     if (typeof queryOrOptions === 'string') {
       rawQuery = queryOrOptions;
@@ -641,6 +688,7 @@ export class IndexDb {
       if (queryOrOptions.statuses) statuses.push(...queryOrOptions.statuses);
       if (queryOrOptions.folders) folders.push(...queryOrOptions.folders);
       if (queryOrOptions.limit !== undefined) maxLimit = queryOrOptions.limit;
+      if (queryOrOptions.withSnippets !== undefined) withSnippets = queryOrOptions.withSnippets;
     }
 
     const parsed = parseSearchQuery(rawQuery);
@@ -693,14 +741,19 @@ export class IndexDb {
       }
 
       for (const f of folders) {
-        whereClauses.push("(n.folder = ? OR n.folder LIKE (? || '/%'))");
+        whereClauses.push("(n.folder = ? COLLATE NOCASE OR n.folder LIKE (? || '/%'))");
         params.push(f, f);
       }
 
-      // Title matches first, then most recently modified
-      const firstWord = parsed.words[0] ?? textQuery;
-      const titleLikeParam = `%${firstWord.toLowerCase()}%`;
-      params.push(titleLikeParam);
+      // Title matches first, then most recently modified. A title with every word of the query comes
+      // before a title with only some of them, and both before a note that matches in its text only.
+      const titleWords = (parsed.words.length > 0 ? parsed.words : [textQuery]).map(
+        (w) => `%${w.toLowerCase().replace(/[\\%_]/g, '\\$&')}%`
+      );
+      const titleTest = "LOWER(n.title) LIKE ? ESCAPE '\\'";
+      const allWordsInTitle = titleWords.map(() => titleTest).join(' AND ');
+      const someWordInTitle = titleWords.map(() => titleTest).join(' OR ');
+      params.push(...titleWords, ...titleWords);
 
       params.push(maxLimit);
 
@@ -711,13 +764,13 @@ export class IndexDb {
           n.folder,
           n.mtime_ms,
           n.preview,
-          snippet(fts_notes, 2, '<mark>', '</mark>', '...', 10) as snippet,
+          ${withSnippets ? "snippet(fts_notes, 2, '<mark>', '</mark>', '...', 10)" : "''"} as snippet,
           rank
         FROM fts_notes
         JOIN notes n ON fts_notes.path = n.path
         WHERE ${whereClauses.join(' AND ')}
         ORDER BY
-          CASE WHEN LOWER(n.title) LIKE ? THEN 0 ELSE 1 END ASC,
+          CASE WHEN ${allWordsInTitle} THEN 0 WHEN ${someWordInTitle} THEN 1 ELSE 2 END ASC,
           n.mtime_ms DESC
         LIMIT ?
       `;
@@ -751,7 +804,7 @@ export class IndexDb {
       }
 
       for (const f of folders) {
-        whereClauses.push("(n.folder = ? OR n.folder LIKE (? || '/%'))");
+        whereClauses.push("(n.folder = ? COLLATE NOCASE OR n.folder LIKE (? || '/%'))");
         params.push(f, f);
       }
 
@@ -783,6 +836,29 @@ export class IndexDb {
 
     // Case 3: Empty query and no filters
     return [];
+  }
+
+  /**
+   * The highlighted snippets of some rows of a search, for the rows the window is showing. Only the
+   * words of the query are used (the tag:, status: and folder: filters do not change a snippet).
+   */
+  getSnippets(query: string, paths: readonly string[]): SnippetItem[] {
+    const escaped = ftsEscape(parseSearchQuery(query).textQuery.trim());
+    if (!escaped || paths.length === 0) return [];
+
+    const wanted = paths.slice(0, 200);
+    const sql = `
+      SELECT fts_notes.path as path,
+             snippet(fts_notes, 2, '<mark>', '</mark>', '...', 10) as snippet
+      FROM fts_notes
+      WHERE fts_notes MATCH ? AND fts_notes.path IN (${wanted.map(() => '?').join(',')})
+    `;
+    let stmt = this.dynamicStmtCache.get(sql);
+    if (!stmt) {
+      stmt = this.db.prepare(sql);
+      this.dynamicStmtCache.set(sql, stmt);
+    }
+    return stmt.all(escaped, ...wanted) as SnippetItem[];
   }
 
   /**

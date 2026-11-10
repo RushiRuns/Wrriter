@@ -194,3 +194,5 @@ export {
   type ThemeSyncMessage
 } from './theme-transition';
 
+
+export { collapseElement, fadeInElement } from './list-motion';

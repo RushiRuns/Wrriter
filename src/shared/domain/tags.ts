@@ -20,7 +20,65 @@ export interface TagNode {
 
 export interface TagCountItem {
   readonly tag: string;
+  /** Notes tagged with exactly this tag */
   readonly count: number;
+  /**
+   * Different notes under this tag, its children included. When it is given it is used as it is
+   * (summing the children would count a note with a parent and a child tag twice).
+   */
+  readonly total?: number | undefined;
+}
+
+export interface RolledUpTagCount {
+  readonly tag: string;
+  readonly count: number;
+  readonly total: number;
+}
+
+/**
+ * Counts the notes of every tag and of every parent of a tag, from (note, tag) pairs.
+ * - count: notes tagged with exactly this tag (0 for a parent that only exists because of its children)
+ * - total: different notes under the tag, its children included, a note counted once
+ * Tags are not case sensitive and the first spelling seen is kept. Invalid tags are left out.
+ * The pairs must come grouped by note (all the tags of a note together).
+ */
+export function rollUpTagCounts(rows: Iterable<{ note: string; tag: string }>): RolledUpTagCount[] {
+  const spelling = new Map<string, string>();
+  const counts = new Map<string, { count: number; total: number }>();
+
+  let currentNote: string | null = null;
+  let own = new Set<string>();
+  let under = new Set<string>();
+
+  const finishNote = () => {
+    for (const norm of own) counts.get(norm)!.count++;
+    for (const norm of under) counts.get(norm)!.total++;
+    own = new Set();
+    under = new Set();
+  };
+
+  for (const row of rows) {
+    if (row.note !== currentNote) {
+      finishNote();
+      currentNote = row.note;
+    }
+    const cleaned = cleanTag(row.tag);
+    if (!isValidTag(cleaned)) continue;
+    const segments = splitTagSegments(cleaned);
+    for (let i = 0; i < segments.length; i++) {
+      const display = segments.slice(0, i + 1).join('/');
+      const norm = display.toLowerCase();
+      if (!spelling.has(norm)) spelling.set(norm, display);
+      if (!counts.has(norm)) counts.set(norm, { count: 0, total: 0 });
+      under.add(norm);
+      if (i === segments.length - 1) own.add(norm);
+    }
+  }
+  finishNote();
+
+  return Array.from(counts.entries())
+    .map(([norm, c]) => ({ tag: spelling.get(norm)!, count: c.count, total: c.total }))
+    .sort((a, b) => a.tag.localeCompare(b.tag, undefined, { sensitivity: 'base' }));
 }
 
 /**
@@ -138,6 +196,8 @@ export function buildTagTree(tagsWithCounts: readonly TagCountItem[]): TagNode[]
     normalizedTag: string;
     count: number;
     totalCount: number;
+    /** The number of different notes under the tag, when the caller knows it */
+    givenTotal: number | undefined;
     childrenMap: Map<string, MutableNode>;
   }
 
@@ -170,11 +230,13 @@ export function buildTagTree(tagsWithCounts: readonly TagCountItem[]): TagNode[]
           normalizedTag: currentFullNormalized,
           count: isLeaf ? item.count : 0,
           totalCount: 0,
+          givenTotal: isLeaf ? item.total : undefined,
           childrenMap: new Map()
         };
         currentMap.set(segNormalized, node);
       } else if (isLeaf) {
         node.count += item.count;
+        if (item.total !== undefined) node.givenTotal = (node.givenTotal ?? 0) + item.total;
       }
 
       currentMap = node.childrenMap;
@@ -187,7 +249,7 @@ export function buildTagTree(tagsWithCounts: readonly TagCountItem[]): TagNode[]
       .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
 
     const childrenTotal = children.reduce((acc, c) => acc + c.totalCount, 0);
-    const totalCount = mNode.count + childrenTotal;
+    const totalCount = mNode.givenTotal ?? mNode.count + childrenTotal;
 
     return {
       name: mNode.name,

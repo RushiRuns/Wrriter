@@ -10,7 +10,7 @@ import {
 } from './icons';
 import { ContextMenu } from './menu/ContextMenu';
 import { Dialog } from './Dialog';
-import { getFileNameValidationError } from '../../shared/domain/names';
+import { getFolderNameValidationError } from '../../shared/domain/names';
 
 export interface FolderTreeProps {
   folders: readonly FolderNode[];
@@ -261,7 +261,7 @@ export const FolderTree: React.FC<FolderTreeProps> = ({
       return;
     }
 
-    const validationErr = getFileNameValidationError(trimmed);
+    const validationErr = getFolderNameValidationError(trimmed);
     if (validationErr) {
       setRenameError(validationErr);
       return;
@@ -314,7 +314,7 @@ export const FolderTree: React.FC<FolderTreeProps> = ({
       return;
     }
 
-    const validationErr = getFileNameValidationError(trimmed);
+    const validationErr = getFolderNameValidationError(trimmed);
     if (validationErr) {
       setCreateFolderError(validationErr);
       return;
@@ -648,7 +648,7 @@ export const FolderTree: React.FC<FolderTreeProps> = ({
 
         {/* Subfolders or inline creation row */}
         {(hasChildren || isCreatingHere) && isExpanded && (
-          <div>
+          <div className="ftree-children">
             {isCreatingHere && renderInlineCreateRow(depth + 1)}
             {hasChildren && folder.children.map((child) => renderFolderItem(child as FolderNode, depth + 1))}
           </div>

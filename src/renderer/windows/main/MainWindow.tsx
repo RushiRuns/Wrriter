@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useRef, useCallback, useMemo, Suspense } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo, Suspense } from 'react';
+import { SIDEBAR_WIDTH_LIMITS, LIST_WIDTH_LIMITS } from '../../../shared/domain/layout';
 import { onMenusClosed } from '../../components/menu/menu-manager';
 import { WindowShell } from '../../components/WindowShell';
 import {
@@ -56,7 +57,14 @@ import {
 import { matchesShortcut } from '../../../shared/shortcuts';
 import { formatDefaultTitle, deriveFileNameFromTitle } from '../../../shared';
 import { mergeLinkTargets, createLinkLookup, type LinkTarget } from '../../editor/link-targets';
-import { crossFadeTransition, subscribeThemeSync, applyMotionSetting } from '../../motion';
+import {
+  crossFadeTransition,
+  subscribeThemeSync,
+  applyMotionSetting,
+  collapseElement,
+  fadeInElement,
+  flipGlide
+} from '../../motion';
 import type {
   FolderNode,
   NoteListItem,
@@ -734,7 +742,7 @@ export const MainWindow: React.FC = () => {
 
     const onMouseMove = (moveEvent: MouseEvent) => {
       const delta = moveEvent.clientX - startX;
-      const clamped = Math.max(180, Math.min(400, startW + delta));
+      const clamped = Math.max(SIDEBAR_WIDTH_LIMITS.min, Math.min(SIDEBAR_WIDTH_LIMITS.max, startW + delta));
       currentW = clamped;
       setSidebarWidth(clamped);
       document.documentElement.style.setProperty('--sidew', `${clamped}px`);
@@ -758,7 +766,7 @@ export const MainWindow: React.FC = () => {
 
     const onMouseMove = (moveEvent: MouseEvent) => {
       const delta = moveEvent.clientX - startX;
-      const clamped = Math.max(240, Math.min(500, startW + delta));
+      const clamped = Math.max(LIST_WIDTH_LIMITS.min, Math.min(LIST_WIDTH_LIMITS.max, startW + delta));
       currentW = clamped;
       setListWidth(clamped);
       document.documentElement.style.setProperty('--listw', `${clamped}px`);
@@ -775,16 +783,69 @@ export const MainWindow: React.FC = () => {
   };
 
 
+  // The list being swapped for another (tile or vault): the new list fades in once it arrives
+  const listSwapPendingRef = useRef(false);
+  const markListSwap = useCallback(() => {
+    listSwapPendingRef.current = true;
+    window.setTimeout(() => {
+      listSwapPendingRef.current = false;
+    }, 1500);
+  }, []);
+
+  // A pinned or unpinned note moves between two lists: it glides from where it was to where it lands
+  const pinGlideRef = useRef<{ path: string; rect: DOMRect } | null>(null);
+
+  // Runs after the list has changed and before it is drawn
+  useLayoutEffect(() => {
+    // Only once the row sits in its new place (the refreshed list), not for an unrelated change
+    const tryPinGlide = (): boolean => {
+      const pinGlide = pinGlideRef.current;
+      if (!pinGlide) return true;
+      const row = document.querySelector<HTMLElement>(`[data-note-path="${CSS.escape(pinGlide.path)}"]`);
+      if (row && Math.abs(row.getBoundingClientRect().top - pinGlide.rect.top) >= 1) {
+        pinGlideRef.current = null;
+        flipGlide(row, pinGlide.rect);
+        return true;
+      }
+      return false;
+    };
+    // The lists draw their rows a moment after the data changes, so look again for a few frames
+    let frame = 0;
+    let attempts = 0;
+    const retry = () => {
+      if (tryPinGlide() || ++attempts > 20) return;
+      frame = requestAnimationFrame(retry);
+    };
+    if (!tryPinGlide()) frame = requestAnimationFrame(retry);
+
+    if (listSwapPendingRef.current) {
+      const list = document.querySelector<HTMLElement>('.notes-scroll');
+      if (list) {
+        listSwapPendingRef.current = false;
+        fadeInElement(list);
+      }
+    }
+    return () => cancelAnimationFrame(frame);
+  }, [notes, activeTile]);
+
   // Pin/Unpin note action
   const handleTogglePinNote = async (note: NoteListItem) => {
     setNoteContextMenu(null);
     if (window.wrriter?.note?.setPinned) {
+      const row = document.querySelector<HTMLElement>(`[data-note-path="${CSS.escape(note.path)}"]`);
+      pinGlideRef.current = row ? { path: note.path, rect: row.getBoundingClientRect() } : null;
       const res = await window.wrriter.note.setPinned({
         path: note.path,
         pinned: !note.pinned
       });
       if (res.ok) {
         await refreshNotes();
+        // A glide that did not happen by now (the row did not move) is not kept for a later change
+        window.setTimeout(() => {
+          pinGlideRef.current = null;
+        }, 1000);
+      } else {
+        pinGlideRef.current = null;
       }
     }
   };
@@ -792,6 +853,11 @@ export const MainWindow: React.FC = () => {
   // Delete note action (sends to Recycle Bin)
   const handleDeleteNote = async (note: NoteListItem) => {
     setNoteContextMenu(null);
+
+    // The row collapses first, then it leaves the list
+    await collapseElement(
+      document.querySelector<HTMLElement>(`[data-note-path="${CSS.escape(note.path)}"]`)
+    );
 
     const noteIdx = notes.findIndex((n) => n.path === note.path);
     const remaining = notes.filter((n) => n.path !== note.path);
@@ -948,6 +1014,7 @@ export const MainWindow: React.FC = () => {
   // What each icon tile does when it is chosen
   const handleSelectTile = useCallback(
     (id: SidebarTileId) => {
+      markListSwap();
       setActiveTile(id);
       if (id === 'notes') {
         setSelectedFolder(null);
@@ -969,7 +1036,7 @@ export const MainWindow: React.FC = () => {
         }, 0);
       }
     },
-    [refreshNotes, refreshTags, sortBy]
+    [refreshNotes, refreshTags, sortBy, markListSwap]
   );
 
   const handleToggleBothPanes = useCallback(() => {
@@ -1989,6 +2056,7 @@ export const MainWindow: React.FC = () => {
               onClose={() => setVaultMenuOpen(false)}
               activeVaultId={activeVault?.vaultId ?? null}
               onVaultSwitched={async (newVault) => {
+                markListSwap();
                 setActiveVault(newVault);
                 await refreshFolders();
                 await refreshNotes();

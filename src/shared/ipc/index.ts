@@ -105,6 +105,7 @@ export interface WrriterApi {
     getFolderCounts(): Promise<Result<readonly import('./contracts').IndexFolderCount[]>>;
     getTitleList(): Promise<Result<readonly import('./contracts').IndexTitleItem[]>>;
     search(args: import('./contracts').IndexSearchArgs): Promise<Result<readonly import('./contracts').IndexSearchResultItem[]>>;
+    snippets(args: import('./contracts').IndexSnippetsArgs): Promise<Result<readonly import('./contracts').IndexSnippetItem[]>>;
     getStatus(): Promise<Result<import('./contracts').IndexStatus>>;
     getStatuses(): Promise<Result<readonly string[]>>;
     getTags(): Promise<Result<readonly string[]>>;

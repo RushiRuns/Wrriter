@@ -12,6 +12,12 @@ export interface VirtualListProps<T> {
   className?: string;
   style?: React.CSSProperties;
   enableGlideAnimation?: boolean;
+  /**
+   * Tells which rows are drawn (from the first to just past the last, overscan included), when
+   * that changes: on a scroll, a resize and when the items change. For work that is only needed
+   * for the rows on screen.
+   */
+  onVisibleRangeChange?: ((startIndex: number, endIndex: number) => void) | undefined;
 }
 
 /**
@@ -88,7 +94,8 @@ export function VirtualList<T>({
   renderItem,
   className = 'rows',
   style,
-  enableGlideAnimation = true
+  enableGlideAnimation = true,
+  onVisibleRangeChange
 }: VirtualListProps<T>): React.ReactElement {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const rafIdRef = useRef<number | null>(null);
@@ -220,6 +227,12 @@ export function VirtualList<T>({
   );
 
   const visibleItems = items.slice(startIndex, endIndex);
+
+  const rangeCallbackRef = useRef(onVisibleRangeChange);
+  rangeCallbackRef.current = onVisibleRangeChange;
+  useEffect(() => {
+    rangeCallbackRef.current?.(startIndex, endIndex);
+  }, [startIndex, endIndex, items]);
 
   return (
     <div

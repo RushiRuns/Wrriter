@@ -98,6 +98,7 @@ const api: WrriterApi = {
     getFolderCounts: () => invoke('index.getFolderCounts', {}),
     getTitleList: () => invoke('index.getTitleList', {}),
     search: (args) => invoke('index.search', args),
+    snippets: (args) => invoke('index.snippets', args),
     getStatus: () => invoke('index.getStatus', {}),
     getStatuses: () => invoke('index.getStatuses', {}),
     getTags: () => invoke('index.getTags', {}),

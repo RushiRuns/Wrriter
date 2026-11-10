@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import type { IndexSearchResultItem } from '../../shared/ipc/contracts';
+import type { IndexSearchResultItem, IndexSnippetItem } from '../../shared/ipc/contracts';
 import { VirtualList } from './VirtualList';
 import { SearchIcon, CloseIcon } from './icons';
 
@@ -123,6 +123,46 @@ export async function executeSearchQuery(
   }
 }
 
+export type SnippetsApi = (args: {
+  query: string;
+  paths: string[];
+}) => Promise<{ ok: boolean; value?: readonly IndexSnippetItem[] }>;
+
+/**
+ * Fetches the snippets (the matching text) of the rows from `start` to `end` that have none yet.
+ * A search returns its rows without snippets, because building them for up to 100 rows is work nobody
+ * sees; the rows on screen ask for theirs, and again as the list scrolls. A row is asked for once.
+ * Returns what arrived, or nothing when the search changed while the request was out.
+ */
+export async function loadSnippetsForRange(input: {
+  query: string;
+  results: readonly IndexSearchResultItem[];
+  start: number;
+  end: number;
+  alreadyAsked: Set<string>;
+  api: SnippetsApi;
+  isCurrent: () => boolean;
+}): Promise<ReadonlyMap<string, string>> {
+  const wanted: string[] = [];
+  for (let i = Math.max(0, input.start); i < Math.min(input.end, input.results.length); i++) {
+    const row = input.results[i]!;
+    if (row.snippet || input.alreadyAsked.has(row.path)) continue;
+    wanted.push(row.path);
+  }
+  const arrived = new Map<string, string>();
+  if (wanted.length === 0 || !input.query.trim()) return arrived;
+
+  wanted.forEach((path) => input.alreadyAsked.add(path));
+  try {
+    const res = await input.api({ query: input.query, paths: wanted });
+    if (!input.isCurrent() || !res.ok || !res.value) return arrived;
+    for (const item of res.value) arrived.set(item.path, item.snippet);
+  } catch {
+    // The rows keep their first line instead of a snippet
+  }
+  return arrived;
+}
+
 export const SearchView: React.FC<SearchViewProps> = ({
   selectedNotePath,
   onSelectNote,
@@ -131,6 +171,12 @@ export const SearchView: React.FC<SearchViewProps> = ({
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<readonly IndexSearchResultItem[]>([]);
   const [isSearching, setIsSearching] = useState(false);
+  const [snippets, setSnippets] = useState<ReadonlyMap<string, string>>(new Map());
+  // The query the rows on screen belong to, the rows already asked for, and the rows on screen
+  const resultsQueryRef = useRef('');
+  const askedRef = useRef<Set<string>>(new Set());
+  const rangeRef = useRef<[number, number]>([0, 0]);
+  const resultsRef = useRef<readonly IndexSearchResultItem[]>([]);
   const inputRef = useRef<HTMLInputElement>(null);
   const coordinatorRef = useRef<SearchCoordinator>(new SearchCoordinator());
 
@@ -166,10 +212,49 @@ export const SearchView: React.FC<SearchViewProps> = ({
       searchQuery,
       coordinator,
       searchApi,
-      (newResults) => setResults(newResults),
+      (newResults) => {
+        // New rows: none has a snippet yet, and the rows on screen ask for theirs
+        resultsQueryRef.current = searchQuery;
+        resultsRef.current = newResults;
+        askedRef.current = new Set();
+        setSnippets(new Map());
+        setResults(newResults);
+      },
       (searching) => setIsSearching(searching)
     );
   }, []);
+
+  const requestVisibleSnippets = useCallback(async () => {
+    const api = window.wrriter?.index?.snippets;
+    if (!api) return;
+    const query = resultsQueryRef.current;
+    const results = resultsRef.current;
+    const [start, end] = rangeRef.current;
+    const arrived = await loadSnippetsForRange({
+      query,
+      results,
+      start,
+      end,
+      alreadyAsked: askedRef.current,
+      api,
+      isCurrent: () => resultsRef.current === results
+    });
+    if (arrived.size > 0) {
+      setSnippets((current) => {
+        const next = new Map(current);
+        arrived.forEach((snippet, path) => next.set(path, snippet));
+        return next;
+      });
+    }
+  }, []);
+
+  const handleVisibleRangeChange = useCallback(
+    (start: number, end: number) => {
+      rangeRef.current = [start, end];
+      void requestVisibleSnippets();
+    },
+    [requestVisibleSnippets]
+  );
 
   const handleQueryChange = (val: string) => {
     setQuery(val);
@@ -293,6 +378,7 @@ export const SearchView: React.FC<SearchViewProps> = ({
           <div className="notes-scroll" style={{ flex: 1, overflowY: 'auto' }}>
             <VirtualList
               items={results}
+              onVisibleRangeChange={handleVisibleRangeChange}
               getKey={(item) => item.path}
               renderItem={(item) => {
                 const isSelected = selectedNotePath === item.path;
@@ -303,7 +389,7 @@ export const SearchView: React.FC<SearchViewProps> = ({
                     })
                   : '';
 
-                const snippetText = item.snippet || item.preview;
+                const snippetText = snippets.get(item.path) || item.snippet || item.preview;
 
                 return (
                   <div

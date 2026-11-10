@@ -25,6 +25,14 @@ export interface IndexerOptions {
   readonly onProgress?: ((progress: IndexProgress) => void) | undefined;
 }
 
+/**
+ * Lets the requests that are waiting in the worker (a search, the title list, a note changed) run
+ * before the next files are read. The first index runs at low priority this way: it gives way every
+ * few files, so a search typed while a big vault is being indexed is not stuck behind a whole
+ * transaction of hundreds of files.
+ */
+const yieldToWaitingRequests = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
+
 export class Indexer {
   private readonly vaultRoot: string;
   private readonly db: IndexDb;
@@ -234,6 +242,8 @@ export class Indexer {
           lastProgressTime = now;
           this.emitProgress(indexedCount, totalToProcess, true);
         }
+
+        await yieldToWaitingRequests();
       }
 
       // Flush remaining items
@@ -328,6 +338,9 @@ export class Indexer {
       if (pendingItems.length >= this.batchSize) {
         flush();
       }
+
+      // A burst of thousands of files (Syncthing) gives way to waiting requests every few files
+      await yieldToWaitingRequests();
     }
 
     flush();

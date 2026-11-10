@@ -9,6 +9,7 @@ import { resolveInsideVault } from './vault-reader';
 import { sortNotesWithManualOrder, generateKeyBetween } from '../../shared/domain/ordering';
 import type { NoteListItem } from '../../shared/ipc/contracts';
 import { planSave } from '../../shared/markdown/save';
+import { getPathLengthError } from '../../shared/domain/names';
 import type { IndexClient } from './index-client';
 import { updateFrontmatter, formatCreatedDate, parseFrontmatter } from '../../shared/domain/frontmatter';
 import { normalizeTag } from '../../shared/domain/tags';
@@ -59,6 +60,9 @@ export class NoteService {
       }
       writeRes = await this.safeWriter.write(vaultRoot, noteRelPath, Buffer.from(plan.bytes));
     } else {
+      // A new file: its path must fit in Windows (an existing note is never refused for its length)
+      const tooLong = getPathLengthError(path.join(vaultRoot, noteRelPath));
+      if (tooLong) return err({ kind: 'validation', field: 'path', reason: tooLong });
       writeRes = await this.safeWriter.write(vaultRoot, noteRelPath, text);
     }
 
@@ -323,7 +327,11 @@ export class NoteService {
     }
 
     // 2. Fallback to direct vault scan if index not initialized or empty
-    const scanRes = await this.vaultReader.listNotes(vaultRoot);
+    const scanRes = await this.vaultReader.listNotes(vaultRoot, {
+      // Only the notes of the folder being listed are opened for a preview
+      previewFor: (relPath) =>
+        folderFilter === null || folderFilter === '' || path.posix.dirname(relPath.replace(/\\/g, '/')) === folderFilter
+    });
     if (!scanRes.ok) return scanRes;
 
     const filtered = scanRes.value.filter((note) => {

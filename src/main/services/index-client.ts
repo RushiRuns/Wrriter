@@ -3,6 +3,7 @@ import { Result, ok, err } from '../../shared/result';
 import type {
   IndexGetNotesArgs,
   IndexSearchArgs,
+  IndexSnippetItem,
   IndexSearchResultItem,
   IndexFolderCount,
   IndexTitleItem,
@@ -222,6 +223,11 @@ export class IndexClient {
       query,
       limit
     });
+  }
+
+  /** The snippets of some rows of a search, for the rows the window is showing */
+  async getSnippets(query: string, paths: readonly string[]): Promise<Result<readonly IndexSnippetItem[]>> {
+    return this.sendRequest<readonly IndexSnippetItem[]>('query.snippets', { query, paths });
   }
 
   async getStatus(): Promise<Result<IndexStatus>> {

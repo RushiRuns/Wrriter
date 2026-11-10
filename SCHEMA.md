@@ -9,12 +9,12 @@
 
 ## Read This First: Status
 
-No code exists yet. This file is written from Features 1 to 9, the versions doc and the UI hand-off. These parts are **not settled** and are marked Open where they appear:
+Version 1 is built and this file now records what the code does. It was first written from Features 1 to 9, the versions doc and the UI hand-off. What was open then, and where it stands:
 
 - What the Archive tile does and whether an `Archive` folder exists (UI hand-off decision 4).
 - The format of the `created:` value. No doc fixes it.
-- The file format of `.wrriter` files and app data files. Plain JSON is proposed, to be confirmed in M1. The file names in this doc are proposals too.
-- The layout of the search index tables. It is a cache, so Antigravity proposes it in M1 and it can change freely later.
+- The file format of `.wrriter` files and app data files: **decided in M1, plain JSON.** Every app data file carries a `version` (see Format Versions). A file with no version is version 1. A damaged file is copied beside itself as `<name>.corrupt-<time>`, a line goes to `logs/app.log`, and Wrriter starts with the defaults; a file from a newer version is read as far as it can be and is never overwritten.
+- The layout of the search index tables: **decided in M3** (ADR-W15). It is a cache and can change freely; the version is in Format Versions.
 
 Nothing marked Open is written to a note or a vault until Krishna answers.
 
@@ -38,9 +38,9 @@ Every store has a scope. The scope decides who writes it and whether it travels 
 | Format | Version | Change rule |
 |---|---|---|
 | `.wrriter` files | 1 (nothing written yet) | Read older versions, upgrade on the next write. Never overwrite a file from a newer version |
-| App data files | 1 | Same |
+| App data files (`vaults.json`, `settings.json`, `window-state.json`, `capture-window-state.json`, `first-paint/<vault>.json`) | 1 | Same. The version is read on every load; MIGRATIONS in `src/main/store/app-data-store.ts` holds one step per version (none yet, as version 1 is the first) |
 | Pending jobs list | 1 | Same. A list from an older version is finished, never dropped |
-| Search index | 1 | A change bumps the version. The old index is deleted and rebuilt. No migrations |
+| Search index | 5 | A change bumps the version. The old index is deleted and rebuilt. No migrations. Version 4: markdown links to notes, `[text](Note.md)`, are stored with the links. Version 5: the full-text row of a note has the row number of the note, so rewriting a note does not read the whole full-text table (`INDEX_SCHEMA_VERSION` in `src/workers/index/db.ts` is the number; a test keeps this table and the code in step) |
 | Encrypted note file (Version 2) | 1 | Written down in `docs/encrypted-format.md`. Readers keep every old version |
 
 Note files have no Wrriter version. They are the user's markdown.

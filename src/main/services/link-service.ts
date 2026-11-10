@@ -15,7 +15,7 @@ import {
 } from '../../shared/domain/job-plans';
 import { deriveFileNameFromTitle } from '../../shared/domain/titles';
 import { normalizeSlashes, getParentDir } from '../../shared/domain/image-paths';
-import { getFileNameValidationError } from '../../shared/domain/names';
+import { getFolderNameValidationError, getPathLengthError } from '../../shared/domain/names';
 
 export interface LinkServiceOptions {
   jobService: JobService;
@@ -96,6 +96,9 @@ export class LinkService {
     if (!fs.existsSync(oldFullPath)) {
       return err({ kind: 'notFound' });
     }
+
+    const renameTooLong = getPathLengthError(newFullPath);
+    if (renameTooLong) return err({ kind: 'validation', field: 'newPath', reason: renameTooLong });
 
     // 1. Rename file on disk first
     const newDir = path.dirname(newFullPath);
@@ -180,7 +183,7 @@ export class LinkService {
 
     const segments = normNew.split('/');
     for (const seg of segments) {
-      const segErr = getFileNameValidationError(seg);
+      const segErr = getFolderNameValidationError(seg);
       if (segErr) {
         return err({
           kind: 'validation',
@@ -232,7 +235,7 @@ export class LinkService {
     normNew: string
   ): Promise<void> {
     const affectedFiles = new Set<string>();
-    const scanRes = await this.vaultReader.listNotes(vaultRoot);
+    const scanRes = await this.vaultReader.listNotes(vaultRoot, { previews: false });
     if (scanRes.ok) {
       const searchPattern1 = `[[${normOld}/`.toLowerCase();
       const searchPattern2 = `(${normOld}/`.toLowerCase();
@@ -283,6 +286,9 @@ export class LinkService {
     if (!fs.existsSync(oldFullPath)) {
       return err({ kind: 'notFound' });
     }
+
+    const moveTooLong = getPathLengthError(newFullPath);
+    if (moveTooLong) return err({ kind: 'validation', field: 'newPath', reason: moveTooLong });
 
     const newDir = path.dirname(newFullPath);
     if (!fs.existsSync(newDir)) {
@@ -371,7 +377,7 @@ export class LinkService {
 
     // If the index had no records, scan vault files
     if (candidateFiles.size === 0) {
-      const scanRes = await this.vaultReader.listNotes(vaultRoot);
+      const scanRes = await this.vaultReader.listNotes(vaultRoot, { previews: false });
       if (scanRes.ok) {
         const lowerNeedles = needles.map((n) => n.toLowerCase());
         for (const note of scanRes.value) {
@@ -420,7 +426,7 @@ export class LinkService {
       }
     }
 
-    const scanRes = await this.vaultReader.listNotes(vaultRoot);
+    const scanRes = await this.vaultReader.listNotes(vaultRoot, { previews: false });
     if (scanRes.ok) {
       for (const n of scanRes.value) consider(n.path, n.title, n.modified);
     }

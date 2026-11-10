@@ -15,8 +15,25 @@ export interface BrowserImagePayload {
   readonly altText: string;
 }
 
+/** The words a piece of HTML shows: no tags, no comments, entities read, spaces collapsed */
+function visibleText(html: string): string {
+  return html
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/<(script|style)\b[\s\S]*?<\/\1>/gi, '')
+    .replace(/<[^>]+>/g, '')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#0*39;/g, "'")
+    .replace(/&amp;/gi, '&')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 /**
- * Parses browser dropped link data (tested across Chrome, Edge, and Firefox).
+ * Parses browser dropped link data (recorded from real Chrome and Edge drags: see
+ * tests/fixtures/browser-drags).
  * Extracts URL and page title when provided by the browser.
  */
 export function parseBrowserLinkDrop(
@@ -36,15 +53,19 @@ export function parseBrowserLinkDrop(
   }
 
   // 2. HTML drop from Chrome / Edge / Firefox: <a href="url">Title</a>
+  // Only when the link is all there is. Selected text that holds a link ("Some <b>bold</b> words with a
+  // <a href>link</a> in them") is text, and must keep its words.
   if (html && html.trim()) {
-    const anchorMatch = html.match(/<a\b[^>]*\bhref=["'](https?:\/\/[^"']+)["'][^>]*>(.*?)<\/a>/i);
+    const anchorMatch = html.match(/<a\b[^>]*\bhref=["'](https?:\/\/[^"']+)["'][^>]*>([\s\S]*?)<\/a>/i);
     if (anchorMatch && anchorMatch[1] !== undefined) {
       const url = anchorMatch[1].trim();
-      const rawTitle = (anchorMatch[2] ?? '').replace(/<[^>]+>/g, '').trim();
-      return {
-        url,
-        title: rawTitle && rawTitle !== url ? rawTitle : ''
-      };
+      const rawTitle = visibleText(anchorMatch[2] ?? '');
+      if (visibleText(html) === rawTitle) {
+        return {
+          url,
+          title: rawTitle && rawTitle !== url ? rawTitle : ''
+        };
+      }
     }
   }
 

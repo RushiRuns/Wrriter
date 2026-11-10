@@ -412,10 +412,19 @@ export function detectImageTypeFromBytes(bytes: Uint8Array): DetectedImageType {
 }
 
 /**
- * Checks if a detected image type is in the accepted whitelist (PNG, JPG, WebP, SVG, AVIF).
+ * Checks if a detected image type is in the accepted whitelist: the same types the editor shows inline
+ * (PNG, JPG, WebP, SVG, AVIF, GIF, BMP).
  */
 export function isAcceptedDroppedImageType(type: DetectedImageType): boolean {
-  return type === 'png' || type === 'jpg' || type === 'webp' || type === 'svg' || type === 'avif';
+  return (
+    type === 'png' ||
+    type === 'jpg' ||
+    type === 'webp' ||
+    type === 'svg' ||
+    type === 'avif' ||
+    type === 'gif' ||
+    type === 'bmp'
+  );
 }
 
 /**

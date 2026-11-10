@@ -173,46 +173,36 @@ describe('Image Drop & Attachment Lifecycle Regression Suite', () => {
       expect(isAcceptedDroppedImageType('avif')).toBe(true);
     });
 
-    it('rejects GIF and BMP from dropped images with correct modal reason', async () => {
+    it('accepts a GIF and a BMP from the web, as the editor shows both inline', async () => {
       const gifBytes = Buffer.from('GIF89a\x01\x00\x01\x00\x80\x00\x00', 'ascii');
-      const bmpBytes = Buffer.from([0x42, 0x4d, 0x36, 0x00, 0x00, 0x00]);
+      const bmpBytes = Buffer.from([0x42, 0x4d, 0x36, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x36, 0x00]);
 
       expect(detectImageTypeFromBytes(gifBytes)).toBe('gif');
-      expect(isAcceptedDroppedImageType('gif')).toBe(false);
-
+      expect(isAcceptedDroppedImageType('gif')).toBe(true);
       expect(detectImageTypeFromBytes(bmpBytes)).toBe('bmp');
-      expect(isAcceptedDroppedImageType('bmp')).toBe(false);
+      expect(isAcceptedDroppedImageType('bmp')).toBe(true);
 
-      const gifArrayBuffer = gifBytes.buffer.slice(
-        gifBytes.byteOffset,
-        gifBytes.byteOffset + gifBytes.byteLength
-      );
+      for (const [bytes, url, mime, ext] of [
+        [gifBytes, 'https://example.com/animation.gif', 'image/gif', '.gif'],
+        [bmpBytes, 'https://example.com/picture.bmp', 'image/bmp', '.bmp']
+      ] as const) {
+        const arrayBuffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+        const mockFetch = vi.fn().mockResolvedValue({
+          ok: true,
+          status: 200,
+          headers: { get: () => mime },
+          arrayBuffer: async () => arrayBuffer
+        } as any);
+        const downloader = new ImageDownloader({ attachmentService, fetchFn: mockFetch });
 
-      const mockFetch = vi.fn().mockResolvedValue({
-        ok: true,
-        status: 200,
-        headers: { get: () => 'image/gif' },
-        arrayBuffer: async () => gifArrayBuffer
-      } as any);
+        const res = await downloader.downloadAndSave(vaultRoot, 'Note.md', url, 'Picture');
 
-      const downloader = new ImageDownloader({
-        attachmentService,
-        fetchFn: mockFetch
-      });
-
-      const res = await downloader.downloadAndSave(
-        vaultRoot,
-        'Note.md',
-        'https://example.com/animation.gif',
-        'Animation'
-      );
-
-      expect(res.ok).toBe(true);
-      if (!res.ok) return;
-
-      expect(res.value.downloaded).toBe(false);
-      expect(res.value.reason).toBe('GIF images are not supported.');
-      expect(res.value.hasWebLink).toBe(true);
+        expect(res.ok).toBe(true);
+        if (!res.ok) return;
+        expect(res.value.downloaded).toBe(true);
+        expect(res.value.fileName?.endsWith(ext)).toBe(true);
+        expect(res.value.isImage).toBe(true);
+      }
     });
 
     it('enforces 20 MB size limit and returns exact reason', async () => {

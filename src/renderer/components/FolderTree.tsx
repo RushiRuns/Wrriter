@@ -545,8 +545,8 @@ export const FolderTree: React.FC<FolderTreeProps> = ({
             marginLeft: depth * 24,
             cursor: 'pointer',
             position: 'relative',
-            outline: isDropTarget ? '1px dashed var(--acc)' : undefined,
-            backgroundColor: isDropTarget ? 'color-mix(in srgb, var(--acc) 15%, transparent)' : undefined
+            outline: isDropTarget ? '1px dashed var(--accent)' : undefined,
+            backgroundColor: isDropTarget ? 'color-mix(in srgb, var(--accent) 15%, transparent)' : undefined
           }}
           onClick={() => onSelectFolder(folder.relPath)}
           onContextMenu={(e) => {
@@ -714,8 +714,8 @@ export const FolderTree: React.FC<FolderTreeProps> = ({
           className={`fr ${selectedFolder === null ? 'sel' : ''}`}
           style={{
             cursor: 'pointer',
-            outline: dropTargetFolder === '' ? '1px dashed var(--acc)' : undefined,
-            backgroundColor: dropTargetFolder === '' ? 'color-mix(in srgb, var(--acc) 15%, transparent)' : undefined
+            outline: dropTargetFolder === '' ? '1px dashed var(--accent)' : undefined,
+            backgroundColor: dropTargetFolder === '' ? 'color-mix(in srgb, var(--accent) 15%, transparent)' : undefined
           }}
           onDragOver={(e) => {
             if (

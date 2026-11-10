@@ -1,0 +1,52 @@
+{
+  "browser": "chrome",
+  "version": "157.0.8103.50",
+  "origin": "http://127.0.0.1:53597",
+  "capturedAt": "2026-11-10T16:44:38.236Z",
+  "richText": {
+    "types": [
+      "text/plain",
+      "text/html"
+    ],
+    "data": {
+      "text/plain": "Some bold and italic words with a link inside them.",
+      "text/html": "<span style=\"color: rgb(0, 0, 0); font-family: sans-serif; font-size: 16px; font-style: normal; font-variant-ligatures: normal; font-variant-caps: normal; font-weight: 400; letter-spacing: normal; orphans: 2; text-align: start; text-indent: 0px; text-transform: none; widows: 2; word-spacing: 0px; -webkit-text-stroke-width: 0px; white-space: normal; text-decoration-thickness: initial; text-decoration-style: initial; text-decoration-color: initial; display: inline !important; float: none;\">Some </span><strong style=\"color: rgb(0, 0, 0); font-family: sans-serif; font-size: 16px; font-style: normal; font-variant-ligatures: normal; font-variant-caps: normal; letter-spacing: normal; orphans: 2; text-align: start; text-indent: 0px; text-transform: none; widows: 2; word-spacing: 0px; -webkit-text-stroke-width: 0px; white-space: normal; text-decoration-thickness: initial; text-decoration-style: initial; text-decoration-color: initial;\">bold</strong><span style=\"color: rgb(0, 0, 0); font-family: sans-serif; font-size: 16px; font-style: normal; font-variant-ligatures: normal; font-variant-caps: normal; font-weight: 400; letter-spacing: normal; orphans: 2; text-align: start; text-indent: 0px; text-transform: none; widows: 2; word-spacing: 0px; -webkit-text-stroke-width: 0px; white-space: normal; text-decoration-thickness: initial; text-decoration-style: initial; text-decoration-color: initial; display: inline !important; float: none;\"> and </span><em style=\"color: rgb(0, 0, 0); font-family: sans-serif; font-size: 16px; font-variant-ligatures: normal; font-variant-caps: normal; font-weight: 400; letter-spacing: normal; orphans: 2; text-align: start; text-indent: 0px; text-transform: none; widows: 2; word-spacing: 0px; -webkit-text-stroke-width: 0px; white-space: normal; text-decoration-thickness: initial; text-decoration-style: initial; text-decoration-color: initial;\">italic</em><span style=\"color: rgb(0, 0, 0); font-family: sans-serif; font-size: 16px; font-style: normal; font-variant-ligatures: normal; font-variant-caps: normal; font-weight: 400; letter-spacing: normal; orphans: 2; text-align: start; text-indent: 0px; text-transform: none; widows: 2; word-spacing: 0px; -webkit-text-stroke-width: 0px; white-space: normal; text-decoration-thickness: initial; text-decoration-style: initial; text-decoration-color: initial; display: inline !important; float: none;\"> words with a </span><a href=\"http://127.0.0.1:53597/inside\" style=\"font-family: sans-serif; font-size: 16px; font-style: normal; font-variant-ligatures: normal; font-variant-caps: normal; font-weight: 400; letter-spacing: normal; orphans: 2; text-align: start; text-indent: 0px; text-transform: none; widows: 2; word-spacing: 0px; -webkit-text-stroke-width: 0px; white-space: normal;\">link inside</a><span style=\"color: rgb(0, 0, 0); font-family: sans-serif; font-size: 16px; font-style: normal; font-variant-ligatures: normal; font-variant-caps: normal; font-weight: 400; letter-spacing: normal; orphans: 2; text-align: start; text-indent: 0px; text-transform: none; widows: 2; word-spacing: 0px; -webkit-text-stroke-width: 0px; white-space: normal; text-decoration-thickness: initial; text-decoration-style: initial; text-decoration-color: initial; display: inline !important; float: none;\"> them.</span>"
+    },
+    "files": 0
+  },
+  "listText": {
+    "types": [
+      "text/plain",
+      "text/html"
+    ],
+    "data": {
+      "text/plain": "first item\r\nsecond item",
+      "text/html": "<ul id=\"list\" style=\"color: rgb(0, 0, 0); font-family: sans-serif; font-size: 16px; font-style: normal; font-variant-ligatures: normal; font-variant-caps: normal; font-weight: 400; letter-spacing: normal; orphans: 2; text-align: start; text-indent: 0px; text-transform: none; widows: 2; word-spacing: 0px; -webkit-text-stroke-width: 0px; white-space: normal; text-decoration-thickness: initial; text-decoration-style: initial; text-decoration-color: initial;\"><li>first item</li><li>second item</li></ul>"
+    },
+    "files": 0
+  },
+  "link": {
+    "types": [
+      "text/plain",
+      "text/uri-list",
+      "text/html"
+    ],
+    "data": {
+      "text/plain": "http://127.0.0.1:53597/article",
+      "text/uri-list": "http://127.0.0.1:53597/article",
+      "text/html": "<a id=\"lnk\" href=\"http://127.0.0.1:53597/article\" title=\"The article\">Example Article Title</a>"
+    },
+    "files": 0
+  },
+  "image": {
+    "types": [
+      "text/uri-list",
+      "text/html"
+    ],
+    "data": {
+      "text/uri-list": "http://127.0.0.1:53597/picture.png",
+      "text/html": "<img id=\"img\" src=\"http://127.0.0.1:53597/picture.png\" alt=\"A tiny picture\" width=\"64\" height=\"64\">"
+    },
+    "files": 0
+  }
+}

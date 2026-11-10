@@ -175,14 +175,15 @@ export function formatQuickNoteTitle(d: Date = new Date()): string {
 
 /**
  * Generates canonical pasted image file name: "Pasted image YYYYMMDD-HHmmss.png"
- * Features 5: standard naming for pasted screenshots and images.
+ * Features 5: standard naming for pasted screenshots and images. A screenshot is a PNG; an image of
+ * another type is given its own extension (a JPEG is never named .png).
  */
-export function formatPastedImageName(d: Date = new Date()): string {
+export function formatPastedImageName(d: Date = new Date(), extension = '.png'): string {
   const yyyy = d.getFullYear();
   const mm = String(d.getMonth() + 1).padStart(2, '0');
   const dd = String(d.getDate()).padStart(2, '0');
   const hh = String(d.getHours()).padStart(2, '0');
   const min = String(d.getMinutes()).padStart(2, '0');
   const ss = String(d.getSeconds()).padStart(2, '0');
-  return `Pasted image ${yyyy}${mm}${dd}-${hh}${min}${ss}.png`;
+  return `Pasted image ${yyyy}${mm}${dd}-${hh}${min}${ss}${extension}`;
 }

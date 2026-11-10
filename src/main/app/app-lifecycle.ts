@@ -107,9 +107,15 @@ export class AppLifecycle {
 
     // 4. Register global hotkey
     const hotkeyCombination = this.currentSettings.captureHotkey || 'Ctrl+Alt+N';
-    this.hotkey.register(hotkeyCombination, () => {
+    const hotkeyOutcome = this.hotkey.register(hotkeyCombination, () => {
       this.triggerQuickNote();
     });
+    if (!hotkeyOutcome.registered) {
+      // Not silent: the log says it, and the main window shows a notice when it opens (hotkey-notice.ts)
+      await this.appDataStore.writeLog(
+        `The quick capture shortcut "${hotkeyCombination}" could not be registered: ${hotkeyOutcome.error ?? 'it is in use by another application.'}`
+      );
+    }
 
     // 5. Sync LoginItem (Start with Windows)
     if (this.currentSettings.keepRunningInBackground) {

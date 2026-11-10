@@ -1,6 +1,7 @@
 import { Node, mergeAttributes } from '@tiptap/core';
 import { formatFileSize, getFileTypeBadge } from '../../../shared/domain/attachments';
 import { NodeSelection, type EditorState } from '@tiptap/pm/state';
+import type { EditorView } from '@tiptap/pm/view';
 
 /**
  * The attributes of a chip for a file that was just saved by a drop: the size as text and the type
@@ -122,6 +123,31 @@ export interface FileChipTarget {
   readonly name: string;
   readonly path: string;
   readonly missing: boolean;
+}
+
+/**
+ * The file chip a click landed on, from the chip's element. A chip is a leaf node: nothing is inside it, so
+ * it is never an ancestor of a position, and it is found as the node at the position of its element (the
+ * position of a leaf's element is the position before it), not by walking up from the position.
+ */
+export function fileChipFromElement(view: EditorView, element: HTMLElement): FileChipTarget | null {
+  const chipEl = element.closest('.fchip');
+  if (!chipEl) return null;
+  let pos: number;
+  try {
+    pos = view.posAtDOM(chipEl, 0);
+  } catch {
+    return null;
+  }
+  const node = view.state.doc.nodeAt(pos);
+  if (!node || node.type.name !== 'fileChip') return null;
+  return {
+    nodePos: pos,
+    nodeSize: node.nodeSize,
+    name: (node.attrs['name'] as string) || 'Attachment',
+    path: (node.attrs['path'] as string) || '',
+    missing: Boolean(node.attrs['missing'])
+  };
 }
 
 /** The file chip that is selected in the note, if one is: what the palette's file chip commands act on */

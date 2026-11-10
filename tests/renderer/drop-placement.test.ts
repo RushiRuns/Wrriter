@@ -135,15 +135,14 @@ describe('Drop Placement & Editor Integration', () => {
     });
   });
 
-  describe('Failure Modal and One-Step Undo Triggering', () => {
-    it('requests failure modal when image download returns web error with reason', async () => {
-      const modalEvents: { reason: string; webUrl: string }[] = [];
+  describe('A web image that cannot be downloaded becomes a link', () => {
+    it('replaces the picture with a text link and says why, without asking', async () => {
+      const notices: string[] = [];
 
       const extension = DropHandlerExtension.configure({
         getActiveNotePath: () => 'Note.md',
-        onNotice: () => {},
-        onRequestImageFailureModal: (reason, webUrl) => {
-          modalEvents.push({ reason, webUrl });
+        onNotice: (msg) => {
+          notices.push(msg);
         }
       });
 
@@ -203,22 +202,23 @@ describe('Drop Placement & Editor Integration', () => {
 
       await new Promise((r) => setTimeout(r, 60));
 
-      expect(modalEvents.length).toBe(1);
-      expect(modalEvents[0]?.reason).toBe('The website blocked the download.');
-      expect(modalEvents[0]?.webUrl).toBe('https://blocked.example.com/photo.png');
+      expect(notices).toEqual(['The website blocked the download. A link to the image was inserted instead.']);
+      // No picture is left (a web picture would not load), the address is in the note as a link
+      let images = 0;
+      state.doc.descendants((node) => {
+        if (node.type.name === 'image') images++;
+      });
+      expect(images).toBe(0);
+      expect(state.doc.textContent).toContain('https://blocked.example.com/photo.png');
     });
 
     it('shows plain notice only when dropped item has no web link or is unreadable', async () => {
-      let modalRequested = false;
       let noticeMsg = '';
 
       const extension = DropHandlerExtension.configure({
         getActiveNotePath: () => 'Note.md',
         onNotice: (msg) => {
           noticeMsg = msg;
-        },
-        onRequestImageFailureModal: () => {
-          modalRequested = true;
         }
       });
 
@@ -277,7 +277,6 @@ describe('Drop Placement & Editor Integration', () => {
       expect(handled).toBe(true);
       await new Promise((r) => setTimeout(r, 150));
 
-      expect(modalRequested).toBe(false);
       expect(noticeMsg).toContain('not an image');
     });
   });

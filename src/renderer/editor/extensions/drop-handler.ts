@@ -18,12 +18,6 @@ export interface DropHandlerOptions {
     onConfirm: () => void,
     onCancel: () => void
   ) => void) | undefined;
-  onRequestImageFailureModal?: ((
-    reason: string,
-    url: string,
-    onInsertLink: () => void,
-    onCancel: () => void
-  ) => void) | undefined;
   onProgressChange?: ((
     progress: { fileName: string; percent: number; onCancel: () => void } | null
   ) => void) | undefined;
@@ -205,7 +199,6 @@ export const DropHandlerExtension = Extension.create<DropHandlerOptions>({
       getActiveNotePath: () => null,
       onNotice: undefined,
       onRequestLargeFileConfirm: undefined,
-      onRequestImageFailureModal: undefined,
       onProgressChange: undefined
     };
   },
@@ -449,63 +442,22 @@ export const DropHandlerExtension = Extension.create<DropHandlerOptions>({
                 const hasWebLink = Boolean(outcome?.hasWebLink && browserImg?.imageUrl && /^https?:\/\//i.test(browserImg.imageUrl));
 
                 if (hasWebLink && browserImg) {
-                  // Show Failure Modal
+                  // An image that cannot be downloaded becomes a link (Features 5). A text link, not an
+                  // image: web pictures are never loaded (ADR-W07), so an image node would show broken.
                   const reason = outcome?.reason || outcome?.error || 'The website blocked the download.';
-                  if (options.onRequestImageFailureModal) {
-                    options.onRequestImageFailureModal(
-                      reason,
-                      browserImg.imageUrl,
-                      // onInsertLink
-                      () => {
-                        let currentPos: number | null = null;
-                        view.state.doc.descendants((node, pos) => {
-                          if (node.type.name === 'image' && node.attrs['src'] === '__wr_placeholder__') {
-                            currentPos = pos;
-                            return false;
-                          }
-                          return true;
-                        });
-                        if (currentPos !== null) {
-                          const linkNode = imageType.create({
-                            src: browserImg.imageUrl,
-                            alt: browserImg.altText || 'image',
-                            alignment: 'center'
-                          });
-                          let tr = view.state.tr.replaceWith(currentPos, currentPos + 1, linkNode);
-                          tr.setMeta('addToHistory', false);
-                          view.dispatch(tr);
-                        }
-                      },
-                      // onCancel
-                      () => {
-                        let currentPos: number | null = null;
-                        view.state.doc.descendants((node, pos) => {
-                          if (node.type.name === 'image' && node.attrs['src'] === '__wr_placeholder__') {
-                            currentPos = pos;
-                            return false;
-                          }
-                          return true;
-                        });
-                        if (currentPos !== null) {
-                          let tr = view.state.tr.delete(currentPos, currentPos + 1);
-                          tr.setMeta('addToHistory', false);
-                          view.dispatch(tr);
-                        }
-                      }
-                    );
-                  } else {
-                    // Fallback if modal callback not attached: remove placeholder and insert web link
-                    if (placeholderPos !== null) {
-                      const linkNode = imageType.create({
-                        src: browserImg.imageUrl,
-                        alt: browserImg.altText || 'image',
-                        alignment: 'center'
-                      });
-                      let tr = view.state.tr.replaceWith(placeholderPos, placeholderPos + 1, linkNode);
-                      tr.setMeta('addToHistory', false);
-                      view.dispatch(tr);
-                    }
+                  if (placeholderPos !== null) {
+                    const label = browserImg.altText || 'image';
+                    const linkMarkType = view.state.schema.marks['link'];
+                    const linkNode = linkMarkType
+                      ? view.state.schema.text(label, [linkMarkType.create({ href: browserImg.imageUrl })])
+                      : view.state.schema.text(`[${label}](${browserImg.imageUrl})`);
+                    // The picture is a block, so the link takes its place as a paragraph of its own
+                    const linkParagraph = view.state.schema.nodes['paragraph']!.create(null, linkNode);
+                    let tr = view.state.tr.replaceWith(placeholderPos, placeholderPos + 1, linkParagraph);
+                    tr.setMeta('addToHistory', false);
+                    view.dispatch(tr);
                   }
+                  options.onNotice?.(`${reason} A link to the image was inserted instead.`);
                 } else {
                   // No web link (non-image or unreadable data URL): remove placeholder & plain notice only
                   if (placeholderPos !== null) {

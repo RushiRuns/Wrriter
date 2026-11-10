@@ -276,6 +276,7 @@ Each of these is a thin adapter in `src/main/platform/` behind an interface, cal
 ### Capabilities (complete list - anything else is a rejection)
 
 - **Network:** none started by Wrriter. The only network code is the downloader for an image dragged in from a website, run in the main process at the moment of the drop (Features 5). Web links open in the default browser. No other request leaves the app.
+- **Image downloader limits:** every type the editor shows inline is accepted (PNG, JPEG, GIF, WebP, SVG, BMP, AVIF), and an image over 20 MB is not downloaded (APPROVED by Krishna, 10 Nov 2026: the image is held in memory while it downloads). Any image that cannot be downloaded becomes a text link to its address with a notice that says why; there is no question to answer.
 - **Files:** the vault folders the user opened, the app data folder, the backup folder the user picks (Version 2), and files the user drops or imports. Nothing else.
 - **Windows:** context isolation on, Node off, sandbox on, no remote content, navigation and new windows denied, a strict Content Security Policy.
 - **Permission requests** from web content (camera, microphone, location and the rest) are all denied.

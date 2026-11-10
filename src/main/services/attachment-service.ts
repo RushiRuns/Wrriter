@@ -10,6 +10,8 @@ import { resolveInsideVault } from './vault-reader';
 import {
   computeAttachmentRelativePath,
   decodeAttachmentPath,
+  detectImageTypeFromBytes,
+  getExtensionForImageType,
   encodeAttachmentPath,
   formatAttachmentClashName,
   formatAttachmentMarkdown,
@@ -251,14 +253,15 @@ export class AttachmentService {
 
   /**
    * Saves a pasted image buffer into the vault's attachments/ folder:
-   * Generates standard name: "Pasted image YYYYMMDD-HHmmss.png".
+   * Generates standard name: "Pasted image YYYYMMDD-HHmmss" with the extension the bytes really have
+   * (.png for a screenshot, .jpg for a JPEG, and so on).
    */
   async savePastedImage(
     vaultRoot: string,
     noteRelPath: string,
     buffer: Buffer
   ): Promise<Result<SavedAttachment>> {
-    const defaultName = formatPastedImageName(new Date());
+    const defaultName = formatPastedImageName(new Date(), getExtensionForImageType(detectImageTypeFromBytes(buffer)));
     return this.saveAttachment(vaultRoot, noteRelPath, defaultName, buffer);
   }
 

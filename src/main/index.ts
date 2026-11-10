@@ -70,7 +70,11 @@ const attachmentService = new AttachmentService({
   safeWriter
 });
 const importService = new ImportService({
-  safeWriter
+  safeWriter,
+  // A note made to hold a dropped file is written by Wrriter, so the file watcher skips it: tell the index
+  onNotesCreated: (relPaths) => {
+    void indexClient.notesBatchChanged(relPaths);
+  }
 });
 
 const windowService = new WindowService({

@@ -25,7 +25,7 @@ import { PlaceholderExtension } from './extensions/placeholder';
 import { CalloutNode } from './extensions/callout';
 import { TableNode, TableRowNode, TableHeaderNode, TableCellNode } from './extensions/table';
 import { ImageNode } from './extensions/image';
-import { FileChipNode, fileChipAtSelection, type FileChipTarget } from './extensions/file-chip';
+import { FileChipNode, fileChipAtSelection, fileChipFromElement, type FileChipTarget } from './extensions/file-chip';
 import { WikilinkMark, WebLinkMark } from './extensions/links';
 import { MarkdownShortcutsExtension } from './extensions/markdown-shortcuts';
 import { PasteHandlerExtension } from './extensions/paste-handler';
@@ -376,12 +376,6 @@ export const EditorHost: React.FC<EditorHostProps> = ({
     fileName: string;
     sizeMb: number;
     onConfirm: () => void;
-    onCancel: () => void;
-  } | null>(null);
-  const [imageFailureModal, setImageFailureModal] = useState<{
-    reason: string;
-    url: string;
-    onInsertLink: () => void;
     onCancel: () => void;
   } | null>(null);
   const [copyProgress, setCopyProgress] = useState<{
@@ -1046,20 +1040,6 @@ export const EditorHost: React.FC<EditorHostProps> = ({
               }
             });
           },
-          onRequestImageFailureModal: (reason, url, onInsertLink, onCancel) => {
-            setImageFailureModal({
-              reason,
-              url,
-              onInsertLink: () => {
-                setImageFailureModal(null);
-                onInsertLink();
-              },
-              onCancel: () => {
-                setImageFailureModal(null);
-                onCancel();
-              }
-            });
-          },
           onProgressChange: (progress) => {
             setCopyProgress(progress);
           }
@@ -1244,21 +1224,14 @@ export const EditorHost: React.FC<EditorHostProps> = ({
           const target = event.target as HTMLElement;
 
           // FileChip double-click opens default Windows app
-          const fchipEl = target.closest('.fchip') as HTMLElement | null;
-          if (fchipEl) {
+          const chip = fileChipFromElement(view, target);
+          if (chip) {
             event.preventDefault();
-            const $pos = view.state.doc.resolve(pos);
-            for (let d = $pos.depth; d > 0; d--) {
-              const node = $pos.node(d);
-              if (node.type.name === 'fileChip') {
-                const pathAttr = (node.attrs['path'] as string) || '';
-                const notePath = attachmentNotePath(activePathRef.current, isQuickCapture);
-                if (pathAttr && window.wrriter?.attachment?.open) {
-                  void window.wrriter.attachment.open({ notePath, path: pathAttr });
-                }
-                return true;
-              }
+            const notePath = attachmentNotePath(activePathRef.current, isQuickCapture);
+            if (chip.path && !chip.missing && window.wrriter?.attachment?.open) {
+              void window.wrriter.attachment.open({ notePath, path: chip.path });
             }
+            return true;
           }
 
           // Image double-click resets back to natural size
@@ -1282,28 +1255,11 @@ export const EditorHost: React.FC<EditorHostProps> = ({
         },
         handleDOMEvents: {
           contextmenu(view, event) {
-            const target = event.target as HTMLElement;
-            const fchipEl = target.closest('.fchip') as HTMLElement | null;
-            if (fchipEl) {
+            const chip = fileChipFromElement(view, event.target as HTMLElement);
+            if (chip) {
               event.preventDefault();
-              const pos = view.posAtDOM(fchipEl, 0);
-              const $pos = view.state.doc.resolve(pos);
-              for (let d = $pos.depth; d > 0; d--) {
-                const node = $pos.node(d);
-                if (node.type.name === 'fileChip') {
-                  const nodePos = $pos.before(d);
-                  setFileChipContextMenu({
-                    x: event.clientX,
-                    y: event.clientY,
-                    nodePos,
-                    nodeSize: node.nodeSize,
-                    name: (node.attrs['name'] as string) || 'Attachment',
-                    path: (node.attrs['path'] as string) || '',
-                    missing: Boolean(node.attrs['missing'])
-                  });
-                  return true;
-                }
-              }
+              setFileChipContextMenu({ x: event.clientX, y: event.clientY, ...chip });
+              return true;
             }
             return false;
           }
@@ -2869,39 +2825,6 @@ export const EditorHost: React.FC<EditorHostProps> = ({
         </Dialog>
       )}
 
-      {/* Couldn't save this image failure modal */}
-      {imageFailureModal && (
-        <Dialog
-          isOpen={true}
-          onClose={imageFailureModal.onCancel}
-          title="Couldn't save this image"
-          width={440}
-        >
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--s-3)' }}>
-            <p style={{ color: 'var(--tx)', fontSize: 'var(--fs-body)', lineHeight: 1.5, margin: 0 }}>
-              {imageFailureModal.reason} Insert the web link instead? The image will only show while you are online.
-            </p>
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 'var(--s-2)', marginTop: 'var(--s-2)' }}>
-              <button
-                type="button"
-                className="fb"
-                onClick={imageFailureModal.onCancel}
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                className="fb"
-                style={{ background: 'var(--accent)', color: 'var(--accent-fg)', fontWeight: 500 }}
-                onClick={imageFailureModal.onInsertLink}
-              >
-                Insert link
-              </button>
-            </div>
-          </div>
-        </Dialog>
-      )}
-
       {/* Large file copy progress */}
       {copyProgress && (
         <div
@@ -2931,7 +2854,7 @@ export const EditorHost: React.FC<EditorHostProps> = ({
                 style={{
                   height: '100%',
                   width: `${copyProgress.percent}%`,
-                  background: 'var(--acc)',
+                  background: 'var(--accent)',
                   transition: 'width var(--t-fast) var(--ease-move)'
                 }}
               />

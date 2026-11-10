@@ -148,8 +148,8 @@ export const NoteRow: React.FC<NoteRowProps> = ({
         boxSizing: 'border-box',
         cursor: 'pointer',
         userSelect: 'none',
-        borderTop: dropIndicator === 'top' ? '2px solid var(--acc)' : undefined,
-        borderBottom: dropIndicator === 'bottom' ? '2px solid var(--acc)' : undefined
+        borderTop: dropIndicator === 'top' ? '2px solid var(--accent)' : undefined,
+        borderBottom: dropIndicator === 'bottom' ? '2px solid var(--accent)' : undefined
       }}
       tabIndex={0}
       role="button"

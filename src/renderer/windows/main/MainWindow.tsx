@@ -46,6 +46,7 @@ import type { IndexProgressEvent, JobNoticeEvent } from '../../../shared/ipc/con
 import { BackgroundProgress } from '../../components/BackgroundProgress';
 import { afterIndexProgress, afterJobNotice, type BackgroundWork } from './background-progress';
 import { applyFolderCounts, totalNoteCount } from './folder-counts';
+import { hotkeyStartupNotice } from './hotkey-notice';
 import {
   buildRestoredTabs,
   findStepIndex,
@@ -692,6 +693,23 @@ export const MainWindow: React.FC = () => {
     return () => {
       unsubIndex?.();
       unsubJob?.();
+    };
+  }, []);
+
+  // A quick capture shortcut that another app already uses is said when the window opens, not only in Settings
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const res = await window.wrriter?.app?.getHotkeyStatus?.({});
+        const notice = res && res.ok ? hotkeyStartupNotice(res.value) : null;
+        if (notice && !cancelled) setNoticeMessage(notice);
+      } catch {
+        // No answer: nothing to say
+      }
+    })();
+    return () => {
+      cancelled = true;
     };
   }, []);
 

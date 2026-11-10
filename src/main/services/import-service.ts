@@ -16,6 +16,12 @@ export interface ImportServiceOptions {
   /** Makes the note that holds a dropped file; by default one built on the same safe writer */
   readonly attachmentService?: AttachmentService | undefined;
   readonly idGenerator?: IdGenerator | undefined;
+  /**
+   * Called with the vault-relative path of each note this service makes (a note that holds a dropped
+   * file). The note is written through the safe writer, whose writes the file watcher ignores as
+   * Wrriter's own, so without this the index never hears of it and it does not show in the list.
+   */
+  readonly onNotesCreated?: ((relPaths: string[]) => void) | undefined;
   readonly concurrency?: number | undefined;
   readonly dialogShowOpenDialog?:
     | ((options: any) => Promise<{ canceled: boolean; filePaths: string[] }>)
@@ -88,6 +94,7 @@ export class ImportService {
   private readonly safeWriter: SafeWriter;
   private readonly idGen: IdGenerator;
   private readonly concurrency: number;
+  private readonly onNotesCreated: ((relPaths: string[]) => void) | undefined;
   private readonly dialogShowOpenDialog?:
     | ((options: any) => Promise<{ canceled: boolean; filePaths: string[] }>)
     | undefined;
@@ -102,6 +109,7 @@ export class ImportService {
 
   constructor(options: ImportServiceOptions = {}) {
     this.safeWriter = options.safeWriter ?? new SafeWriter();
+    this.onNotesCreated = options.onNotesCreated;
     this.attachmentService = options.attachmentService ?? new AttachmentService({ safeWriter: this.safeWriter });
     this.idGen = options.idGenerator ?? new SystemIdGenerator();
     this.concurrency = options.concurrency ?? 10;
@@ -539,6 +547,7 @@ export class ImportService {
         throw new Error(`Could not make a note for ${item.originalName}: ${JSON.stringify(res.error)}`);
       }
       job.notesCount++;
+      this.onNotesCreated?.([res.value.notePath]);
       if (path.posix.basename(res.value.notePath) !== `${res.value.title}.md`) {
         job.renamedCount++;
       }

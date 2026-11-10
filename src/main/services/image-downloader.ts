@@ -137,28 +137,6 @@ export class ImageDownloader {
     // Magic Bytes Inspection (do not rely on Content-Type or URL extension)
     const detectedType = detectImageTypeFromBytes(rawBuffer);
 
-    if (detectedType === 'gif') {
-      const reason = 'GIF images are not supported.';
-      return ok({
-        downloaded: false,
-        markdown: fallbackMarkdown,
-        error: reason,
-        reason,
-        hasWebLink: isHttp
-      });
-    }
-
-    if (detectedType === 'bmp') {
-      const reason = 'BMP images are not supported.';
-      return ok({
-        downloaded: false,
-        markdown: fallbackMarkdown,
-        error: reason,
-        reason,
-        hasWebLink: isHttp
-      });
-    }
-
     if (!isAcceptedDroppedImageType(detectedType)) {
       if (detectedType === 'unknown') {
         const reason = 'This file is not an image.';
@@ -264,7 +242,7 @@ export class ImageDownloader {
               controller.abort();
               return {
                 ok: false,
-                reason: 'This image is larger than 20 MB and the limit is 20 MB.',
+                reason: 'This image is larger than the 20 MB limit.',
                 isOverLimit: true
               };
             }

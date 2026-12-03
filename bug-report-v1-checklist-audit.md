@@ -848,7 +848,7 @@ Each title starts with a ○ circle. Change it to ✅ when the issue is done. Ea
 
 ---
 
-### ○ 58. Component gallery shows fake markup, not the real components
+### ✅ 58. Component gallery shows fake markup, not the real components
 - **Category:** Hollow
 - **Effort & complexity:** Effort: Small (1 day). Complexity: Low. Render the real components with fake data and turn the route off in production.
 - **Checklist:** L140
@@ -856,6 +856,10 @@ Each title starts with a ○ circle. Change it to ✅ when the issue is done. Ea
 - **What happens:** It imports only icons and CSS and renders static hand-written markup, not `NoteRow`, `FolderTree`, `VirtualList`, `WindowShell`, `Notice`, `VaultMenu` or `FirstRunScreen`. It is reachable in production with `?gallery=true`.
 - **Why it happens:** It was built as a style sheet preview, not a component gallery.
 - **How to fix:** Render the real components with fake data, and disable the route in production.
+- **Done:** (1) `Gallery.tsx` now imports and draws the real components: `WindowShell`, `SidebarTiles`, `FolderTree`, `NoteRow`, `VirtualList`, `TagTree`, `SearchView`, `BacklinksList`, `TabStrip`, `VaultMenu`, `NotesPaneMenu`, `EditorMenu`, `ContextMenu`, `SlashMenu`, `FloatingToolbar`, `WikilinkSuggest`, `Notice`, `BackgroundProgress`, `Tooltip`, `Dialog`, `FindBar`, `CommandPalette`, `QuickSwitcher`, `SettingsWindow`, `FirstRunScreen`, the icons, and the real `EditorHost` with a note that uses every kind of block. The hand-written imitation markup is gone. Light and dark, all five accents, reduced and slow motion. Made-up data is in `fake-data.ts`, and a stand-in for `window.wrriter` (`fake-api.ts`) lets the components run without the app; it touches no file. (2) The `?gallery=true` route is removed from the app window. The gallery is its own page (`src/renderer/gallery/`), opened with `npm run gallery` (development server, in the browser), and it is not an input of the app build, so none of it ships.
+- **Decision (Krishna):** a separate developer page rather than a hidden route inside the app.
+- **Tests:** `tests/renderer/component-gallery-regression.test.ts` (9 tests: every component file in `src/renderer/components` is imported, no imitation markup, the editor note, accents, no route or build input in the app, the stand-in API), and `tests/e2e/gallery.e2e.ts` (4 tests in the installed Edge: every section draws the real component with no errors, menus and popups open, theme and all five accents change the page, the built app contains no gallery).
+- **Left as it was:** the window controls and file actions in the gallery do nothing (there is no app behind them). Popups that belong to the editor (slash menu, format toolbar, note name list) are shown from buttons with a small sample editor, and also work live in the `EditorHost` section. The gallery renders without React `StrictMode`: its development-only double mounting makes the editor report an error about a closed editor, which the built app never does. `WindowShell` is sized to the whole screen, so the gallery page fits it into its box with one style of its own.
 
 ---
 

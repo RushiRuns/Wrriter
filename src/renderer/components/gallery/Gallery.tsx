@@ -1,459 +1,541 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Editor, Node } from '@tiptap/core';
 import * as Icons from '../icons';
+import { WindowShell } from '../WindowShell';
+import { SidebarTiles, type SidebarTileId } from '../SidebarTiles';
+import { FolderTree } from '../FolderTree';
+import { TagTree } from '../TagTree';
+import { VaultMenu } from '../VaultMenu';
+import { NoteRow } from '../NoteRow';
+import { VirtualList } from '../VirtualList';
+import { NotesPaneMenu } from '../NotesPaneMenu';
+import { TabStrip } from '../TabStrip';
+import { Notice } from '../Notice';
+import { BackgroundProgress } from '../BackgroundProgress';
+import { BacklinksList } from '../BacklinksList';
+import { Dialog } from '../Dialog';
+import { Tooltip } from '../Tooltip';
+import { FindBar } from '../FindBar';
+import { SearchView } from '../SearchView';
+import { QuickSwitcher } from '../QuickSwitcher';
+import { CommandPalette } from '../CommandPalette';
+import { SlashMenu } from '../SlashMenu';
+import { FloatingToolbar } from '../FloatingToolbar';
+import { WikilinkSuggest } from '../WikilinkSuggest';
+import { SettingsWindow } from '../SettingsWindow';
+import { FirstRunScreen } from '../FirstRunScreen';
+import { ContextMenu } from '../menu/ContextMenu';
+import { EditorMenu } from '../menu/EditorMenu';
+import { EditorHost } from '../../editor/EditorHost';
+import { SLASH_MENU_ITEMS, filterSlashItems } from '../../editor/extensions/slash-menu-items';
+import { commandRegistry } from '../../palette/command-registry';
+import { applyMotionSetting, setSlowMotion } from '../../motion';
+import type { AppSettingsContract, NoteListItem } from '../../../shared/ipc/contracts';
+import {
+  FAKE_BACKLINKS,
+  FAKE_FOLDERS,
+  FAKE_NOTES,
+  FAKE_SETTINGS,
+  FAKE_TAGS,
+  FAKE_TITLES,
+  FAKE_VAULT,
+  MANY_NOTES
+} from './fake-data';
 import '../../styles/tokens.css';
 import '../../styles/components.css';
 
-export const ComponentGallery: React.FC = () => {
-  const [theme, setTheme] = useState<'light' | 'dark'>('light');
-  const [accent, setAccent] = useState<'sky' | 'yellow' | 'coral' | 'mint' | 'lilac'>('sky');
-  const [reducedMotion, setReducedMotion] = useState(false);
-  const [slowMotion, setSlowMotion] = useState(false);
-  const [folderOpen, setFolderOpen] = useState(true);
-  const [selectedNote, setSelectedNote] = useState(0);
-  const [checkedTask, setCheckedTask] = useState(true);
-  const [calloutFolded, setCalloutFolded] = useState(false);
+/**
+ * The component gallery: every shared component and view, drawn by the real component with made-up data,
+ * in light and dark and all five accents. A page for developers only (`npm run gallery`); it is not part
+ * of the built app.
+ */
 
-  return (
+const ACCENTS = ['sky', 'yellow', 'coral', 'mint', 'lilac'] as const;
+type Accent = (typeof ACCENTS)[number];
+
+const Section: React.FC<{ name: string; hint?: string; height?: number; children: React.ReactNode }> = ({
+  name,
+  hint,
+  height,
+  children
+}) => (
+  <section data-gallery={name} style={{ padding: 'var(--s-4)', borderBottom: '1px solid var(--div)' }}>
+    <h2 style={{ fontSize: 'var(--fs-h2)', fontWeight: 'var(--fw-bold)', color: 'var(--tx)', margin: '0 0 4px' }}>{name}</h2>
+    {hint ? <p style={{ color: 'var(--tx)', opacity: 0.7, fontSize: 'var(--fs-small)', margin: '0 0 12px' }}>{hint}</p> : null}
+    {/* A box of its own: fixed pieces such as menus and screens stay inside it */}
     <div
-      className="wr"
-      data-theme={theme}
-      data-accent={accent}
-      data-reduced-motion={reducedMotion ? 'true' : undefined}
-      data-slow-motion={slowMotion ? 'true' : undefined}
       style={{
-        minHeight: '100vh',
-        display: 'flex',
-        flexDirection: 'column',
-        background: 'var(--bar)'
+        position: 'relative',
+        transform: 'translateZ(0)',
+        overflow: 'hidden',
+        background: 'var(--note)',
+        border: '1px solid var(--div)',
+        ...(height ? { height } : { padding: 'var(--s-3)' })
       }}
     >
-      {/* --------------------------------------------------------------------
-          Gallery Controls Bar
-          -------------------------------------------------------------------- */}
-      <div
+      {children}
+    </div>
+  </section>
+);
+
+const Button: React.FC<{ onClick: (e: React.MouseEvent) => void; children: React.ReactNode; pressed?: boolean }> = ({
+  onClick,
+  children,
+  pressed
+}) => (
+  <button type="button" className={`fb ${pressed ? 'on' : ''}`} aria-pressed={pressed} onClick={onClick}>
+    {children}
+  </button>
+);
+
+/** A small editor for the popups that act on an editor */
+function useSampleEditor(): Editor {
+  const editor = useMemo(
+    () =>
+      new Editor({
+        extensions: [
+          Node.create({ name: 'doc', topNode: true, content: 'block+' }),
+          Node.create({ name: 'paragraph', group: 'block', content: 'text*', renderHTML: () => ['p', 0] }),
+          Node.create({ name: 'text' })
+        ],
+        content: '<p>Sample</p>'
+      }),
+    []
+  );
+  useEffect(() => () => editor.destroy(), [editor]);
+  return editor;
+}
+
+const WindowDemo: React.FC = () => {
+  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [tile, setTile] = useState<SidebarTileId>('notes');
+  const [folder, setFolder] = useState<string | null>(null);
+  const [selected, setSelected] = useState(FAKE_NOTES[0]!.path);
+  return (
+    <WindowShell
+      sidebarOpen={sidebarOpen}
+      onToggleSidebar={() => setSidebarOpen((v) => !v)}
+      noteName="Welcome to the gallery"
+      canGoBack
+    >
+      <div style={{ display: 'flex', height: '100%', minHeight: 0, width: '100%' }}>
+        {sidebarOpen && (
+          <aside style={{ width: 248, overflow: 'auto', background: 'var(--side)' }}>
+            <SidebarTiles activeId={tile} onSelect={setTile} />
+            <FolderTree
+              folders={FAKE_FOLDERS}
+              selectedFolder={folder}
+              onSelectFolder={setFolder}
+              totalVaultNotesCount={57}
+              onRefresh={async () => {}}
+            />
+          </aside>
+        )}
+        <div style={{ width: 320, overflow: 'auto' }}>
+          {FAKE_NOTES.map((note) => (
+            <NoteRow
+              key={note.path}
+              note={note}
+              isSelected={selected === note.path}
+              showDates
+              showPreviews
+              showImages
+              onSelect={() => setSelected(note.path)}
+              onContextMenu={(e: React.MouseEvent) => e.preventDefault()}
+            />
+          ))}
+        </div>
+        <div style={{ flex: 1, padding: 'var(--s-4)', color: 'var(--tx)' }}>The editor pane is shown under EditorHost.</div>
+      </div>
+    </WindowShell>
+  );
+};
+
+const ListsDemo: React.FC = () => {
+  const [tag, setTag] = useState<string | null>(null);
+  const [selected, setSelected] = useState<string | null>(null);
+  const row = (note: NoteListItem) => (
+    <NoteRow
+      note={note}
+      isSelected={selected === note.path}
+      showDates
+      showPreviews
+      showImages
+      onSelect={() => setSelected(note.path)}
+      onContextMenu={(e: React.MouseEvent) => e.preventDefault()}
+    />
+  );
+  return (
+    <>
+      <Section name="NoteRow" hint="Pinned, with a picture, without a preview">
+        <div style={{ width: 340 }}>
+          {FAKE_NOTES.map((note) => (
+            <React.Fragment key={note.path}>{row(note)}</React.Fragment>
+          ))}
+        </div>
+      </Section>
+      <Section name="VirtualList" hint="200 rows, only those on screen are drawn" height={320}>
+        {/* Its own scroll box, as the note list has in the app */}
+        <div style={{ height: '100%', width: 340, overflowY: 'auto' }}>
+          <VirtualList items={MANY_NOTES} itemHeight={80} getKey={(n) => n.path} renderItem={row} />
+        </div>
+      </Section>
+      <Section name="TagTree" height={260}>
+        <div style={{ width: 300, height: '100%', overflow: 'auto' }}>
+          <TagTree tagsWithCounts={FAKE_TAGS} selectedTag={tag} onSelectTag={setTag} onRefresh={async () => {}} />
+        </div>
+      </Section>
+      <Section name="SearchView" hint="Type anything: the answers are made up" height={420}>
+        <div style={{ width: 360, height: '100%', display: 'flex', flexDirection: 'column' }}>
+          <SearchView selectedNotePath={selected} onSelectNote={setSelected} />
+        </div>
+      </Section>
+      <Section name="BacklinksList">
+        <BacklinksList items={FAKE_BACKLINKS} onOpen={setSelected} />
+      </Section>
+    </>
+  );
+};
+
+const MenusDemo: React.FC = () => {
+  const [vault, setVault] = useState(false);
+  const [notesMenu, setNotesMenu] = useState(false);
+  const [editorMenu, setEditorMenu] = useState(false);
+  const [context, setContext] = useState<{ x: number; y: number } | null>(null);
+  const [view, setView] = useState({ sortBy: 'modified' as 'manual' | 'modified' | 'title', icon: true, previews: true, dates: true, images: true });
+  const [pinned, setPinned] = useState(false);
+  return (
+    <>
+      <Section name="VaultMenu" height={420}>
+        <div style={{ position: 'absolute', left: 16, bottom: 16, width: 248 }}>
+          <VaultMenu
+            isOpen={vault}
+            onClose={() => setVault(false)}
+            activeVaultId={FAKE_VAULT.vaultId}
+            onVaultSwitched={() => setVault(false)}
+            onVaultListChanged={() => {}}
+            onShowFirstRun={() => setVault(false)}
+          />
+          <Button onClick={() => setVault((v) => !v)}>Open the vault menu</Button>
+        </div>
+      </Section>
+      <Section name="NotesPaneMenu" height={420}>
+        <div style={{ position: 'absolute', right: 16, top: 16 }}>
+          <Button onClick={() => setNotesMenu((v) => !v)}>Open the notes pane menu</Button>
+          <NotesPaneMenu
+            isOpen={notesMenu}
+            onClose={() => setNotesMenu(false)}
+            sortBy={view.sortBy}
+            onSortByChange={(sortBy) => setView({ ...view, sortBy })}
+            showSortIcon={view.icon}
+            onToggleShowSortIcon={() => setView({ ...view, icon: !view.icon })}
+            showPreviews={view.previews}
+            onToggleShowPreviews={() => setView({ ...view, previews: !view.previews })}
+            showDates={view.dates}
+            onToggleShowDates={() => setView({ ...view, dates: !view.dates })}
+            showImages={view.images}
+            onToggleShowImages={() => setView({ ...view, images: !view.images })}
+            onNewFolder={() => {}}
+            onImportNotes={() => {}}
+            onImportFolder={() => {}}
+          />
+        </div>
+      </Section>
+      <Section name="EditorMenu" height={360}>
+        <div style={{ position: 'absolute', right: 16, top: 16 }}>
+          <Button onClick={() => setEditorMenu((v) => !v)}>Open the editor menu</Button>
+          <EditorMenu
+            isOpen={editorMenu}
+            onClose={() => setEditorMenu(false)}
+            isPinned={pinned}
+            onTogglePin={() => setPinned((v) => !v)}
+            onFindInNote={() => {}}
+            onShowInExplorer={() => {}}
+            onDeleteNote={() => {}}
+            onDuplicateNote={() => {}}
+            onPopOut={() => {}}
+          />
+        </div>
+      </Section>
+      <Section name="ContextMenu">
+        <Button onClick={(e) => setContext({ x: e.clientX, y: e.clientY })}>Open a context menu</Button>
+        <ContextMenu
+          isOpen={context !== null}
+          x={context?.x ?? 0}
+          y={context?.y ?? 0}
+          onClose={() => setContext(null)}
+          items={[
+            { id: 'pin', label: 'Pin note', onClick: () => {} },
+            { id: 'move', label: 'Move to folder', children: [{ id: 'ideas', label: 'Ideas', onClick: () => {} }] },
+            { id: 'div', label: '', isDivider: true },
+            { id: 'delete', label: 'Delete note', isDanger: true, onClick: () => {} }
+          ]}
+        />
+      </Section>
+    </>
+  );
+};
+
+const PopupsDemo: React.FC = () => {
+  const editor = useSampleEditor();
+  const [open, setOpen] = useState<'slash' | 'toolbar' | 'wikilink' | null>(null);
+  const [at, setAt] = useState({ top: 0, bottom: 0, left: 0 });
+  const show = (which: 'slash' | 'toolbar' | 'wikilink') => (e: React.MouseEvent) => {
+    const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    setAt({ top: rect.top, bottom: rect.bottom + 4, left: rect.left });
+    setOpen((now) => (now === which ? null : which));
+  };
+  const coords = { ...at, flipAbove: false };
+  return (
+    <>
+      <Section name="SlashMenu">
+        <Button onClick={show('slash')}>Show the slash menu</Button>
+        <SlashMenu
+          editor={editor}
+          onClose={() => setOpen(null)}
+          menuState={
+            open === 'slash'
+              ? { isOpen: true, query: '', filterResult: filterSlashItems(SLASH_MENU_ITEMS, ''), selectedIndex: 0, linePos: 0, coords }
+              : null
+          }
+        />
+      </Section>
+      <Section name="FloatingToolbar">
+        <Button onClick={show('toolbar')}>Show the format toolbar</Button>
+        <FloatingToolbar
+          editor={editor}
+          onClose={() => setOpen(null)}
+          toolbarState={
+            open === 'toolbar'
+              ? {
+                  isVisible: true,
+                  coords: { top: at.bottom + 8, left: at.left },
+                  isBold: true,
+                  isItalic: false,
+                  isStrike: false,
+                  isCode: false,
+                  isLink: false,
+                  currentBlockType: 'paragraph',
+                  currentListType: 'none'
+                }
+              : null
+          }
+        />
+      </Section>
+      <Section name="WikilinkSuggest">
+        <Button onClick={show('wikilink')}>Show note name suggestions</Button>
+        <WikilinkSuggest
+          editor={editor}
+          onClose={() => setOpen(null)}
+          availableNotes={FAKE_TITLES.map((t) => ({ path: t.path, title: t.title, modified: t.mtime_ms }))}
+          suggestState={open === 'wikilink' ? { isOpen: true, query: '', fromPos: 1, toPos: 1, selectedIndex: 0, coords } : null}
+        />
+      </Section>
+    </>
+  );
+};
+
+const OverlaysDemo: React.FC = () => {
+  const [dialog, setDialog] = useState(false);
+  const [switcher, setSwitcher] = useState(false);
+  const [palette, setPalette] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settings, setSettings] = useState<AppSettingsContract>(FAKE_SETTINGS);
+  const [notice, setNotice] = useState<{ message: string; type: 'info' | 'error' | 'success' } | null>(null);
+  const [find, setFind] = useState({ term: 'garden', replacement: '', matchCase: false, wholeWord: false, replaceOpen: true });
+
+  useEffect(() => {
+    const commands = ['New note', 'Search all notes', 'Open settings'].map((title) => ({
+      id: `gallery.${title}`,
+      title,
+      category: 'Gallery',
+      run: () => {}
+    }));
+    commandRegistry.registerBatch(commands);
+    return () => commands.forEach((c) => commandRegistry.unregister(c.id));
+  }, []);
+
+  return (
+    <>
+      <Section name="Notice">
+        <Button onClick={() => setNotice({ message: 'Imported 3 notes', type: 'success' })}>Success</Button>{' '}
+        <Button onClick={() => setNotice({ message: 'A link to the image was inserted instead.', type: 'info' })}>Information</Button>{' '}
+        <Button onClick={() => setNotice({ message: 'The note could not be saved.', type: 'error' })}>Error</Button>
+        {notice && <Notice message={notice.message} type={notice.type} onDismiss={() => setNotice(null)} durationMs={60000} />}
+      </Section>
+      <Section name="BackgroundProgress" height={120}>
+        <BackgroundProgress message="Indexing 12,400 of 50,000" />
+      </Section>
+      <Section name="Tooltip">
+        <Tooltip content="Tooltips appear after about half a second">
+          <button type="button" className="fb">
+            Hover over this
+          </button>
+        </Tooltip>
+      </Section>
+      <Section name="Dialog">
+        <Button onClick={() => setDialog(true)}>Open a dialog</Button>
+        <Dialog isOpen={dialog} onClose={() => setDialog(false)} title="Delete folder" width={420}>
+          <p style={{ color: 'var(--tx)' }}>The notes in this folder go to the Recycle Bin.</p>
+          <Button onClick={() => setDialog(false)}>Cancel</Button>
+        </Dialog>
+      </Section>
+      <Section name="FindBar" height={150}>
+        <FindBar
+          isOpen
+          isReplaceOpen={find.replaceOpen}
+          searchTerm={find.term}
+          replaceText={find.replacement}
+          matchCase={find.matchCase}
+          wholeWord={find.wholeWord}
+          currentIndex={1}
+          totalMatches={4}
+          skippedMatches={1}
+          onSearchChange={(term) => setFind({ ...find, term })}
+          onReplaceChange={(replacement) => setFind({ ...find, replacement })}
+          onToggleMatchCase={() => setFind({ ...find, matchCase: !find.matchCase })}
+          onToggleWholeWord={() => setFind({ ...find, wholeWord: !find.wholeWord })}
+          onToggleReplace={() => setFind({ ...find, replaceOpen: !find.replaceOpen })}
+          onNext={() => {}}
+          onPrev={() => {}}
+          onReplaceCurrent={() => {}}
+          onReplaceAll={() => {}}
+          onClose={() => {}}
+        />
+      </Section>
+      <Section name="CommandPalette">
+        <Button onClick={() => setPalette(true)}>Open the command palette</Button>
+        <CommandPalette isOpen={palette} onClose={() => setPalette(false)} />
+      </Section>
+      <Section name="QuickSwitcher">
+        <Button onClick={() => setSwitcher(true)}>Open the quick switcher</Button>
+        <QuickSwitcher isOpen={switcher} onClose={() => setSwitcher(false)} onOpenNote={() => setSwitcher(false)} onCreateNote={() => setSwitcher(false)} />
+      </Section>
+      <Section name="SettingsWindow">
+        <Button onClick={() => setSettingsOpen(true)}>Open settings</Button>
+        <SettingsWindow
+          isOpen={settingsOpen}
+          onClose={() => setSettingsOpen(false)}
+          currentSettings={settings}
+          onSaveSettings={async (patch) => setSettings({ ...settings, ...patch })}
+        />
+      </Section>
+    </>
+  );
+};
+
+export const ComponentGallery: React.FC = () => {
+  const [theme, setTheme] = useState<'light' | 'dark'>('light');
+  const [accent, setAccent] = useState<Accent>('sky');
+  const [reducedMotion, setReducedMotion] = useState(false);
+  const [slowMotion, setSlow] = useState(false);
+  const [tab, setTab] = useState('Welcome.md');
+  const [tabs, setTabs] = useState(FAKE_NOTES.slice(0, 3).map((n) => ({ path: n.path, title: n.title })));
+
+  // Components that take the focus as they appear (the find bar, the editor) would scroll the page to
+  // themselves: start at the top
+  useEffect(() => {
+    const timers = [50, 600].map((ms) => window.setTimeout(() => window.scrollTo(0, 0), ms));
+    return () => timers.forEach((t) => window.clearTimeout(t));
+  }, []);
+
+  // The same attributes the app sets on the page, so every component and popup follows them
+  useEffect(() => {
+    const root = document.documentElement;
+    root.className = 'wr';
+    root.dataset['theme'] = theme;
+    root.dataset['accent'] = accent;
+    applyMotionSetting(reducedMotion ? 'reduced' : 'full');
+  }, [theme, accent, reducedMotion]);
+  useEffect(() => {
+    setSlowMotion(slowMotion);
+  }, [slowMotion]);
+
+  return (
+    <div style={{ background: 'var(--bar)', minHeight: '100vh' }}>
+      <header
         style={{
           position: 'sticky',
           top: 0,
-          zIndex: 100,
-          background: 'var(--pop)',
-          borderBottom: '1px solid var(--div)',
-          padding: '8px 16px',
+          zIndex: 500,
           display: 'flex',
           flexWrap: 'wrap',
+          gap: 'var(--s-3)',
           alignItems: 'center',
-          gap: '16px',
-          boxShadow: 'var(--shadow)'
+          padding: 'var(--s-2) var(--s-4)',
+          background: 'var(--pop)',
+          borderBottom: '1px solid var(--div)'
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <span style={{ fontSize: 'var(--fs-small)', fontWeight: 'var(--fw-bold)', color: 'var(--tx)' }}>
-            Theme:
-          </span>
-          <button
-            onClick={() => setTheme('light')}
-            className={`tab ${theme === 'light' ? 'on' : ''}`}
-            style={{ height: '24px', padding: '0 8px' }}
-          >
-            Light
-          </button>
-          <button
-            onClick={() => setTheme('dark')}
-            className={`tab ${theme === 'dark' ? 'on' : ''}`}
-            style={{ height: '24px', padding: '0 8px' }}
-          >
-            Dark
-          </button>
+        <strong style={{ color: 'var(--tx)' }}>Component gallery</strong>
+        {(['light', 'dark'] as const).map((name) => (
+          <Button key={name} pressed={theme === name} onClick={() => setTheme(name)}>
+            {name}
+          </Button>
+        ))}
+        {ACCENTS.map((name) => (
+          <Button key={name} pressed={accent === name} onClick={() => setAccent(name)}>
+            {name}
+          </Button>
+        ))}
+        <Button pressed={reducedMotion} onClick={() => setReducedMotion((v) => !v)}>
+          Reduced motion
+        </Button>
+        <Button pressed={slowMotion} onClick={() => setSlow((v) => !v)}>
+          Slow motion
+        </Button>
+      </header>
+
+      <Section name="WindowShell" hint="The window, with the sidebar tiles, the folder tree and note rows" height={560}>
+        <div className="gallery-window" style={{ width: '100%', height: '100%' }}>
+          <WindowDemo />
         </div>
-
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <span style={{ fontSize: 'var(--fs-small)', fontWeight: 'var(--fw-bold)', color: 'var(--tx)' }}>
-            Accent:
-          </span>
-          {(['sky', 'yellow', 'coral', 'mint', 'lilac'] as const).map(acc => (
-            <button
-              key={acc}
-              onClick={() => setAccent(acc)}
-              className={`tab ${accent === acc ? 'on' : ''}`}
-              style={{
-                height: '24px',
-                padding: '0 8px',
-                textTransform: 'capitalize'
-              }}
-            >
-              {acc}
-            </button>
-          ))}
+      </Section>
+      <Section name="SidebarTiles">
+        <div style={{ width: 248 }}>
+          <SidebarTiles activeId="notes" onSelect={() => {}} />
         </div>
-
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: 'var(--fs-small)', cursor: 'pointer' }}>
-            <input
-              type="checkbox"
-              checked={reducedMotion}
-              onChange={e => setReducedMotion(e.target.checked)}
-            />
-            Reduced Motion
-          </label>
-          <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: 'var(--fs-small)', cursor: 'pointer' }}>
-            <input
-              type="checkbox"
-              checked={slowMotion}
-              onChange={e => setSlowMotion(e.target.checked)}
-            />
-            Slow-Motion (5x)
-          </label>
+      </Section>
+      <Section name="FolderTree" height={280}>
+        <div style={{ width: 260, height: '100%', overflow: 'auto', background: 'var(--side)' }}>
+          <FolderTree folders={FAKE_FOLDERS} selectedFolder="Work" onSelectFolder={() => {}} totalVaultNotesCount={57} onRefresh={async () => {}} />
         </div>
-      </div>
-
-      {/* --------------------------------------------------------------------
-          App Shell Simulation (Toolbar, Sidebar, Note List, Editor, Tabs)
-          -------------------------------------------------------------------- */}
-      <div style={{ position: 'relative', height: '800px', display: 'flex', flexDirection: 'column', borderBottom: '1px solid var(--div)' }}>
-        {/* Toolbar */}
-        <div className="tbw" style={{ position: 'relative' }}>
-          <div className="tb">
-            <button className="sbt" aria-expanded="true" title="Toggle Sidebar">
-              <Icons.SidebarToggleIcon />
-            </button>
-            <div className="tbl" style={{ marginLeft: 'var(--sbt-w)' }}>
-              <button className="ib" title="Back"><Icons.BackIcon /></button>
-              <button className="ib dim" title="Forward"><Icons.ForwardIcon /></button>
-            </div>
-            <div className="tbmid">
-              <div className="tbpill">
-                <div className="pnb">
-                  <span className="pn">Personal / Projects / Wrriter Architecture</span>
-                </div>
-              </div>
-            </div>
-            <button className="tbnew ib" title="New Note">
-              <Icons.NewNoteIcon />
-            </button>
-            <div className="wc">
-              <button className="mn" title="Minimize"><Icons.MinimiseIcon /></button>
-              <button className="mx" title="Maximize"><Icons.MaximiseIcon /></button>
-              <button className="x" title="Close"><Icons.CloseIcon /></button>
-            </div>
-          </div>
+      </Section>
+      <ListsDemo />
+      <Section name="TabStrip">
+        <TabStrip
+          tabs={tabs}
+          activeTabPath={tab}
+          onSelectTab={setTab}
+          onCloseTab={(path) => setTabs((all) => all.filter((t) => t.path !== path))}
+          onNewTab={() => setTabs((all) => [...all, { path: `New ${all.length}.md`, title: `New note ${all.length}` }])}
+          savedState="saved"
+          wordCount={128}
+        />
+      </Section>
+      <MenusDemo />
+      <PopupsDemo />
+      <OverlaysDemo />
+      <Section name="EditorHost" hint="The real editor with a note that uses every kind of block" height={720}>
+        <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
+          <EditorHost activeNotePath="Welcome.md" noteMargin={24} availableNotes={FAKE_TITLES.map((t) => ({ path: t.path, title: t.title, modified: t.mtime_ms }))} />
         </div>
-
-        {/* Panes Container */}
-        <div className="main" style={{ flex: 1, minHeight: 0 }}>
-          {/* Sidebar */}
-          <aside className="side">
-            <div className="sin">
-              <div className="tiles">
-                <button className="tile on" title="Notes"><Icons.NotesTileIcon /></button>
-                <button className="tile" title="Inbox"><Icons.InboxTileIcon /></button>
-                <button className="tile" title="Tags"><Icons.TagsTileIcon /></button>
-              </div>
-              <div className="sep" />
-              <div className="lbl">Folders</div>
-              <div className="tree">
-                <div className="fr sel">
-                  <span className="fslot">
-                    <span className="ftg" aria-expanded={folderOpen} onClick={() => setFolderOpen(!folderOpen)}>
-                      <Icons.ChevronRightIcon className="cv" />
-                      {folderOpen ? <Icons.FolderOpenIcon /> : <Icons.FolderClosedIcon />}
-                    </span>
-                  </span>
-                  <span className="nm">Projects</span>
-                  <span className="ct">5</span>
-                </div>
-                {folderOpen && (
-                  <>
-                    <div className="fr d1">
-                      <span className="fslot">
-                        <Icons.FolderClosedIcon />
-                      </span>
-                      <span className="nm">Wrriter</span>
-                      <span className="ct">3</span>
-                    </div>
-                    <div className="fr d1">
-                      <span className="fslot">
-                        <Icons.FolderClosedIcon />
-                      </span>
-                      <span className="nm">Roadmap</span>
-                      <span className="ct">2</span>
-                    </div>
-                  </>
-                )}
-                <div className="fr">
-                  <span className="fslot">
-                    <Icons.FolderClosedIcon />
-                  </span>
-                  <span className="nm">Personal</span>
-                  <span className="ct">12</span>
-                </div>
-              </div>
-
-              {/* Vault Switcher */}
-              <div className="vaults">
-                <button className="vtrig" aria-expanded="false">
-                  <div className="vc p">P</div>
-                  <span className="vn">Personal Vault</span>
-                  <Icons.SwitchVaultIcon />
-                </button>
-              </div>
-            </div>
-          </aside>
-
-          {/* Note List */}
-          <section className="list">
-            <div className="lh">
-              <div className="lt">
-                <span className="lname">Projects</span>
-              </div>
-              <button className="ib" title="Sort"><Icons.SortIcon /></button>
-              <button className="ib" title="Menu"><Icons.ThreeDotsHorizontalIcon /></button>
-            </div>
-            <div className="rows">
-              <div className="grp first">Today</div>
-              {[
-                { title: 'Wrriter Architecture', date: '10:24 AM', pv: 'Security baseline, IpcRouter, and tokens ported directly from UI hand-off.' },
-                { title: 'TipTap Editor Serializer', date: 'Yesterday', pv: 'Spike comparing markdown-it vs mdast for byte-for-byte serialization.' },
-                { title: 'SQLite Search Index', date: '24 Oct', pv: 'FTS5 prefix indexes and prepared statement benchmarks in utility worker.' }
-              ].map((note, idx) => (
-                <div
-                  key={idx}
-                  className={`row ${selectedNote === idx ? 'sel' : ''}`}
-                  onClick={() => setSelectedNote(idx)}
-                  style={{ cursor: 'pointer' }}
-                >
-                  <div className="rtx">
-                    <span className="t1">{note.title}</span>
-                    <span className="dt">{note.date}</span>
-                    <span className="pv">{note.pv}</span>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </section>
-
-          {/* Note Pane (Editor View) */}
-          <main className="ed">
-            <div className="edscroll">
-              <article className="col">
-                <div className="meta">Created Today · 4,281 words · 18 min read</div>
-                <h1 className="ed1">Wrriter Architecture & Design Foundations</h1>
-
-                <div className="props">
-                  <span className="htag c1">#architecture</span>
-                  <span className="htag c2">#performance</span>
-                  <span className="htag c3">#design-tokens</span>
-                  <span className="htag c4">#tiptap</span>
-                  <span className="htag c5">#offline-first</span>
-                </div>
-
-                <p className="edp">
-                  Wrriter is a high-performance offline markdown notebook. All notes are saved directly
-                  as local plain text files on disk with zero intermediate database lock-in.
-                </p>
-
-                {/* Editorial Section Heading */}
-                <h2 className="ed2">Foundational Design Tokens</h2>
-                <p className="edp">
-                  Design tokens define all color palettes, type scales, spacing steps, and animation speeds.
-                  Notice that inside the note pane, the accent color is restrained to neutral text greys
-                  to preserve a calm, uncluttered reading surface.
-                </p>
-
-                {/* Tasks List */}
-                <div className="tasks">
-                  <div className="task">
-                    <div
-                      className={`chk ${checkedTask ? 'on' : ''}`}
-                      onClick={() => setCheckedTask(!checkedTask)}
-                    >
-                      {checkedTask && <Icons.CheckIcon />}
-                    </div>
-                    <span className={checkedTask ? 'done' : ''}>
-                      Port tokens.css with Apple Notes neutral palette and 5 accent sets
-                    </span>
-                  </div>
-                  <div className="task">
-                    <div className="chk on">
-                      <Icons.CheckIcon />
-                    </div>
-                    <span className="done">Implement automated token, contrast, motion, and dash build checks</span>
-                  </div>
-                </div>
-
-                {/* Numbered List */}
-                <div className="li">
-                  <div className="num">1</div>
-                  <span>Four transition speeds: 0ms, 100ms, 180ms, 280ms.</span>
-                </div>
-                <div className="li">
-                  <div className="num">2</div>
-                  <span>Three easing curves: arrive, move, and leave.</span>
-                </div>
-
-                {/* Five-dot divider */}
-                <hr className="hr" />
-
-                {/* Editorial Pull Quote */}
-                <div className="quote">
-                  <div className="qm">“</div>
-                  <p>Performance is a precondition, not a feature. A change that breaks a budget is redesigned before it ships.</p>
-                </div>
-
-                {/* Callouts */}
-                <div className={`co info ${calloutFolded ? 'shut' : ''}`}>
-                  <div className="ch">
-                    <Icons.SlashCalloutIcon />
-                    <span>Info Callout</span>
-                    <button className="fold" onClick={() => setCalloutFolded(!calloutFolded)}>
-                      <Icons.ChevronDownIcon />
-                    </button>
-                  </div>
-                  {!calloutFolded && (
-                    <div className="cb">
-                      Callouts preserve their spot-ink accent colors even inside the note pane.
-                    </div>
-                  )}
-                </div>
-
-                <div className="co tip">
-                  <div className="ch">
-                    <Icons.CalloutTipIcon />
-                    <span>Tip: Keyboard Navigation</span>
-                  </div>
-                  <div className="cb">
-                    Press <span className="ic2 mono">Ctrl+Shift+P</span> to summon the command palette instantly.
-                  </div>
-                </div>
-
-                <div className="co warn">
-                  <div className="ch">
-                    <Icons.CalloutWarnIcon />
-                    <span>Warning: File Safety</span>
-                  </div>
-                  <div className="cb">
-                    Files are atomically replaced using safe temporary files and flushed to disk before rename.
-                  </div>
-                </div>
-
-                <div className="co danger">
-                  <div className="ch">
-                    <Icons.CalloutDangerIcon />
-                    <span>Danger Notice</span>
-                  </div>
-                  <div className="cb">
-                    Zero telemetry, zero analytics, zero uninvited network requests.
-                  </div>
-                </div>
-
-                {/* Code Block */}
-                <div className="codeb">
-                  <div className="ctop">
-                    <span>TypeScript</span>
-                    <span className="pill">Copy</span>
-                  </div>
-                  <pre className="cbody mono">
-                    <code>{`export function flipGlide(el: HTMLElement, startRect: DOMRect): Animation {\n  const deltaY = startRect.top - el.getBoundingClientRect().top;\n  return el.animate([{ transform: \`translateY(\${deltaY}px)\` }, { transform: 'none' }], {\n    duration: 180,\n    easing: 'cubic-bezier(0.4, 0, 0.2, 1)'\n  });\n}`}</code>
-                  </pre>
-                </div>
-
-                {/* Links */}
-                <p className="edp">
-                  Refer to the internal architecture document <span className="wl">[[ARCHITECTURE]]</span> or visit the official site{' '}
-                  <span className="wl web">
-                    <Icons.WebLinkGlobeIcon />
-                    <span className="u">https://syncthing.net</span>
-                  </span>.
-                </p>
-
-                {/* File Blocks */}
-                <div className="files">
-                  <div className="fchip">
-                    <div className="ftype">PDF</div>
-                    <div className="fmeta">
-                      <span className="fname">Wrriter_v1_Specification.pdf</span>
-                      <span className="fsize">2.4 MB · Document</span>
-                    </div>
-                  </div>
-                  <div className="fchip">
-                    <div className="ftype" style={{ background: 'var(--vault-w)' }}>TS</div>
-                    <div className="fmeta">
-                      <span className="fname">tokens.css</span>
-                      <span className="fsize">4.8 KB · Stylesheet</span>
-                    </div>
-                  </div>
-                </div>
-              </article>
-            </div>
-
-            {/* Tabs Bar */}
-            <div className="tabs">
-              <div className="tab on">
-                <span className="tn">Wrriter Architecture</span>
-                <Icons.TabCloseIcon />
-              </div>
-              <div className="tab">
-                <span className="tn">TipTap Editor Serializer</span>
-                <Icons.TabCloseIcon />
-              </div>
-              <button className="tnew" title="New Tab">
-                <Icons.PlusIcon />
-              </button>
-            </div>
-          </main>
+      </Section>
+      <Section name="FirstRunScreen" height={560}>
+        <FirstRunScreen onVaultOpened={() => {}} />
+      </Section>
+      <Section name="Icons">
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--s-3)', color: 'var(--tx)' }}>
+          {Object.entries(Icons)
+            .filter(([name]) => name.endsWith('Icon'))
+            .map(([name, Icon]) => (
+              <figure key={name} style={{ margin: 0, width: 110, textAlign: 'center' }}>
+                {React.createElement(Icon as React.FC)}
+                <figcaption style={{ fontSize: 'var(--fs-small)', wordBreak: 'break-word' }}>{name.replace(/Icon$/, '')}</figcaption>
+              </figure>
+            ))}
         </div>
-      </div>
-
-      {/* --------------------------------------------------------------------
-          Icon Set Showcase: All 53 Icons
-          -------------------------------------------------------------------- */}
-      <section style={{ padding: '32px 24px', background: 'var(--side)' }}>
-        <h2 style={{ fontSize: 'var(--fs-h2)', fontWeight: 'var(--fw-bold)', marginBottom: '16px', color: 'var(--tx)' }}>
-          Inline SVG Icon Set (53 Icons)
-        </h2>
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fill, minmax(140px, 1fr))',
-            gap: '12px'
-          }}
-        >
-          {Object.entries(Icons).map(([name, Component]) => {
-            if (typeof Component !== 'function') return null;
-            const IconComp = Component as React.FC<any>;
-            return (
-              <div
-                key={name}
-                style={{
-                  display: 'flex',
-                  flexDirection: 'column',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: '8px',
-                  padding: '12px 8px',
-                  background: 'var(--pop)',
-                  borderRadius: 'var(--r-s)',
-                  boxShadow: 'var(--shadow)',
-                  color: 'var(--tx)'
-                }}
-              >
-                <div style={{ color: 'var(--accent)', display: 'grid', placeItems: 'center', width: '28px', height: '28px' }}>
-                  <IconComp />
-                </div>
-                <span
-                  style={{
-                    fontSize: '11px',
-                    lineHeight: '14px',
-                    color: 'var(--tx2)',
-                    textAlign: 'center',
-                    wordBreak: 'break-word'
-                  }}
-                >
-                  {name.replace('Icon', '')}
-                </span>
-              </div>
-            );
-          })}
-        </div>
-      </section>
+      </Section>
     </div>
   );
 };

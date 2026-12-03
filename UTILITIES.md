@@ -217,7 +217,7 @@ Record every query here as it is written.
 
 | `FileChip` | The ticket-shaped file chip, and the missing file state | M4 | Planned |
 | `Icon` | The icon set copied from the UI reference (`src/renderer/components/icons.tsx`) | M1 | Built |
-| `ComponentGallery` | Development-only page showing every component in light and dark on all five accents (`src/renderer/components/gallery/Gallery.tsx`) | M1 | Built |
+| `ComponentGallery` | Development-only page, `npm run gallery`: every shared component and view, drawn by the real component with made-up data and a stand-in for `window.wrriter`, in light and dark on all five accents. Not part of the built app (`src/renderer/components/gallery/`, page in `src/renderer/gallery/`) | M1 | Built |
 
 ## Editor Parts (`src/renderer/editor`)
 
@@ -248,7 +248,7 @@ Record every query here as it is written.
 | Slow-motion switch | Development only, every duration five times longer (`src/renderer/motion/index.ts`) | M1 | Built |
 | `flipGlide` | Work out final layout first, then glide items with transform (`src/renderer/motion/index.ts`) | M1 | Built |
 | Icons (`icons.tsx`) | 53 inline SVG icons copied directly from UI hand-off 2 (`src/renderer/components/icons.tsx`) | M1 | Built |
-| Component gallery | Interactive preview of shared components, light/dark, 5 accents (`src/renderer/components/gallery/Gallery.tsx`) | M1 | Built |
+| Component gallery | The real shared components with made-up data, `npm run gallery` (`src/renderer/components/gallery/Gallery.tsx`). A new component file in `src/renderer/components` must be added to it (a test checks) | M1 | Built |
 
 ## Platform Adapters (`src/main/platform`)
 

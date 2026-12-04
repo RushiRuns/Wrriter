@@ -1,5 +1,6 @@
 import { app } from 'electron';
 import { join } from 'path';
+import { APP_ID } from '../shared/app-identity';
 import { IpcRouter } from './ipc/router';
 import { AppDataStore } from './store/app-data-store';
 import { WindowService } from './services/window-service';
@@ -27,7 +28,7 @@ if (!singleInstance.requestLock()) {
 }
 
 // Register Application User Model ID for Windows (M5 / Open item 18)
-app.setAppUserModelId('app.wrriter');
+app.setAppUserModelId(APP_ID);
 
 // Register privileged schemes before app ready
 registerVaultProtocolPrivileges();

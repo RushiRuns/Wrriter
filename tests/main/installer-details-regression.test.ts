@@ -57,8 +57,8 @@ describe('Removing the settings touches only what Wrriter wrote', () => {
   });
 
   it('never deletes the whole settings folder, only removes it when it is empty', () => {
-    expect(uninstall).not.toMatch(/RMDir \/r "\$APPDATA\\wrriter"/i);
-    expect(uninstall).toMatch(/^\s*RMDir "\$APPDATA\\wrriter"$/m);
+    expect(uninstall).not.toMatch(/RMDir \/r "\$APPDATA\\\$\{PRODUCT_NAME\}"/i);
+    expect(uninstall).toMatch(/^\s*RMDir "\$APPDATA\\\$\{PRODUCT_NAME\}"$/m);
   });
 
   it('removes every file and folder the app writes there, and nothing else', () => {
@@ -68,8 +68,8 @@ describe('Removing the settings touches only what Wrriter wrote', () => {
     expect(read('src/main/store/jobs-store.ts')).toContain("'jobs'");
     expect(read('src/workers/index/index.ts')).toContain("'index'");
 
-    const expected = [...files.map((f) => `${f}*`), 'first-paint', 'index', 'jobs', 'logs'].map((n) => `$APPDATA\\wrriter\\${n}`);
-    expect(removed.filter((r) => r !== '$APPDATA\\wrriter').sort()).toEqual(expected.sort());
+    const expected = [...files.map((f) => `${f}*`), 'first-paint', 'index', 'jobs', 'logs'].map((n) => `$APPDATA\\\${PRODUCT_NAME}\\${n}`);
+    expect(removed.filter((r) => r !== '$APPDATA\\${PRODUCT_NAME}').sort()).toEqual(expected.sort());
   });
 
   it('keeps them when the uninstaller runs silently and cannot ask', () => {
@@ -112,7 +112,7 @@ describe('The install test is safe to run', () => {
   const test = read('scripts/test-installer.mjs');
 
   it('stops when a program called wrriter is running, as the installer would close it', () => {
-    expect(test).toContain('Get-Process -Name wrriter');
+    expect(test).toContain('Get-Process -Name wrriter, ${name}');
   });
 
   it('backs up the settings and a desktop icon, and puts the icon back whatever happens', () => {

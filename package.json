@@ -1,5 +1,6 @@
 {
   "name": "wrriter",
+  "productName": "wrriter123",
   "version": "0.1.0",
   "description": "Wrriter - fast, offline markdown note-taking app",
   "main": "./out/main/index.js",
@@ -18,6 +19,7 @@
     "checks:round-trip": "node scripts/run-tests.mjs run tests/samples/round-trip.test.ts",
     "test": "node scripts/run-tests.mjs run --maxWorkers 4",
     "test:e2e": "npm run bundle && playwright test",
+    "icon": "node --experimental-strip-types scripts/make-icon.mjs",
     "capture:drags": "node scripts/capture-browser-drags.mjs",
     "gallery": "vite --config renderer.vite.config.ts --open /gallery/index.html",
     "check": "npm run typecheck && npm run checks:layers && npm run checks:tokens && npm run checks:contrast && npm run checks:motion && npm run checks:dash && npm run checks:round-trip && npm run test",

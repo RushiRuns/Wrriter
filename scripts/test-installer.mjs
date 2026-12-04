@@ -16,8 +16,8 @@ import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const version = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version;
-const installer = path.join(root, 'dist', `Wrriter Setup ${version}.exe`);
+const { version, productName: name } = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
+const installer = path.join(root, 'dist', `${name} Setup ${version}.exe`);
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const run = (file, args) => spawnSync(file, args, { encoding: 'utf8' });
@@ -25,13 +25,13 @@ const ps = (command) => run('powershell', ['-NoProfile', '-NonInteractive', '-Co
 
 const desktop = ps("[Environment]::GetFolderPath('Desktop')");
 const programs = ps("[Environment]::GetFolderPath('Programs')");
-const desktopLink = path.join(desktop, 'Wrriter.lnk');
-const startLink = path.join(programs, 'Wrriter.lnk');
-const quickLink = path.join(programs, 'Wrriter Quick Note.lnk');
+const desktopLink = path.join(desktop, `${name}.lnk`);
+const startLink = path.join(programs, `${name}.lnk`);
+const quickLink = path.join(programs, `${name} Quick Note.lnk`);
 
 const KEYS = {
-  openWith: 'HKCU\\Software\\Classes\\SystemFileAssociations\\.md\\shell\\OpenWithWrriter\\command',
-  application: 'HKCU\\Software\\Classes\\Applications\\Wrriter.exe\\shell\\open\\command'
+  openWith: `HKCU\\Software\\Classes\\SystemFileAssociations\\.md\\shell\\OpenWith${name}\\command`,
+  application: `HKCU\\Software\\Classes\\Applications\\${name}.exe\\shell\\open\\command`
 };
 const keyExists = (key) => run('reg', ['query', key]).status === 0;
 const defaultOfMd = () => run('reg', ['query', 'HKCU\\Software\\Classes\\.md', '/ve']).stdout.replace(/\s+/g, ' ').trim();
@@ -39,7 +39,7 @@ const defaultOfMd = () => run('reg', ['query', 'HKCU\\Software\\Classes\\.md', '
 // wrriter, with another kind of installer, is not counted.
 const uninstallEntries = (hive) =>
   ps(
-    `@(Get-ItemProperty '${hive}:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*' -ErrorAction SilentlyContinue | Where-Object { $_.UninstallString -like '*Uninstall Wrriter.exe*' }).Count`
+    `@(Get-ItemProperty '${hive}:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*' -ErrorAction SilentlyContinue | Where-Object { $_.UninstallString -like '*Uninstall ${name}.exe*' }).Count`
   ) !== '0';
 const shortcut = (file) =>
   JSON.parse(ps(`$s=(New-Object -ComObject WScript.Shell).CreateShortcut('${file.replace(/'/g, "''")}'); @{target=$s.TargetPath; args=$s.Arguments} | ConvertTo-Json -Compress`));
@@ -100,7 +100,7 @@ async function startInstalled(exe, dataDir) {
 async function installAndUninstall(label, extraArgs, wantsDesktop, scratch, iconBefore) {
   console.log(`\n--- ${label}`);
   const dir = path.join(scratch, label.replace(/\W+/g, '-'));
-  const exe = path.join(dir, 'Wrriter.exe');
+  const exe = path.join(dir, `${name}.exe`);
   const mdBefore = defaultOfMd();
 
   // /D has to be last and without quotes, even when the path has a space in it
@@ -122,7 +122,7 @@ async function installAndUninstall(label, extraArgs, wantsDesktop, scratch, icon
   const address = await startInstalled(exe, path.join(scratch, `data-${label.replace(/\W+/g, '-')}`));
   check('the installed app starts and loads its window from the app address', address.startsWith('wrriter-app://app/'), address || 'no window');
 
-  const uninstaller = path.join(dir, 'Uninstall Wrriter.exe');
+  const uninstaller = path.join(dir, `Uninstall ${name}.exe`);
   check('there is an uninstaller', fs.existsSync(uninstaller));
   spawnSync(uninstaller, ['/S', '/currentuser'], { windowsVerbatimArguments: true });
   const removed = await waitFor(() => !fs.existsSync(exe) && !uninstallEntries('HKCU'), 90_000);
@@ -147,12 +147,12 @@ async function main() {
 
   // The installer closes a running Wrriter.exe by its name, whichever program it belongs to, and a running
   // one holds files of the settings folder open
-  if (ps("@(Get-Process -Name wrriter -ErrorAction SilentlyContinue).Count") !== '0') {
+  if (ps(`@(Get-Process -Name wrriter, ${name} -ErrorAction SilentlyContinue).Count`) !== '0') {
     console.error('A program called wrriter is running. Close it (also in the tray) and run this again. Nothing was done.');
     process.exit(1);
   }
 
-  const settings = path.join(process.env.APPDATA, 'wrriter');
+  const settings = path.join(process.env.APPDATA, name);
   const otherApp = path.join(process.env.LOCALAPPDATA, 'wrriter');
   const iconBefore = bytes(desktopLink);
   const backup = `${settings}-backup-installer-test-${Date.now()}`;

@@ -1,5 +1,6 @@
 import { Tray, Menu, nativeImage, type NativeImage } from 'electron';
 import { renderAppIconPng } from './app-icon';
+import { APP_NAME } from '../../shared/app-identity';
 
 export interface TrayHandlers {
   onOpenMainWindow: () => void;
@@ -39,7 +40,7 @@ export class ElectronTrayAdapter implements TrayAdapter {
 
     const icon = createDefaultTrayIcon();
     this.tray = new Tray(icon);
-    this.tray.setToolTip('Wrriter');
+    this.tray.setToolTip(APP_NAME);
 
     const contextMenu = Menu.buildFromTemplate([
       {
@@ -47,7 +48,7 @@ export class ElectronTrayAdapter implements TrayAdapter {
         click: () => handlers.onNewQuickNote()
       },
       {
-        label: 'Open Wrriter',
+        label: `Open ${APP_NAME}`,
         click: () => handlers.onOpenMainWindow()
       },
       { type: 'separator' },

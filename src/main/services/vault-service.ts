@@ -1,3 +1,4 @@
+import { APP_NAME } from '../../shared/app-identity';
 import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
@@ -365,7 +366,7 @@ export class VaultService {
 
   /**
    * Creates a new vault folder:
-   * Defaults to Documents\Wrriter if path not provided.
+   * Defaults to a folder in Documents named after the app if path not provided.
    */
   async createVault(args: CreateVaultArgs = {}): Promise<Result<VaultInfo>> {
     let targetPath: string;
@@ -373,7 +374,7 @@ export class VaultService {
       targetPath = path.resolve(args.path.trim());
     } else {
       const docsDir = this.suggestedDocsDir ?? path.join(os.homedir(), 'Documents');
-      targetPath = path.join(docsDir, 'Wrriter');
+      targetPath = path.join(docsDir, APP_NAME);
     }
 
     // Create target directory if needed

@@ -1,5 +1,5 @@
-appId: app.wrriter
-productName: Wrriter
+# A trial name (docs/trial-name.md). The name itself is productName in package.json
+appId: app.wrriter123
 npmRebuild: false
 asar: true
 asarUnpack:

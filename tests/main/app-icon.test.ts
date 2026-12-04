@@ -63,7 +63,7 @@ describe('The app icon shows something', () => {
     expect(s.opaque / s.total).toBeGreaterThan(0.6);
   });
 
-  it.each([16, 32, 256])('at %i px has the yellow square and the dark note lines on it', (size) => {
+  it.each([16, 32, 256])('at %i px has the yellow square and the dark letter on it', (size) => {
     const s = stats(size);
 
     expect(s.yellowish / s.total).toBeGreaterThan(0.3);

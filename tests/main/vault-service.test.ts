@@ -152,7 +152,7 @@ describe('VaultService & checkVaultContainment', () => {
       expect(res.ok).toBe(true);
       if (!res.ok) return;
 
-      expect(res.value.path).toBe(path.resolve(tmpBase, 'Documents', 'Wrriter'));
+      expect(res.value.path).toBe(path.resolve(tmpBase, 'Documents', 'wrriter123'));
       expect(fs.existsSync(path.join(res.value.path, '.wrriter', 'vault.json'))).toBe(true);
     });
 

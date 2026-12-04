@@ -1,6 +1,6 @@
-// Reads the fuses back out of the built Wrriter.exe and fails when one is not as decided.
+// Reads the fuses back out of the built app and fails when one is not as decided.
 //
-//   node scripts/check-fuses.mjs [path to Wrriter.exe]     (runs at the end of npm run build:win)
+//   node scripts/check-fuses.mjs [path to the built .exe]     (runs at the end of npm run build:win)
 //
 // electron-builder flips the fuses named in electron-builder.yml. This looks at the result, and also at the
 // fuses the config does not name, so a fuse added by an Electron upgrade is noticed and decided on.
@@ -48,7 +48,7 @@ export function fuseProblems(wire) {
 
 async function main() {
   const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-  const exe = process.argv[2] ?? path.join(root, 'dist', 'win-unpacked', 'Wrriter.exe');
+  const exe = process.argv[2] ?? path.join(root, 'dist', 'win-unpacked', `${JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).productName}.exe`);
   if (!fs.existsSync(exe)) {
     console.error(`No built app at ${exe}. Build it first: npm run build:win`);
     process.exit(1);

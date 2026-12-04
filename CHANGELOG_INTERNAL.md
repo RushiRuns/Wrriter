@@ -171,3 +171,5 @@
 
 
 [2026-12-04] - A click that landed in the same instant the pointer reached a line was lost: the block handle redraw wrote the old cursor position back over it. The grips are now redrawn only after a click has been read (block-handles.ts). - none.
+
+[2026-12-04] - Trial name wrriter123 so the app can sit beside the older installed "wrriter": own settings folder, appId, installer names and a W icon (APPROVED by Krishna: name; temporary, docs/trial-name.md). - Switching back still needs a settings move to be written.

@@ -84,13 +84,13 @@ describe('ElectronTrayAdapter (Platform Adapter)', () => {
     adapter.createTray(handlers);
 
     expect(adapter.isCreated()).toBe(true);
-    expect((Tray as any).currentTooltip).toBe('Wrriter');
+    expect((Tray as any).currentTooltip).toBe('wrriter123');
 
     // Context menu: New quick note, Open Wrriter, Separator, Quit
     const builtMenuTemplate = vi.mocked(Menu.buildFromTemplate).mock.results[0]?.value;
     expect(builtMenuTemplate.length).toBe(4);
     expect(builtMenuTemplate[0].label).toBe('New quick note');
-    expect(builtMenuTemplate[1].label).toBe('Open Wrriter');
+    expect(builtMenuTemplate[1].label).toBe('Open wrriter123');
     expect(builtMenuTemplate[2].type).toBe('separator');
     expect(builtMenuTemplate[3].label).toBe('Quit');
 

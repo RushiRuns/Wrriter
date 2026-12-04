@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import type { VaultInfo } from '../../shared/ipc';
 import { NotesTileIcon, FolderAddIcon } from './icons';
+import { APP_NAME } from '../../shared/app-identity';
 
 export interface FirstRunScreenProps {
   onVaultOpened: (vault: VaultInfo) => void;
@@ -45,7 +46,7 @@ export const FirstRunScreen: React.FC<FirstRunScreenProps> = ({ onVaultOpened })
     }
   };
 
-  // 2. Create a new vault in suggested Documents\Wrriter or user-picked location
+  // 2. Create a new vault in suggested folder in Documents or user-picked location
   const handleCreateVault = async (customPath?: string) => {
     setErrorMessage(null);
     try {
@@ -293,7 +294,7 @@ export const FirstRunScreen: React.FC<FirstRunScreenProps> = ({ onVaultOpened })
                 Create a new vault
               </div>
               <div style={{ fontSize: 'var(--fs-small)', color: 'var(--tx2)' }}>
-                Create in suggested <code style={{ fontSize: '0.9em', color: 'var(--tx)' }}>Documents\Wrriter</code>
+                Create in suggested <code style={{ fontSize: '0.9em', color: 'var(--tx)' }}>{`Documents\\${APP_NAME}`}</code>
               </div>
             </div>
           </button>

@@ -10,9 +10,9 @@ describe('M5 Finish: Installer and Repository Configuration', () => {
     const configPath = path.join(rootDir, 'electron-builder.yml');
     const content = fs.readFileSync(configPath, 'utf8');
 
-    it('defines appId as app.wrriter (Open Item 18)', () => {
-      expect(content).toMatch(/appId:\s*app\.wrriter/);
-      expect(content).toMatch(/productName:\s*Wrriter/);
+    it('defines the appId, and takes the name from package.json (Open Item 18)', () => {
+      expect(content).toMatch(/^appId: app\.wrriter123$/m);
+      expect(content).not.toMatch(/^productName:/m);
     });
 
     it('enforces current user installation without administrator elevation', () => {
@@ -62,13 +62,13 @@ describe('M5 Finish: Installer and Repository Configuration', () => {
     });
 
     it('creates Wrriter Quick Note shortcut with --quick-note flag', () => {
-      expect(content).toMatch(/CreateShortCut\s+"\$SMPROGRAMS\\Wrriter Quick Note\.lnk"\s+"\$INSTDIR\\\${APP_EXECUTABLE_FILENAME}"\s+"--quick-note"/);
+      expect(content).toMatch(/CreateShortCut\s+"\$SMPROGRAMS\\\${PRODUCT_NAME} Quick Note\.lnk"\s+"\$INSTDIR\\\${APP_EXECUTABLE_FILENAME}"\s+"--quick-note"/);
     });
 
     it('registers Open with Wrriter context menu without becoming default app for .md files', () => {
       // SystemFileAssociations registers right-click item without modifying default progid
-      expect(content).toContain('Software\\Classes\\SystemFileAssociations\\.md\\shell\\OpenWithWrriter');
-      expect(content).toContain('"Open with Wrriter"');
+      expect(content).toContain('Software\\Classes\\SystemFileAssociations\\.md\\shell\\OpenWith${PRODUCT_NAME}');
+      expect(content).toContain('"Open with ${PRODUCT_NAME}"');
       expect(content).toContain('Software\\Classes\\Applications\\${APP_EXECUTABLE_FILENAME}');
       expect(content).toContain('Software\\Classes\\.md\\OpenWithProgids');
       // Must NOT set default file association
@@ -76,18 +76,18 @@ describe('M5 Finish: Installer and Repository Configuration', () => {
     });
 
     it('cleans up registry keys and shortcuts on uninstallation', () => {
-      expect(content).toContain('Delete "$SMPROGRAMS\\Wrriter Quick Note.lnk"');
-      expect(content).toContain('DeleteRegKey HKCU "Software\\Classes\\SystemFileAssociations\\.md\\shell\\OpenWithWrriter"');
+      expect(content).toContain('Delete "$SMPROGRAMS\\${PRODUCT_NAME} Quick Note.lnk"');
+      expect(content).toContain('DeleteRegKey HKCU "Software\\Classes\\SystemFileAssociations\\.md\\shell\\OpenWith${PRODUCT_NAME}"');
       expect(content).toContain('DeleteRegKey HKCU "Software\\Classes\\Applications\\${APP_EXECUTABLE_FILENAME}"');
       expect(content).toContain('DeleteRegValue HKCU "Software\\Classes\\.md\\OpenWithProgids" "${APP_EXECUTABLE_FILENAME}"');
     });
 
     it('prompts user before removing settings and search index, and leaves vaults untouched', () => {
       expect(content).toContain('MessageBox MB_YESNO|MB_ICONQUESTION');
-      expect(content).toContain('Do you want to remove Wrriter\'s settings and search index?');
+      expect(content).toContain('Do you want to remove ${PRODUCT_NAME}\'s settings and search index?');
       expect(content).toContain('Your note vaults and markdown files will never be touched.');
-      expect(content).toContain('Delete "$APPDATA\\wrriter\\settings.json*"');
-      expect(content).toContain('RMDir /r "$APPDATA\\wrriter\\index"');
+      expect(content).toContain('Delete "$APPDATA\\${PRODUCT_NAME}\\settings.json*"');
+      expect(content).toContain('RMDir /r "$APPDATA\\${PRODUCT_NAME}\\index"');
     });
   });
 

@@ -1,10 +1,10 @@
 import * as zlib from 'zlib';
 
 /**
- * The Wrriter icon for the tray and the drag: a rounded square in the default yellow with dark note
- * lines on it. It is drawn and encoded here, so the picture is always valid at any size and nothing
- * has to be found on disk in a packaged app. It stands in until a designed icon exists; a designed
- * one replaces renderAppIconPng in this one place.
+ * The app icon: a rounded square in the default yellow with a bold dark W on it. It is drawn and
+ * encoded here, so the picture is always valid at any size. The tray and the drag draw it as they
+ * need it; build/icon.ico (the .exe, taskbar, Start menu and installer) is made from it by
+ * `npm run icon`. Change the picture in this one place, then run that.
  */
 
 /** The default accent (tokens.css) and the text colour used on it */
@@ -28,16 +28,26 @@ function inSquare(u: number, v: number): boolean {
   return dx * dx + dy * dy <= r * r;
 }
 
-/** On one of the three note lines (the last is shorter) */
-function inLines(u: number, v: number): boolean {
-  // Thick enough to stay crisp at 16 px: each line covers whole pixel rows
-  const half = 0.065;
-  const bars: ReadonlyArray<readonly [number, number, number]> = [
-    [0.3, 0.26, 0.74],
-    [0.5, 0.26, 0.74],
-    [0.7, 0.26, 0.56]
-  ];
-  return bars.some(([y, x0, x1]) => v >= y - half && v <= y + half && u >= x0 && u <= x1);
+/** The corners of the W, left to right */
+const W: ReadonlyArray<readonly [number, number]> = [
+  [0.19, 0.28],
+  [0.34, 0.72],
+  [0.5, 0.42],
+  [0.66, 0.72],
+  [0.81, 0.28]
+];
+/** Half the thickness of the strokes: thick enough to read at 16 px */
+const HALF = 0.068;
+
+/** On the W: within half a stroke of one of its four legs, which also rounds the ends and corners */
+function inLetter(u: number, v: number): boolean {
+  return W.slice(1).some(([x1, y1], i) => {
+    const [x0, y0] = W[i]!;
+    const dx = x1 - x0;
+    const dy = y1 - y0;
+    const t = Math.max(0, Math.min(1, ((u - x0) * dx + (v - y0) * dy) / (dx * dx + dy * dy)));
+    return (u - x0 - t * dx) ** 2 + (v - y0 - t * dy) ** 2 <= HALF * HALF;
+  });
 }
 
 function crc32(buf: Buffer): number {
@@ -80,7 +90,7 @@ export function renderAppIconPng(size: number): Buffer {
           const v = (y + (sy + 0.5) / SAMPLES) / size;
           if (inSquare(u, v)) {
             inside++;
-            if (inLines(u, v)) ink++;
+            if (inLetter(u, v)) ink++;
           }
         }
       }

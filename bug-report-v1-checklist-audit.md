@@ -863,7 +863,7 @@ Each title starts with a ○ circle. Change it to ✅ when the issue is done. Ea
 
 ---
 
-### ○ 59. Installer details
+### ✅ 59. Installer details
 - **Category:** Partial
 - **Effort & complexity:** Effort: Medium (1 to 3 days). Complexity: Medium. Config changes are small. The clean-machine install and uninstall runs take the time.
 - **Checklist:** L489, L492
@@ -871,6 +871,11 @@ Each title starts with a ○ circle. Change it to ✅ when the issue is done. Ea
 - **What happens:** Current-user install, Start menu entry, the Quick Note shortcut (`--quick-note`) and the "Open with" keys (no default app) are present. The desktop shortcut is unconditional (`createDesktopShortcut: true`), not optional. With `oneClick:false`, an "only me / all users" page may appear and then fail without admin (nothing shows it was tried). Only `en-US` and `en-GB` locales ship. The configured fuses really are flipped, but `GrantFileProtocolExtraPrivileges` and `WasmTrapHandlers` stay on, and `@electron/fuses` is only a transitive dependency. The uninstall prompt for settings and index exists in code but was never run. The installer is 108.1 MB, under the 120 MB cap. The only test is a regex over the config text.
 - **Why it happens:** No clean-machine install was done.
 - **How to fix:** Make the desktop shortcut a choice, turn off the unused fuses, and run an install and uninstall on clean machines.
+- **Done:** (1) Current user only: `customInstallMode` skips the "only me / all users" page (reading the template, "all users" was greyed out without administrator rights rather than failing). (2) The desktop shortcut is a checkbox on a page of its own, ticked to begin with, not asked on an update; a silent install makes it unless `--no-desktop-shortcut` is given; uninstalling removes it only if this installer made it. (3) Fuses: `grantFileProtocolExtraPrivileges` is off in the built app (set in issue 55, now confirmed in a build); `@electron/fuses` is a direct development dependency; `scripts/check-fuses.mjs` reads all 9 fuses back after `npm run build:win` and fails on a wrong or unknown one. (4) Locales: en-US and en-GB are both English, so nothing to change. (5) `scripts/test-installer.mjs` (`npm run test:installer`) installs the built installer twice (without and with the desktop shortcut), starts the installed app, uninstalls it and checks what is left: 32 of 32 checks passed on the development PC. The installer is 108.1 MB.
+- **Serious problem found and fixed:** answering "Yes" to "remove settings and search index" deleted the whole of `%APPDATA%\wrriter` and `%LOCALAPPDATA%\wrriter`. On this PC an older `wrriter` 1.0.0 is installed in the second and keeps its own files (reminders, drawing libraries, config) in the first, so both would have been destroyed. The uninstaller now deletes only the files and folders Wrriter writes, never touches `%LOCALAPPDATA%`, and removes the data folder only when it is empty. A silent uninstall keeps the settings (`/SD IDNO`).
+- **Decisions (Krishna):** desktop shortcut checkbox, ticked; `WasmTrapHandlers` left on and recorded; run the install test on this PC with backups; "Yes" removes only the files this Wrriter writes.
+- **Tests:** `tests/main/installer-details-regression.test.ts` (14 tests; they fail on the old script and config), `tests/main/installer-config.test.ts` updated, and `npm run test:installer` on a real PC.
+- **Left as it was / still to do:** no run on a clean Windows 10 or Windows 11 (none available), so checklist line L494 is unticked. The two things only a person sees, the checkbox page and answering "Yes" at uninstall, have not been run: try them by hand. In the first install test one round reported the app as not removed within 90 seconds; a repeat passed all checks and nothing was left behind, and the cause was not found. This Wrriter and the older `wrriter` still share `%APPDATA%\wrriter`; giving this one its own data folder would be a separate change with a move of existing settings. The installer closes any running program called `wrriter.exe`, including the older one.
 
 ---
 

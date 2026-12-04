@@ -55,7 +55,12 @@ It opens folders of standard markdown files as vaults without proprietary lock-i
    ```bash
    npm run build:win
    ```
-   The packaged NSIS installer executable will be generated inside the `dist/` directory.
+   The packaged NSIS installer executable will be generated inside the `dist/` directory, and the fuses of the built app are read back and checked.
+
+7. Optional: try the installer on this PC. It installs into a temporary folder, starts the app, uninstalls it and checks what is left, after backing up your settings:
+   ```bash
+   npm run test:installer
+   ```
 
 ## Windows SmartScreen Warning
 

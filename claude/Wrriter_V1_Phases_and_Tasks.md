@@ -487,11 +487,11 @@ Nothing that depends on a row is built until it is decided. Rows 15 to 17 are ne
 ### Installer and repository
 
 - [x] electron-builder NSIS installer: current user only, no administrator rights, a Start menu entry, an optional desktop shortcut, the Wrriter Quick Note shortcut with its start flag, and Open with Wrriter for .md files without becoming the default app
-- [x] Uninstalling leaves every vault untouched and asks whether to remove Wrriter's own settings and index
+- [x] Uninstalling leaves every vault untouched and asks whether to remove Wrriter's own settings and index. (The silent uninstall, which keeps them, is run by `npm run test:installer`. Answering "Yes" to the question has not been run: try it by hand.)
 - [x] The application ID registered: waits on open item 18 (placeholder `app.wrriter`)
-- [x] Only the English language files of the engine are kept, unused Electron fuses are turned off, and the installer stays under 120 MB with the size report
+- [x] Only the English language files of the engine are kept (en-US and en-GB), unused Electron fuses are turned off (WasmTrapHandlers is left on by decision, see `docs/electron-security-checklist.md`), and the installer stays under 120 MB with the size report
 - [x] `LICENSE` (MIT, copyright Rushi) and `README` (what Wrriter is, how to build it, and why Windows shows a warning when there is no code signing certificate), with no long dashes in either
-- [x] Installed and tested on a clean Windows 10 and a clean Windows 11 without administrator rights, and the app looks the same on a PC without Inter installed
+- [ ] Installed and tested on a clean Windows 10 and a clean Windows 11 without administrator rights, and the app looks the same on a PC without Inter installed. **Not done:** the installer has been run only on the development PC (Windows 11, `npm run test:installer`)
 - [x] The read-only shortcut list in settings, taken from the one list in code
 - [x] The repository goes public when versions doc Question 3 says
 

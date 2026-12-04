@@ -21,9 +21,9 @@ describe('M5 Finish: Installer and Repository Configuration', () => {
       expect(content).toMatch(/oneClick:\s*false/);
     });
 
-    it('configures Start menu and optional desktop shortcuts', () => {
+    it('configures the Start menu entry, and leaves the desktop shortcut to the script, which asks', () => {
       expect(content).toMatch(/createStartMenuShortcut:\s*true/);
-      expect(content).toMatch(/createDesktopShortcut:\s*true/);
+      expect(content).toMatch(/createDesktopShortcut:\s*false/);
     });
 
     it('preserves AppData on uninstall to allow prompt in custom uninstaller', () => {
@@ -86,7 +86,8 @@ describe('M5 Finish: Installer and Repository Configuration', () => {
       expect(content).toContain('MessageBox MB_YESNO|MB_ICONQUESTION');
       expect(content).toContain('Do you want to remove Wrriter\'s settings and search index?');
       expect(content).toContain('Your note vaults and markdown files will never be touched.');
-      expect(content).toContain('RMDir /r "$APPDATA\\wrriter"');
+      expect(content).toContain('Delete "$APPDATA\\wrriter\\settings.json*"');
+      expect(content).toContain('RMDir /r "$APPDATA\\wrriter\\index"');
     });
   });
 

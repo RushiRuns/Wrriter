@@ -344,8 +344,12 @@ export class AppLifecycle {
    */
   quit(): void {
     this.isQuitting = true;
-    this.hotkey.unregister();
-    this.tray.destroyTray();
+    // Taken down only once the quit really happens: a window whose note cannot be saved holds the quit
+    // back, and Wrriter then stays open with its tray icon and shortcut
+    app.once('will-quit', () => {
+      this.hotkey.unregister();
+      this.tray.destroyTray();
+    });
     app.quit();
   }
 }

@@ -37,7 +37,7 @@ Each title starts with a ○ circle. Change it to ✅ when the issue is done. Ea
 
 ---
 
-### ○ 1. The editor rewrites note blocks you never touched
+### ✅ 1. The editor rewrites note blocks you never touched
 - **Category:** Wrong
 - **Effort & complexity:** Effort: Large (3 to 6 days). Complexity: High. Needs per-block edit tracking across editor transactions, then a fix for each converter bug listed. Commit 0a5aee9 already keeps untouched blocks byte-for-byte, so re-check what is still broken first.
 - **Checklist:** L222, L256
@@ -54,10 +54,12 @@ Each title starts with a ○ circle. Change it to ✅ when the issue is done. Ea
   - `![a|400|center](x)` becomes `![a|400](x)`.
 - **Why it happens:** The editor turns the whole note into markdown with its own hand-written converter, then `planSave` only compares that output against the original. `planSave` and the block splitter are correct, but they are fed a re-written version of every block, so any block the converter does not reproduce exactly gets overwritten even if untouched.
 - **How to fix:** Only re-serialise blocks the user actually changed. Track which ProseMirror blocks were edited and reuse the original source text of every other block. As a second layer, fix each converter bug listed above so unedited blocks round-trip exactly.
+- **Checked 4 Dec 2026, in the real window (`tests/e2e/data-loss.e2e.ts`):** fixed by earlier commits (`0a5aee9` and later converter fixes). A note holding every example above was edited in one paragraph and compared byte for byte, and so were all 21 sample notes: nothing else changed, and opening alone changed nothing. A note without `created:` is given that line on its first edit, which is intended (checklist L360).
+- **Not covered:** the edits were typed in paragraphs. How a list, table or callout is rewritten when you edit inside it was not tried in the window.
 
 ---
 
-### ○ 2. Code blocks gain an extra closing fence, and the next save breaks the rest of the note
+### ✅ 2. Code blocks gain an extra closing fence, and the next save breaks the rest of the note
 - **Category:** Wrong
 - **Effort & complexity:** Effort: Small (under half a day). Complexity: Low. One off-by-one in the fence stripping, plus a test for a code block followed by more content.
 - **Checklist:** L222, L224, L225
@@ -65,10 +67,11 @@ Each title starts with a ○ circle. Change it to ✅ when the issue is done. Ea
 - **What happens:** `# T`, a blank line, a fenced `js` block, a blank line, then `more` saves as the same text but with a second closing ``` after the block. The next time the note opens, that stray fence starts an unterminated code block that swallows everything after it. Dataview and mermaid blocks in the middle of a note are corrupted the same way (sample notes 03 and 10).
 - **Why it happens:** The splitter's raw text for a code block ends with a newline, so `slice(1,-1)` removes the opening fence and one empty line, but leaves the real closing fence inside the content. The converter then adds another closing fence.
 - **How to fix:** Strip the opening and closing fence lines exactly, and add a test for a code block followed by more content.
+- **Checked 4 Dec 2026, in the real window (`tests/e2e/data-loss.e2e.ts`):** fixed by earlier commits. Code, dataview and mermaid blocks followed by more text kept exactly one closing fence through two saves.
 
 ---
 
-### ○ 3. The build's "round-trip check" cannot fail
+### ✅ 3. The build's "round-trip check" cannot fail
 - **Category:** Hollow
 - **Effort & complexity:** Effort: Medium (1 to 2 days). Complexity: Medium. Rewrite the check to run the real converter path and gate `build:win`. It will fail on samples 03, 10, 11 and 17 until issues 1 and 2 are fixed.
 - **Checklist:** L223, L516
@@ -77,10 +80,12 @@ Each title starts with a ○ circle. Change it to ✅ when the issue is done. Ea
 - **What happens:** The check passes on every build, so it looks like notes are safe. They are not (issues 1 and 2). Pushing the 21 sample notes through the real editor converter gives 4 failures (samples 03, 10, 11 and 17). Sample 12 only passes because the editor re-adds frontmatter.
 - **Why it happens:** Gate 1 compares `planSave(raw, raw)`, which cannot differ. Gate 2 splices the splitter's own output. Gate 3 only checks that helper functions return spans. TipTap, the editor schema and `markdown-converter.ts` are never involved. Also, `build:win` does not run `npm run check`, so the installer is not gated at all.
 - **How to fix:** Run each sample through the real path: `markdownToTipTapDoc`, then `tipTapDocToMarkdown`, then `planSave`, and compare bytes. Make `build:win` run the check first. The spec says to stop and tell Krishna if TipTap cannot keep a note intact; that moment has arrived.
+- **Done 4 Dec 2026:** the round-trip check already ran the real converter and save path, with a gate that shows it can fail; what was left is that the installer was not gated. `build:win` now runs the full `npm run check` first (decision (Krishna): the full check, speed limits included, so a build on a busy PC can fail and need running again).
+- **Not covered:** the build check does not start the editor window; that is done by `npm run test:e2e`, which the build does not run.
 
 ---
 
-### ○ 4. Typing in a note with broken frontmatter is silently thrown away
+### ✅ 4. Typing in a note with broken frontmatter is silently thrown away
 - **Category:** Wrong
 - **Effort & complexity:** Effort: Small (half a day). Complexity: Medium. The save path now passes the broken-frontmatter flag to `planEditorSave`, so this may already be fixed. Confirm with a test before changing anything.
 - **Checklist:** L359
@@ -88,10 +93,11 @@ Each title starts with a ○ circle. Change it to ✅ when the issue is done. Ea
 - **What happens:** A notice says the frontmatter is broken, and the file is left alone. But every edit to the note body is dropped without any message, so the user loses what they type.
 - **Why it happens:** The save function returns `ok` when `tab.isBrokenFrontmatter` is true, without writing anything.
 - **How to fix:** Save the body while keeping the broken frontmatter bytes untouched, or block typing with a clear message. Never report success without writing.
+- **Checked 4 Dec 2026, in the real window (`tests/e2e/data-loss.e2e.ts`):** fixed by earlier commits. Text typed under broken frontmatter reaches the file and the broken lines are kept byte for byte.
 
 ---
 
-### ○ 5. A failed autosave can lose typed text, and "saved" shows even after a failure
+### ✅ 5. A failed autosave can lose typed text, and "saved" shows even after a failure
 - **Category:** Partial
 - **Effort & complexity:** Effort: Medium (1 to 3 days). Complexity: High. Commit a47db44 added retries, a flush on close and a real save indicator. Re-check what is left, mainly the main-process quit handshake and the real error text.
 - **Checklist:** L231, L232
@@ -104,10 +110,13 @@ Each title starts with a ○ circle. Change it to ✅ when the issue is done. Ea
   - The saved indicator turns on even when the save failed.
 - **Why it happens:** The result of `saveTabSession` is ignored on switch and close, `setIsSaving(false)` runs regardless of outcome, and the main-process close handler (`app-lifecycle.ts` line 146) does nothing to flush.
 - **How to fix:** Keep the tab and text until a save succeeds. Make close and quit wait for an acknowledged save. Show the real error. Only mark "saved" after success.
+- **Checked 4 Dec 2026, in the real window (`tests/e2e/data-loss.e2e.ts`):** text typed just before closing the window or quitting is on disk. With the file locked, the text is kept, a notice says it could not be saved, "Saved" is not shown, closing the tab and the window is refused, and the text is written once the file is free.
+- **Fixed in this check:** the tray Quit removed the tray icon and the shortcut before the app had agreed to quit, so a Quit held back by an unsaved note left Wrriter running without them. They are now removed on `will-quit` (`tests/main/data-loss-regression.test.ts`).
+- **Left as it was:** the tray menu itself was not clicked by the test. After a refused Quit, the next time the window is closed the app ends instead of going to the tray.
 
 ---
 
-### ○ 6. A newly opened tab inherits the previous tab's undo history
+### ✅ 6. A newly opened tab inherits the previous tab's undo history
 - **Category:** Partial
 - **Effort & complexity:** Effort: Small (under half a day). Complexity: Low. Code fix and regression test are committed (19416db). Only the live Ctrl+Z check in the running app remains.
 - **Checklist:** L229, L238
@@ -115,6 +124,7 @@ Each title starts with a ○ circle. Change it to ✅ when the issue is done. Ea
 - **What happens:** After opening a note for the first time in a tab, Ctrl+Z could bring back text from the previous note, and autosave would then write that text into the wrong file. **Code reading only. Verify live.**
 - **Why it happens:** A first-time tab load calls `editor.commands.setContent` on whatever editor state is currently live, which still belongs to the previous tab. The load becomes an undoable step on top of that tab's history.
 - **How to fix:** Create a fresh editor state for a first-time load instead of calling `setContent` on the live one, or clear history after the load. Add a test with two tabs.
+- **Checked 4 Dec 2026, in the real window (`tests/e2e/data-loss.e2e.ts`):** fixed by `19416db`. Ctrl+Z six times in a newly opened tab, and in a replaced tab, brought in nothing from the note before and left the file unchanged.
 
 ---
 

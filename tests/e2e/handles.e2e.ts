@@ -83,3 +83,26 @@ test('a folded heading keeps its arrow', async () => {
   await page.mouse.move(5, 5);
   await expect(page.locator('.heading-fold-arrow.is-folded')).toHaveCount(1);
 });
+
+test('a click that lands in the same instant the pointer reaches a line keeps the cursor there', async () => {
+  const { page } = t;
+  // page.mouse.click moves and clicks at once: the grip's redraw would fall in the middle of the click
+  for (const word of ['Bravo', 'Charlie', 'Alpha', 'Bravo']) {
+    await page.mouse.move(5, 5);
+    await page.waitForTimeout(150);
+    const box = (await paragraph(word).boundingBox())!;
+    await page.mouse.click(box.x + box.width - 5, box.y + box.height / 2);
+    await page.waitForTimeout(300);
+    expect(await page.evaluate(() => getSelection()?.anchorNode?.textContent ?? ''), word).toContain(word);
+  }
+  // Typing goes where the click was
+  await page.keyboard.press('End');
+  await page.keyboard.type(' typed');
+  await expect(paragraph('Bravo')).toContainText('Bravo paragraph. typed');
+  await expect(paragraph('Alpha')).not.toContainText('typed');
+
+  // After clicks the grip still follows the pointer
+  const charlie = (await paragraph('Charlie').boundingBox())!;
+  await page.mouse.move(charlie.x + 30, charlie.y + charlie.height / 2);
+  await expect(page.locator('.grip-handle')).toHaveCount(2);
+});

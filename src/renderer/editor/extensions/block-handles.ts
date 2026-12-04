@@ -37,6 +37,9 @@ export interface HandleTarget {
   topIndex?: number | undefined;
 }
 
+/** How long after a click the grips are drawn again: the editor has read the new cursor position by then */
+const CLICK_SETTLE_MS = 60;
+
 const LIST_TYPES = new Set(['bulletList', 'orderedList', 'taskList']);
 const ITEM_TYPES = new Set(['listItem', 'taskItem']);
 
@@ -177,10 +180,15 @@ export function createBlockHandlesPlugin(options?: BlockHandlesOptions): Plugin<
         view.dispatch(view.state.tr.setMeta(blockHandlesPluginKey, { hover }));
       };
 
+      // While a click is in progress nothing is redrawn: a redraw before the editor has read where the
+      // click put the cursor would write the old cursor position back over it
+      let held = false;
+      let releaseTimer = 0;
+
       const run = () => {
         frame = 0;
         const event = last;
-        if (!event) return;
+        if (!event || held) return;
         const rect = view.dom.getBoundingClientRect();
         const left = Math.min(Math.max(event.clientX, rect.left + 2), rect.right - 2);
         const hit = view.posAtCoords({ left, top: event.clientY });
@@ -195,21 +203,47 @@ export function createBlockHandlesPlugin(options?: BlockHandlesOptions): Plugin<
       const onMove = (event: MouseEvent) => {
         // Not while a button is down: a drag is going on and the handles must stay as they are
         if (event.buttons !== 0) return;
+        // No button is down, yet no release was seen (a native drag swallows it): the press is over
+        if (held && !releaseTimer) held = false;
         last = event;
-        if (!frame) frame = requestAnimationFrame(run);
+        if (!held && !frame) frame = requestAnimationFrame(run);
       };
       const onLeave = () => {
         if (frame) cancelAnimationFrame(frame);
         frame = 0;
-        setHover(null);
+        last = null;
+        if (!held) setHover(null);
+      };
+      const onDown = () => {
+        held = true;
+        window.clearTimeout(releaseTimer);
+        releaseTimer = 0;
+        if (frame) cancelAnimationFrame(frame);
+        frame = 0;
+      };
+      // Seen on the window: the button can be let go outside the note
+      const onUp = () => {
+        if (!held) return;
+        window.clearTimeout(releaseTimer);
+        releaseTimer = window.setTimeout(() => {
+          releaseTimer = 0;
+          held = false;
+          if (last) run();
+          else setHover(null);
+        }, CLICK_SETTLE_MS);
       };
 
       area.addEventListener('mousemove', onMove);
       area.addEventListener('mouseleave', onLeave);
+      area.addEventListener('mousedown', onDown, true);
+      window.addEventListener('mouseup', onUp, true);
       return {
         destroy() {
           area.removeEventListener('mousemove', onMove);
           area.removeEventListener('mouseleave', onLeave);
+          area.removeEventListener('mousedown', onDown, true);
+          window.removeEventListener('mouseup', onUp, true);
+          window.clearTimeout(releaseTimer);
           if (frame) cancelAnimationFrame(frame);
         }
       };

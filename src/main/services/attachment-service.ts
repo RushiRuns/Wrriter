@@ -7,6 +7,7 @@ import { pipeline } from 'stream/promises';
 import { Result, ok, err } from '../../shared/result';
 import { SafeWriter } from './safe-writer';
 import { resolveInsideVault } from './vault-reader';
+import { claimNewFile, decodeImportedText, vaultContentTest } from './import-files';
 import {
   computeAttachmentRelativePath,
   decodeAttachmentPath,
@@ -31,6 +32,11 @@ try {
   electronShell = require('electron').shell;
 } catch {
   // Headless test environment
+}
+
+export interface ImportFileAsNoteOptions {
+  /** Says that a note name (full path) is spoken for by a file that is not on disk yet */
+  readonly isNameTaken?: ((fullPath: string) => boolean) | undefined;
 }
 
 /** The message of the error a copy ends with when it was stopped by a cancel */
@@ -573,8 +579,11 @@ export class AttachmentService {
   async importFileAsNote(
     vaultRoot: string,
     targetFolderRelPath: string,
-    sourcePath: string
+    sourcePath: string,
+    options: ImportFileAsNoteOptions = {}
   ): Promise<Result<{ notePath: string; title: string }>> {
+    // The note name this call has taken but not yet written, to give back if something fails
+    let claimedPath: string | null = null;
     try {
       const stat = await fs.promises.stat(sourcePath);
       if (stat.isDirectory()) {
@@ -585,49 +594,49 @@ export class AttachmentService {
       const isMd = /\.md$/i.test(baseName);
       const folderDir = targetFolderRelPath.trim().replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
 
-      if (isMd) {
-        const text = await fs.promises.readFile(sourcePath, 'utf8');
-        const title = deriveNoteTitleFromFileName(baseName);
-
-        let finalName = `${title}.md`;
-        let clash = 2;
-        while (fs.existsSync(path.join(vaultRoot, folderDir ? `${folderDir}/${finalName}` : finalName))) {
-          finalName = formatClashName(title, clash);
-          clash++;
-        }
-
-        const noteRelPath = folderDir ? `${folderDir}/${finalName}` : finalName;
-        const writeRes = await this.safeWriter.write(vaultRoot, noteRelPath, text);
-        if (!writeRes.ok) return writeRes;
-
-        return ok({ notePath: noteRelPath, title });
-      }
-
-      // Any other file becomes a new note that holds it, titled with the file name
-      const buffer = await fs.promises.readFile(sourcePath);
       const title = deriveNoteTitleFromFileName(baseName);
+      const buffer = await fs.promises.readFile(sourcePath);
 
-      let finalNoteName = `${title}.md`;
-      let clash = 2;
-      while (fs.existsSync(path.join(vaultRoot, folderDir ? `${folderDir}/${finalNoteName}` : finalNoteName))) {
-        finalNoteName = formatClashName(title, clash);
-        clash++;
+      // Take a free note name by creating it, so no other file can end up under the same one
+      let noteName = `${title}.md`;
+      let noteRelPath = '';
+      for (let clash = 2; ; clash++) {
+        noteRelPath = folderDir ? `${folderDir}/${noteName}` : noteName;
+        const resolved = resolveInsideVault(vaultRoot, noteRelPath);
+        if (!resolved.ok) return resolved;
+        if (!options.isNameTaken?.(resolved.value)) {
+          this.safeWriter.rememberWrite(resolved.value, 5000);
+          if (await claimNewFile(resolved.value)) {
+            claimedPath = resolved.value;
+            break;
+          }
+        }
+        noteName = formatClashName(title, clash);
       }
 
-      const noteRelPath = folderDir ? `${folderDir}/${finalNoteName}` : finalNoteName;
+      let noteContent: string | Buffer;
+      if (isMd) {
+        const decoded = decodeImportedText(buffer);
+        noteContent = decoded.kind === 'unreadable' ? buffer : decoded.text;
+      } else {
+        // Any other file becomes a new note that holds it: save the file into attachments/
+        const saveRes = await this.saveAttachment(vaultRoot, noteRelPath, baseName, buffer);
+        if (!saveRes.ok) return saveRes;
+        // The note starts with the title, so it is titled with the file name and not with the link
+        noteContent = `# ${title}\n\n${saveRes.value.markdown}\n`;
+      }
 
-      // Save file into attachments/ relative to the new note
-      const saveRes = await this.saveAttachment(vaultRoot, noteRelPath, baseName, buffer);
-      if (!saveRes.ok) return saveRes;
-
-      // The note starts with the title, so it is titled with the file name and not with the link
-      const noteBody = `# ${title}\n\n${saveRes.value.markdown}\n`;
-      const writeRes = await this.safeWriter.write(vaultRoot, noteRelPath, noteBody);
+      const writeRes = await this.safeWriter.write(vaultRoot, noteRelPath, noteContent);
       if (!writeRes.ok) return writeRes;
+      claimedPath = null;
 
       return ok({ notePath: noteRelPath, title });
     } catch (error: any) {
       return err({ kind: 'unexpected', message: error?.message || 'Failed to import dropped file' });
+    } finally {
+      if (claimedPath) {
+        await fs.promises.rm(claimedPath, { force: true }).catch(() => {});
+      }
     }
   }
 
@@ -666,8 +675,12 @@ export class AttachmentService {
       }
 
       let importedCount = 0;
+      const isVaultContent = await vaultContentTest(vaultRoot);
 
       const importRecursive = async (srcDir: string, relDestDir: string) => {
+        // A folder that holds the vault must not copy the vault into itself
+        if (await isVaultContent(srcDir)) return;
+
         const fullDestDir = path.join(vaultRoot, relDestDir);
         await fs.promises.mkdir(fullDestDir, { recursive: true });
 
@@ -681,14 +694,19 @@ export class AttachmentService {
             const title = deriveNoteTitleFromFileName(entry.name);
 
             if (isMd) {
-              const text = await fs.promises.readFile(entrySrcPath, 'utf8');
+              const bytes = await fs.promises.readFile(entrySrcPath);
+              const decoded = decodeImportedText(bytes);
               let noteName = `${title}.md`;
               let fileClash = 2;
               while (fs.existsSync(path.join(vaultRoot, `${relDestDir}/${noteName}`))) {
                 noteName = formatClashName(title, fileClash);
                 fileClash++;
               }
-              const writeRes = await this.safeWriter.write(vaultRoot, `${relDestDir}/${noteName}`, text);
+              const writeRes = await this.safeWriter.write(
+                vaultRoot,
+                `${relDestDir}/${noteName}`,
+                decoded.kind === 'unreadable' ? bytes : decoded.text
+              );
               if (writeRes.ok) {
                 importedCount++;
               }

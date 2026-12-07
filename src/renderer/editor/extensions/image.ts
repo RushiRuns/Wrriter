@@ -2,6 +2,7 @@ import { Node, mergeAttributes } from '@tiptap/core';
 import type { Node as PMNode } from '@tiptap/pm/model';
 import type { EditorView, NodeView } from '@tiptap/pm/view';
 import { flipGlide } from '../../motion';
+import { vaultAssetPath } from '../../../shared/domain/attachments';
 
 export interface ImageAttributes {
   src: string;
@@ -33,13 +34,7 @@ function toDisplaySrc(src: string): string {
   ) {
     return src;
   }
-  try {
-    const decoded = decodeURIComponent(src);
-    const norm = decoded.replace(/^(\.\.\/)+/, '').replace(/^\/+/, '');
-    return `wrriter-vault:///${encodeURI(norm)}`;
-  } catch {
-    return `wrriter-vault:///${src.replace(/^(\.\.\/)+/, '').replace(/^\/+/, '')}`;
-  }
+  return `wrriter-vault:///${vaultAssetPath(src)}`;
 }
 
 /**
@@ -322,6 +317,11 @@ export const ImageNode = Node.create({
       },
       width: {
         default: null
+      },
+      // The quoted title after the address, as it was written, so it is saved again
+      title: {
+        default: '',
+        rendered: false
       },
       // SCHEMA.md: left is the plain form; centre and right are written as |center and |right
       alignment: {

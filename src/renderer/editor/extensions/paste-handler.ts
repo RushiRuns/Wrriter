@@ -1,6 +1,7 @@
 import { Extension } from '@tiptap/core';
 import { Plugin, PluginKey } from '@tiptap/pm/state';
 import { markdownToTipTapDoc } from '../markdown-converter';
+import { encodeAttachmentPath } from '../../../shared/domain/attachments';
 
 /**
  * Converts basic HTML elements into clean Markdown syntax without raw HTML injection.
@@ -189,7 +190,7 @@ export const PasteHandlerExtension = Extension.create<PasteHandlerOptions>({
                       const imageType = schema.nodes['image'];
                       if (imageType) {
                         const imageNode = imageType.create({
-                          src: saveRes.value.relativePath,
+                          src: encodeAttachmentPath(saveRes.value.relativePath),
                           alt: saveRes.value.fileName,
                           alignment: 'center'
                         });

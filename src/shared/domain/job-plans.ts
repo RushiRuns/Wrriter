@@ -210,7 +210,8 @@ export function planNoteRenameLinks(
       changed = true;
       const formatted = formatWikilink(newTarget, {
         heading: parsed.heading,
-        alias: parsed.alias
+        alias: parsed.alias,
+        escapedPipe: parsed.escapedPipe
       });
       return `${prefix}${formatted}`;
     }
@@ -291,7 +292,8 @@ export function planFolderRenameLinks(
         changed = true;
         const formatted = formatWikilink(updatedTarget, {
           heading: parsed.heading,
-          alias: parsed.alias
+          alias: parsed.alias,
+          escapedPipe: parsed.escapedPipe
         });
         return `${prefix}${formatted}`;
       }
@@ -355,7 +357,8 @@ export function planNoteMoveLinks(
         changed = true;
         const formatted = formatWikilink(newPathWithoutMd, {
           heading: parsed.heading,
-          alias: parsed.alias
+          alias: parsed.alias,
+          escapedPipe: parsed.escapedPipe
         });
         return `${prefix}${formatted}`;
       }

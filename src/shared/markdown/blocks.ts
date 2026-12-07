@@ -73,6 +73,26 @@ const FENCE_START_REGEX = /^[ ]{0,3}(`{3,}|~{3,})(.*)$/;
 const THEMATIC_BREAK_REGEX = /^[ ]{0,3}(?:(?:-[ \t]*){3,}|(?:\*[ \t]*){3,}|(?:_[ \t]*){3,})$/;
 const LIST_ITEM_REGEX = /^[ ]{0,3}(?:[-*+]|\d+[.)])[ \t]+/;
 const HTML_BLOCK_OPEN_REGEX = /^[ ]{0,3}<(?:div|p|script|table|pre|blockquote|form|section|article|header|footer|aside|nav)[ >]/i;
+/** Four columns of indentation: a line of an indented code block */
+export const INDENTED_CODE_REGEX = /^(?: {4}| {0,3}\t)/;
+const TABLE_DELIMITER_REGEX = /^[ ]{0,3}\|[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$/;
+
+/** The fence a line opens (``` or ~~~, any length from three), without its indentation; else null */
+export function fenceOpenedBy(text: string): string | null {
+  const match = text.trim().match(/^(?:(`{3,})[^`]*|(~{3,}).*)$/);
+  return match?.[1] ?? match?.[2] ?? null;
+}
+
+/** Whether a line closes the code block that the given fence opened */
+export function closesFence(text: string, fence: string): boolean {
+  const match = text.trim().match(/^(`{3,}|~{3,})$/);
+  return match?.[1] !== undefined && match[1][0] === fence[0] && match[1].length >= fence.length;
+}
+
+/** The fence opened by a line of a list, which may stand right after the item's marker */
+function fenceOpenedInList(text: string): string | null {
+  return fenceOpenedBy(text.replace(/^[ \t]*(?:(?:[-*+]|\d+[.)])[ \t]+(?:\[[^\]]\][ \t]+)?)?/, ''));
+}
 
 function isBlankLine(line: LineInfo): boolean {
   return /^[ \t]*$/.test(line.text);
@@ -304,7 +324,7 @@ export function blockSplitter(source: string): MarkdownBlock[] {
     // Table (| col | col | followed by delimiter line)
     if (/^[ ]{0,3}\|/.test(line.text) && idx + 1 < lines.length) {
       const nextLine = lines[idx + 1];
-      if (nextLine && /^[ ]{0,3}\|(?:[ \t]*:?-+:?[ \t]*\|)+[ \t]*$/.test(nextLine.text)) {
+      if (nextLine && TABLE_DELIMITER_REGEX.test(nextLine.text)) {
         const startLine = line.lineNum;
         const startIdx = idx;
         idx += 2;
@@ -334,30 +354,41 @@ export function blockSplitter(source: string): MarkdownBlock[] {
       const startLine = line.lineNum;
       const startIdx = idx;
       idx++;
+      // A code block inside an item keeps all its lines, blank ones too, in the list
+      let fence = fenceOpenedInList(line.text);
 
       while (idx < lines.length) {
         const curr = lines[idx];
         if (!curr) break;
+        const isIndented = /^[ ]{2,}|\t/.test(curr.text);
 
-        if (LIST_ITEM_REGEX.test(curr.text)) {
-          idx++;
-        } else if (/^[ ]{2,}|\t/.test(curr.text)) {
-          // Indented list content
+        if (fence) {
+          if (isBlankLine(curr) || isIndented) {
+            if (closesFence(curr.text, fence)) fence = null;
+            idx++;
+            continue;
+          }
+          fence = null; // The item ended without closing its code block
+        }
+
+        if (LIST_ITEM_REGEX.test(curr.text) || isIndented) {
+          fence = fenceOpenedInList(curr.text);
           idx++;
         } else if (isBlankLine(curr)) {
-          // Check if followed by an indented line or another list item
-          if (idx + 1 < lines.length) {
-            const lookahead = lines[idx + 1];
-            if (lookahead && (LIST_ITEM_REGEX.test(lookahead.text) || /^[ ]{2,}|\t/.test(lookahead.text))) {
-              idx += 2;
-              continue;
-            }
+          // The list goes on after blank lines when indented content or, after one, an item follows
+          let next = idx + 1;
+          while (next < lines.length && isBlankLine(lines[next]!)) next++;
+          const after = lines[next];
+          if (after && (/^[ ]{2,}|^\t/.test(after.text) || (next === idx + 1 && LIST_ITEM_REGEX.test(after.text)))) {
+            idx = next;
+            continue;
           }
           break;
         } else {
           break;
         }
       }
+      while (idx - 1 > startIdx && isBlankLine(lines[idx - 1]!)) idx--;
 
       const raw = lines.slice(startIdx, idx).map((l) => l.full).join('');
       const endLine = lines[idx - 1]?.lineNum ?? startLine;
@@ -386,6 +417,30 @@ export function blockSplitter(source: string): MarkdownBlock[] {
       blocks.push({
         id: `block-${blockCounter++}`,
         type: 'html_block',
+        raw,
+        startLine,
+        endLine
+      });
+      continue;
+    }
+
+    // Indented code block (it cannot interrupt a paragraph, which is why it is checked here)
+    if (INDENTED_CODE_REGEX.test(line.text)) {
+      const startLine = line.lineNum;
+      const startIdx = idx;
+      idx++;
+      while (idx < lines.length) {
+        const curr = lines[idx];
+        if (!curr || !(INDENTED_CODE_REGEX.test(curr.text) || isBlankLine(curr))) break;
+        idx++;
+      }
+      // Blank lines after the code are not part of it
+      while (idx - 1 > startIdx && isBlankLine(lines[idx - 1]!)) idx--;
+      const raw = lines.slice(startIdx, idx).map((l) => l.full).join('');
+      const endLine = lines[idx - 1]?.lineNum ?? startLine;
+      blocks.push({
+        id: `block-${blockCounter++}`,
+        type: 'code_block',
         raw,
         startLine,
         endLine

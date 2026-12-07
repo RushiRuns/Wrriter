@@ -38,6 +38,11 @@ export const FileChipNode = Node.create({
       path: {
         default: ''
       },
+      // The quoted title after the address, as it was written, so it is saved again
+      title: {
+        default: '',
+        rendered: false
+      },
       size: {
         default: ''
       },

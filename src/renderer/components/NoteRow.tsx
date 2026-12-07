@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import type { NoteListItem } from '../../shared/ipc/contracts';
 import { toMessage } from '../../shared/result';
+import { vaultAssetPath } from '../../shared/domain/attachments';
 import { PinIcon } from './icons';
 
 export interface NoteRowProps {
@@ -25,8 +26,7 @@ function resolveThumbnailSrc(src: string): string {
   ) {
     return src;
   }
-  const clean = src.replace(/\\/g, '/').replace(/^\/+/, '');
-  return `wrriter-vault://${clean}`;
+  return `wrriter-vault://${vaultAssetPath(src)}`;
 }
 
 export function handleNoteDragStart(

@@ -177,8 +177,9 @@ describe('List Items with Complex Content Serialization Regression', () => {
 
     expect(serialized).toBe(
       '1. Step 1: First line\n' +
-        '  Step 1: Second line\n' +
-        '  1. Substep A\n' +
+        // Indented to the content of "1. ", so other markdown readers keep it in the item
+        '   Step 1: Second line\n' +
+        '   1. Substep A\n' +
         '2. Step 2\n'
     );
   });
@@ -213,6 +214,8 @@ describe('List Items with Complex Content Serialization Regression', () => {
     expect(serialized).not.toContain('First paragraph of itemSecond paragraph of item');
     expect(serialized).toBe(
       '- First paragraph of item\n' +
+        // Without the blank line the two would be read back as one paragraph
+        '\n' +
         '  Second paragraph of item\n'
     );
   });

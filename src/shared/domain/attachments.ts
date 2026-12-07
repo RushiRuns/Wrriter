@@ -5,6 +5,7 @@
 
 import { isReservedWindowsName, MAX_FILE_NAME_LENGTH } from './names';
 import { getParentDir, normalizeSlashes, resolvePosix } from './image-paths';
+import { escapeLinkLabel, LINK_DESTINATION, LINK_LABEL, splitDestination } from '../markdown/link-patterns';
 
 /**
  * Image extensions supported for inline display in the renderer.
@@ -163,9 +164,28 @@ export function computeAttachmentRelativePath(noteRelPath: string, attachmentFil
 /**
  * Percent-encodes relative path for markdown links while preserving path slashes.
  * e.g. "attachments/report 2.pdf" -> "attachments/report%202.pdf"
+ * Parentheses would end the link early and # and ? would cut the file name short, so they are
+ * encoded too (encodeURI leaves them).
  */
 export function encodeAttachmentPath(relativePath: string): string {
-  return encodeURI(relativePath.replace(/\\/g, '/'));
+  return encodeURI(relativePath.replace(/\\/g, '/')).replace(
+    /[()#?]/g,
+    (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`
+  );
+}
+
+/**
+ * The path inside the vault of a reference written in a note, ready for a wrriter-vault URL.
+ * The reference may be percent-encoded or, in older notes, the file name as it is.
+ */
+export function vaultAssetPath(reference: string): string {
+  return reference
+    .replace(/\\/g, '/')
+    .replace(/^(\.\.\/)+/, '')
+    .replace(/^\/+/, '')
+    .split('/')
+    .map((segment) => encodeURIComponent(decodeAttachmentPath(segment)))
+    .join('/');
 }
 
 /**
@@ -203,8 +223,9 @@ export function formatAttachmentMarkdown(
   imageAlignment?: 'left' | 'center' | 'right'
 ): string {
   const encodedPath = encodeAttachmentPath(relativePath);
+  const label = escapeLinkLabel(fileName);
   if (isImage) {
-    let descriptor = fileName;
+    let descriptor = label;
     if (imageWidth) {
       descriptor += `|${imageWidth}`;
       if (imageAlignment && imageAlignment !== 'center') {
@@ -215,7 +236,7 @@ export function formatAttachmentMarkdown(
     }
     return `![${descriptor}](${encodedPath})`;
   }
-  return `[${fileName}](${encodedPath})`;
+  return `[${label}](${encodedPath})`;
 }
 
 /**
@@ -247,8 +268,9 @@ export function canonicalizeAttachmentPath(noteRelPath: string, rawRef: string):
   // Strip wrriter-vault protocol if present
   let cleanRef = trimmed.replace(/^wrriter-vault:\/\/\/?/i, '');
 
-  // Strip query string and hashes
-  cleanRef = cleanRef.split('?')[0]?.split('#')[0] || cleanRef;
+  // Strip query string and hashes, unless the # is part of a file name written as it is
+  const withoutQuery = cleanRef.split('?')[0]?.split('#')[0] || cleanRef;
+  if (getFileExtension(withoutQuery)) cleanRef = withoutQuery;
 
   // Percent-decode path components (e.g. %20 -> space)
   cleanRef = decodeAttachmentPath(cleanRef);
@@ -289,10 +311,10 @@ export function extractImageAttachments(noteRelPath: string, text: string): stri
   };
 
   // 1. Markdown image syntax: ![alt](src)
-  const mdImgRegex = /!\[[^\]]*\]\(([^)\s]+)(?:\s+["'][^"']*["'])?\)/g;
+  const mdImgRegex = new RegExp(`!\\[${LINK_LABEL}\\]\\((${LINK_DESTINATION})\\)`, 'g');
   let mdMatch: RegExpExecArray | null;
   while ((mdMatch = mdImgRegex.exec(text)) !== null) {
-    if (mdMatch[1]) checkAndAdd(mdMatch[1]);
+    if (mdMatch[1]) checkAndAdd(splitDestination(mdMatch[1]).href);
   }
 
   // 2. Wikilink embeds: ![[attachments/pic.png]] or ![[attachments/pic.png|400]]

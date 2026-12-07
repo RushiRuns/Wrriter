@@ -21,6 +21,7 @@ export interface ParsedWikilink {
   readonly heading?: string | undefined; // "Heading"
   readonly alias?: string | undefined; // "Custom Text"
   readonly displayText: string; // alias || noteName
+  readonly escapedPipe?: boolean | undefined; // written "Note\|text", as a link in a table cell must be
 }
 
 export interface ExtractedWikilink {
@@ -48,7 +49,9 @@ export function isUnknownWikilink(inner: string): boolean {
  */
 export function parseWikilinkContent(inner: string, fullRaw = `[[${inner}]]`): ParsedWikilink | null {
   if (!inner || typeof inner !== 'string') return null;
-  const trimmed = inner.trim();
+  // In a table cell the pipe is written \|, and the backslash is no part of the target or heading
+  const escapedPipe = inner.includes('\\|');
+  const trimmed = inner.trim().replace(/\\\|/g, '|');
   if (!trimmed || isUnknownWikilink(trimmed)) {
     return null;
   }
@@ -92,7 +95,8 @@ export function parseWikilinkContent(inner: string, fullRaw = `[[${inner}]]`): P
     folder,
     heading,
     alias,
-    displayText
+    displayText,
+    ...(escapedPipe ? { escapedPipe } : {})
   };
 }
 
@@ -142,14 +146,14 @@ export function extractWikilinksWithLines(text: string): ExtractedWikilink[] {
  */
 export function formatWikilink(
   target: string,
-  options?: { heading?: string | undefined; alias?: string | undefined }
+  options?: { heading?: string | undefined; alias?: string | undefined; escapedPipe?: boolean | undefined }
 ): string {
   let content = target.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
   if (options?.heading) {
     content += `#${options.heading.trim()}`;
   }
   if (options?.alias) {
-    content += `|${options.alias.trim()}`;
+    content += `${options.escapedPipe ? '\\' : ''}|${options.alias.trim()}`;
   }
   return `[[${content}]]`;
 }
@@ -168,6 +172,7 @@ export function rewriteWikilinkTarget(rawLink: string, newTarget: string): strin
 
   return formatWikilink(newTarget, {
     heading: parsed.heading,
-    alias: parsed.alias
+    alias: parsed.alias,
+    escapedPipe: parsed.escapedPipe
   });
 }

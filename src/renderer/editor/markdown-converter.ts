@@ -1,7 +1,27 @@
-import { blockSplitter, type MarkdownBlock } from '../../shared/markdown/blocks';
+import {
+  blockSplitter,
+  closesFence,
+  fenceOpenedBy,
+  INDENTED_CODE_REGEX,
+  type MarkdownBlock
+} from '../../shared/markdown/blocks';
 import { parseFrontmatter } from '../../shared/domain/frontmatter';
 import { parseWikilinkContent, formatWikilink } from '../../shared/domain/wikilinks';
-import { isInlineImageExtension, getFileExtension, getFileTypeBadge } from '../../shared/domain/attachments';
+import {
+  isInlineImageExtension,
+  getFileExtension,
+  getFileTypeBadge,
+  decodeAttachmentPath
+} from '../../shared/domain/attachments';
+import {
+  LINK_DESTINATION,
+  LINK_LABEL,
+  URL_DESTINATION,
+  escapeLinkLabel,
+  safeDestination,
+  splitDestination,
+  unescapeLinkLabel
+} from '../../shared/markdown/link-patterns';
 
 export interface TipTapNodeJSON {
   type: string;
@@ -30,18 +50,57 @@ function imageDescriptor(alt: string, width: number | null | undefined, alignmen
   return descriptor;
 }
 
+/** An image alone in its block: ![alt|400|center](address "title"). The alt text holds no | */
+const STANDALONE_IMAGE = new RegExp(
+  String.raw`^!\[((?:\\.|\[[^\[\]|\n]*\]|[^\[\]\\|\n])*)(?:\|(\d*))?(?:\|(left|center|right))?\]\((${LINK_DESTINATION})\)$`
+);
+
+/** A link alone in its block, which is a file chip when it points at a file */
+const STANDALONE_LINK = new RegExp(String.raw`^\[((?!\])${LINK_LABEL})\]\((${LINK_DESTINATION})\)$`);
+
+/** Ends in a file extension: ".pdf", but not the ". Smith" of a name or the ".0)" of an address */
+const ENDS_IN_EXTENSION = /\.[a-z0-9]{1,10}$/i;
+
+/** An address outside the vault (https:, mailto:, www.). A drive letter such as C: is not one */
+const WEB_ADDRESS = /^(?:[a-z][a-z0-9+.-]+:|\/\/|www\.)/i;
+
+const imageMarkdown = (attrs: Record<string, unknown> | undefined): string => {
+  const alt = escapeLinkLabel((attrs?.['alt'] as string) || '');
+  const width = attrs?.['width'] as number | null;
+  const alignment = (attrs?.['alignment'] as string) || 'left';
+  return `![${imageDescriptor(alt, width, alignment)}](${destinationOf(attrs, 'src')})`;
+};
+
+const fileChipMarkdown = (attrs: Record<string, unknown> | undefined): string =>
+  `[${escapeLinkLabel((attrs?.['name'] as string) || 'Attachment')}](${destinationOf(attrs, 'path')})`;
+
+/** The address of an image or a chip, followed by its title when it has one */
+const destinationOf = (attrs: Record<string, unknown> | undefined, key: 'src' | 'path'): string => {
+  const title = (attrs?.['title'] as string) || '';
+  const address = safeDestination((attrs?.[key] as string) || '');
+  return title ? `${address} ${title}` : address;
+};
+
+// Tokens that are read whole and never contain emphasis delimiters of their own:
+// 1: Wikilink [[target|alias]]
+// 3: Link [text](url) (web url or vault markdown note), its text is read for marks inside it
+// 6: Code `code`
+// 8: Strike ~~text~~, its text is read for marks inside it
+// 10: Highlight <mark class="wr-m2">text</mark>, colour 1 to 5 (decision 1). ==text== stays plain text
+// 13: Coloured text <span class="wr-c3">text</span>, colour 1 to 5
+const ATOM_SOURCE = [
+  /(\[\[([^\]\n]+)\]\])/.source,
+  String.raw`(\[((?!\])${LINK_LABEL})\]\((${URL_DESTINATION})\))`,
+  /(`([^`]+)`)/.source,
+  /(~~([^~]+)~~)/.source,
+  /(<mark class="wr-m([1-5])">([\s\S]+?)<\/mark>)/.source,
+  /(<span class="wr-c([1-5])">([\s\S]+?)<\/span>)/.source
+].join('|');
+
 export function parseInlineMarkdown(text: string): TipTapNodeJSON[] {
   if (!text) return [];
 
-  // Tokens that are read whole and never contain emphasis delimiters of their own:
-  // 1: Wikilink [[target|alias]]
-  // 3: Link [text](url) (web url or vault markdown note), its text is read for marks inside it
-  // 6: Code `code`
-  // 8: Strike ~~text~~, its text is read for marks inside it
-  // 10: Highlight <mark class="wr-m2">text</mark>, colour 1 to 5 (decision 1). ==text== stays plain text
-  // 13: Coloured text <span class="wr-c3">text</span>, colour 1 to 5
-  const ATOM_REGEX =
-    /(\[\[([^\]\n]+)\]\])|(\[([^\]]+)\]\(([^\s\)]+)\))|(`([^`]+)`)|(~~([^~]+)~~)|(<mark class="wr-m([1-5])">(.+?)<\/mark>)|(<span class="wr-c([1-5])">(.+?)<\/span>)/g;
+  const ATOM_REGEX = new RegExp(ATOM_SOURCE, 'g');
 
   const pieces: InlinePiece[] = [];
   const pushText = (chunk: string, prevIsAtom: boolean, nextIsAtom: boolean) => {
@@ -342,7 +401,7 @@ const openDelimiter = (m: InlineMark): string => {
 const closeDelimiter = (m: InlineMark): string => {
   switch (m.type) {
     case 'webLink':
-      return `](${(m.attrs?.['href'] as string) ?? ''})`;
+      return `](${safeDestination((m.attrs?.['href'] as string) ?? '')})`;
     case 'highlight':
       return '</mark>';
     case 'textColor':
@@ -495,10 +554,23 @@ export function markdownToTipTapDoc(source: string): TipTapDocJSON {
       // block.raw ends with its line break, so drop it before looking for the closing fence
       const lines = block.raw.replace(/\r?\n$/, '').split(/\r?\n/);
       const firstLine = lines[0] ?? '```';
-      const langMatch = firstLine.match(/^[ ]{0,3}(`{3,}|~{3,})(.*)$/);
-      const language = langMatch?.[2]?.trim() || null;
+      const langMatch = firstLine.match(/^([ ]{0,3})(`{3,}|~{3,})(.*)$/);
+      if (!langMatch) {
+        // An indented code block: four columns off every line
+        const code = lines
+          .map((l) => (INDENTED_CODE_REGEX.test(l) ? l.replace(INDENTED_CODE_REGEX, '') : l.trimStart()))
+          .join('\n');
+        content.push({
+          type: 'codeBlock',
+          attrs: { language: null },
+          content: code ? [{ type: 'text', text: code }] : []
+        });
+        continue;
+      }
+      const language = langMatch[3]?.trim() || null;
       // The closing fence is optional: an unterminated block runs to the end of the note
-      const openFence = langMatch?.[1] ?? '```';
+      const openFence = langMatch[2] ?? '```';
+      const fenceIndent = new RegExp(`^ {0,${langMatch[1]?.length ?? 0}}`);
       const lastLine = lines.length > 1 ? (lines[lines.length - 1] ?? '') : '';
       const closeMatch = lastLine.match(/^[ ]{0,3}(`{3,}|~{3,})[ \t]*$/);
       const hasClosingFence =
@@ -506,7 +578,7 @@ export function markdownToTipTapDoc(source: string): TipTapDocJSON {
         closeMatch[1][0] === openFence[0] &&
         closeMatch[1].length >= openFence.length;
       const codeLines = lines.slice(1, hasClosingFence ? -1 : undefined);
-      const codeText = codeLines.join('\n');
+      const codeText = codeLines.map((l) => l.replace(fenceIndent, '')).join('\n');
       content.push({
         type: 'codeBlock',
         attrs: { language },
@@ -595,10 +667,7 @@ export function markdownToTipTapDoc(source: string): TipTapDocJSON {
         const dataLines = tableLines.slice(2);
 
         // Alignments from delimiter line
-        const delimiterCells = delimiterLine
-          .split('|')
-          .slice(1, -1)
-          .map((c) => c.trim());
+        const delimiterCells = splitTableRow(delimiterLine);
         const alignments = delimiterCells.map((c) => {
           if (c.startsWith(':') && c.endsWith(':')) return 'center';
           if (c.endsWith(':')) return 'right';
@@ -607,17 +676,14 @@ export function markdownToTipTapDoc(source: string): TipTapDocJSON {
         });
 
         // Header row
-        const headerCells = headerLine
-          .split('|')
-          .slice(1, -1)
-          .map((c) => c.trim());
+        const headerCells = splitTableRow(headerLine);
         const headerNodes: TipTapNodeJSON[] = headerCells.map((cellText, idx) => ({
           type: 'tableHeader',
           attrs: { align: alignments[idx] ?? null },
           content: [
             {
               type: 'paragraph',
-              content: parseInlineMarkdown(cellText)
+              content: parseTableCell(cellText)
             }
           ]
         }));
@@ -631,17 +697,14 @@ export function markdownToTipTapDoc(source: string): TipTapDocJSON {
 
         // Data rows
         for (const dLine of dataLines) {
-          const cells = dLine
-            .split('|')
-            .slice(1, -1)
-            .map((c) => c.trim());
+          const cells = splitTableRow(dLine);
           const cellNodes: TipTapNodeJSON[] = cells.map((cellText, idx) => ({
             type: 'tableCell',
             attrs: { align: alignments[idx] ?? null },
             content: [
               {
                 type: 'paragraph',
-                content: parseInlineMarkdown(cellText)
+                content: parseTableCell(cellText)
               }
             ]
           }));
@@ -660,188 +723,30 @@ export function markdownToTipTapDoc(source: string): TipTapDocJSON {
     }
 
     if (block.type === 'list') {
-      const lines = block.raw.split(/\r?\n/).filter((l) => l.trim().length > 0);
-
-      interface StackEntry {
-        indent: number;
-        listType: 'task' | 'ordered' | 'bullet';
-        listNode: TipTapNodeJSON;
-        currentItem: TipTapNodeJSON | null;
-      }
-
-      const stack: StackEntry[] = [];
-
-      for (const line of lines) {
-        // Measure leading indentation: tabs count as 4 columns tab-stop
-        let indent = 0;
-        for (let i = 0; i < line.length; i++) {
-          if (line[i] === ' ') indent += 1;
-          else if (line[i] === '\t') indent += 4 - (indent % 4);
-          else break;
-        }
-
-        // Any single character can be a task state ([-], [?], [!], [>], [<] ...), as in Obsidian
-        const taskMatch =
-          line.match(/^[ \t]*(?:[-*+])[ \t]+\[([ xX/])\][ \t]*(.*)$/) ??
-          line.match(/^[ \t]*(?:[-*+])[ \t]+\[([^\s\]])\](?:[ \t]+(.*))?$/);
-        const orderedMatch = line.match(/^[ \t]*(\d+)[.)][ \t]+(.*)$/);
-        const bulletMatch = line.match(/^[ \t]*(?:[-*+])[ \t]+(.*)$/);
-
-        let listType: 'task' | 'ordered' | 'bullet' | null = null;
-        let itemNode: TipTapNodeJSON | null = null;
-        let startNum = 1;
-
-        if (taskMatch) {
-          listType = 'task';
-          const stateChar = taskMatch[1] || ' ';
-          const checked = stateChar === 'x' || stateChar === 'X';
-          const itemText = taskMatch[2]?.trim() ?? '';
-          itemNode = {
-            type: 'taskItem',
-            attrs: { checked, stateChar },
-            content: [
-              {
-                type: 'paragraph',
-                content: parseInlineMarkdown(itemText)
-              }
-            ]
-          };
-        } else if (orderedMatch) {
-          listType = 'ordered';
-          startNum = parseInt(orderedMatch[1] || '1', 10);
-          const itemText = orderedMatch[2]?.trim() ?? '';
-          itemNode = {
-            type: 'listItem',
-            content: [
-              {
-                type: 'paragraph',
-                content: parseInlineMarkdown(itemText)
-              }
-            ]
-          };
-        } else if (bulletMatch) {
-          listType = 'bullet';
-          const itemText = bulletMatch[1]?.trim() ?? '';
-          itemNode = {
-            type: 'listItem',
-            content: [
-              {
-                type: 'paragraph',
-                content: parseInlineMarkdown(itemText)
-              }
-            ]
-          };
-        }
-
-        if (!listType || !itemNode) {
-          // Continuation line for the most deeply nested active list item
-          if (stack.length > 0) {
-            const currentItem = stack[stack.length - 1]!.currentItem;
-            const lastPara = currentItem?.content?.[0];
-            if (lastPara && lastPara.content) {
-              const addedNodes = parseInlineMarkdown(' ' + line.trim());
-              lastPara.content.push(...addedNodes);
-            }
-          }
-          continue;
-        }
-
-        // Pop stack while the current indent is strictly less than the top entry's indent
-        while (stack.length > 0 && indent < stack[stack.length - 1]!.indent) {
-          stack.pop();
-        }
-
-        const top = stack[stack.length - 1];
-
-        if (!top) {
-          // Top-level list item
-          const listNode: TipTapNodeJSON = {
-            type: listType === 'task' ? 'taskList' : listType === 'ordered' ? 'orderedList' : 'bulletList',
-            ...(listType === 'ordered' ? { attrs: { start: startNum } } : {}),
-            content: [itemNode]
-          };
-          content.push(listNode);
-          stack.push({
-            indent,
-            listType,
-            listNode,
-            currentItem: itemNode
-          });
-        } else if (indent > top.indent) {
-          // Deeper indent: create a nested sublist under top.currentItem
-          const parentItem = top.currentItem;
-          const listNode: TipTapNodeJSON = {
-            type: listType === 'task' ? 'taskList' : listType === 'ordered' ? 'orderedList' : 'bulletList',
-            ...(listType === 'ordered' ? { attrs: { start: startNum } } : {}),
-            content: [itemNode]
-          };
-          if (parentItem) {
-            if (!parentItem.content) {
-              parentItem.content = [];
-            }
-            parentItem.content.push(listNode);
-          } else {
-            content.push(listNode);
-          }
-          stack.push({
-            indent,
-            listType,
-            listNode,
-            currentItem: itemNode
-          });
-        } else {
-          // Same indent level
-          if (top.listType === listType) {
-            top.listNode.content!.push(itemNode);
-            top.currentItem = itemNode;
-          } else {
-            // List type changed at this indent level: start a new list container
-            stack.pop();
-            const parent = stack[stack.length - 1];
-            const listNode: TipTapNodeJSON = {
-              type: listType === 'task' ? 'taskList' : listType === 'ordered' ? 'orderedList' : 'bulletList',
-              ...(listType === 'ordered' ? { attrs: { start: startNum } } : {}),
-              content: [itemNode]
-            };
-            if (parent && parent.currentItem) {
-              if (!parent.currentItem.content) {
-                parent.currentItem.content = [];
-              }
-              parent.currentItem.content.push(listNode);
-            } else {
-              content.push(listNode);
-            }
-            stack.push({
-              indent,
-              listType,
-              listNode,
-              currentItem: itemNode
-            });
-          }
-        }
-      }
-
+      content.push(...readListLines(block.raw.replace(/\r?\n$/, '').split(/\r?\n/), 0));
       continue;
     }
 
     // Check if block is a standalone Image: ![alt|400|center](url) or ![alt](url)
     const trimmed = block.raw.trim();
-    const imageMatch = trimmed.match(/^!\[([^\]|]*)(?:\|(\d+))?(?:\|(left|center|right))?\]\(([^\)]+)\)$/);
+    const imageMatch = trimmed.match(STANDALONE_IMAGE);
     if (imageMatch) {
-      const alt = imageMatch[1] || '';
+      const alt = unescapeLinkLabel(imageMatch[1] || '');
       const width = imageMatch[2] ? parseInt(imageMatch[2], 10) : null;
       // SCHEMA.md: left writes nothing extra, so an image with no alignment is left aligned
       const alignment = (imageMatch[3] as 'left' | 'center' | 'right') || 'left';
-      const src = imageMatch[4] || '';
+      const { href: src, title } = splitDestination(imageMatch[4] || '');
 
-      // Non-inline format (e.g. HEIC, PDF, etc.) written with ![] -> render as fileChip
-      if (!isInlineImageExtension(src) && getFileExtension(src)) {
-        const name = alt || src.split('/').pop() || 'Attachment';
+      // A file in the vault that cannot be shown (HEIC, PDF, etc.) written with ![] -> fileChip.
+      // A web address written this way is a picture, whatever it ends in (a.svg?style=flat)
+      if (!WEB_ADDRESS.test(src) && !isInlineImageExtension(src) && getFileExtension(src)) {
+        const name = alt || decodeAttachmentPath(src.split('/').pop() || '') || 'Attachment';
         content.push({
           type: 'fileChip',
           attrs: {
             name,
             path: src,
+            title,
             fileType: getFileTypeBadge(name || src),
             size: '',
             missing: false
@@ -854,6 +759,7 @@ export function markdownToTipTapDoc(source: string): TipTapDocJSON {
         type: 'image',
         attrs: {
           src,
+          title,
           alt,
           width,
           alignment
@@ -863,19 +769,21 @@ export function markdownToTipTapDoc(source: string): TipTapDocJSON {
     }
 
     // Check if block is a standalone File Chip: [filename.ext](path)
-    const fileChipMatch = trimmed.match(/^\[([^\]]+)\]\(([^\)]+)\)$/);
+    const fileChipMatch = trimmed.match(STANDALONE_LINK);
     if (fileChipMatch) {
-      const name = fileChipMatch[1] || 'Attachment';
-      const path = fileChipMatch[2] || '';
-      const hasExt = Boolean(getFileExtension(name) || getFileExtension(path));
+      const name = unescapeLinkLabel(fileChipMatch[1] || '') || 'Attachment';
+      const { href: path, title } = splitDestination(fileChipMatch[2] || '');
+      const hasExt = ENDS_IN_EXTENSION.test(name) || ENDS_IN_EXTENSION.test(path);
       const isAttPath = path.includes('attachments/');
 
-      if (hasExt || isAttPath) {
+      // A chip stands for a file in the vault; a web link stays a link, whatever it ends in
+      if (!WEB_ADDRESS.test(path) && (hasExt || isAttPath)) {
         content.push({
           type: 'fileChip',
           attrs: {
             name,
             path,
+            title,
             fileType: getFileTypeBadge(name || path),
             size: '',
             missing: false
@@ -905,6 +813,282 @@ export function markdownToTipTapDoc(source: string): TipTapDocJSON {
   };
 }
 
+type ListKind = 'task' | 'ordered' | 'bullet';
+
+interface ListMarker {
+  readonly indent: number;
+  readonly kind: ListKind;
+  /** The number of an ordered item */
+  readonly start: number;
+  /** What follows the marker on its line */
+  readonly text: string;
+  /** The column the item's content starts in */
+  readonly column: number;
+  readonly stateChar: string;
+}
+
+const isBlank = (line: string): boolean => line.trim() === '';
+
+/** Leading indentation in columns; a tab moves to the next multiple of four */
+function indentOf(line: string): number {
+  let columns = 0;
+  for (const c of line) {
+    if (c === ' ') columns += 1;
+    else if (c === '\t') columns += 4 - (columns % 4);
+    else break;
+  }
+  return columns;
+}
+
+/** The line with up to that many columns of indentation taken off */
+function dedent(line: string, columns: number): string {
+  let removed = 0;
+  let i = 0;
+  while (i < line.length && removed < columns && (line[i] === ' ' || line[i] === '\t')) {
+    removed += line[i] === ' ' ? 1 : 4 - (removed % 4);
+    i++;
+  }
+  return ' '.repeat(Math.max(0, removed - columns)) + line.slice(i);
+}
+
+function matchListMarker(line: string): ListMarker | null {
+  const indent = indentOf(line);
+  // Any single character can be a task state ([-], [?], [!], [>], [<] ...), as in Obsidian
+  const task =
+    line.match(/^[ \t]*(?:[-*+])[ \t]+\[([ xX/])\][ \t]*(.*)$/) ??
+    line.match(/^[ \t]*(?:[-*+])[ \t]+\[([^\s\]])\](?:[ \t]+(.*))?$/);
+  if (task) {
+    return { indent, kind: 'task', start: 1, text: task[2] ?? '', column: indent + 2, stateChar: task[1] || ' ' };
+  }
+
+  const ordered = line.match(/^[ \t]*(\d+)[.)][ \t]+(.*)$/);
+  if (ordered) {
+    const digits = ordered[1] ?? '1';
+    const column = indent + digits.length + 2;
+    return { indent, kind: 'ordered', start: parseInt(digits, 10), text: ordered[2] ?? '', column, stateChar: '' };
+  }
+
+  const bullet = line.match(/^[ \t]*(?:[-*+])[ \t]+(.*)$/);
+  if (bullet) {
+    return { indent, kind: 'bullet', start: 1, text: bullet[1] ?? '', column: indent + 2, stateChar: '' };
+  }
+  return null;
+}
+
+/** Whether this line is the start of a block, so it does not run on from the text above it */
+function startsBlock(line: string, next: string | undefined): boolean {
+  const text = line.trim();
+  return (
+    fenceOpenedBy(text) !== null ||
+    text.startsWith('>') ||
+    /^#{1,6}[ \t]/.test(text) ||
+    /^(?:-{3,}|\*{3,}|_{3,})$/.test(text) ||
+    (text.startsWith('|') && /^\|[ \t]*:?-+/.test(next?.trim() ?? ''))
+  );
+}
+
+/**
+ * Reads lines that hold list items and the blocks around them. `column` is where the content of
+ * the item that holds these lines starts (0 at the top level).
+ */
+function readListLines(lines: readonly string[], column: number): TipTapNodeJSON[] {
+  const out: TipTapNodeJSON[] = [];
+  let i = 0;
+
+  while (i < lines.length) {
+    const line = lines[i]!;
+    if (isBlank(line)) {
+      i++;
+      continue;
+    }
+
+    // Four columns past the content, after a blank line, is indented code even if it looks like a list
+    const isCode = indentOf(line) >= column + 4 && i > 0 && isBlank(lines[i - 1]!);
+    if (!isCode && matchListMarker(line)) {
+      i = readList(lines, i, out);
+      continue;
+    }
+
+    // Other blocks (a second paragraph, code, a quote, a table), up to the next list
+    let fence: string | null = null;
+    let end = i;
+    for (; end < lines.length; end++) {
+      const current = lines[end]!;
+      if (fence) {
+        if (closesFence(current, fence)) fence = null;
+        continue;
+      }
+      if (end > i && matchListMarker(current) && !(isCode && indentOf(current) >= column + 4)) break;
+      fence = fenceOpenedBy(current);
+    }
+    const strip = isCode ? column : indentOf(line);
+    const chunk = lines.slice(i, end).map((l) => dedent(l, strip));
+    // The leading line break keeps a chunk that starts with --- from being read as frontmatter
+    out.push(...markdownToTipTapDoc(`\n${chunk.join('\n')}`).content);
+    i = end;
+  }
+
+  return out;
+}
+
+/** Reads the items starting at lines[from] into list nodes; returns the line after the last item */
+function readList(lines: readonly string[], from: number, out: TipTapNodeJSON[]): number {
+  let kind: ListKind | null = null;
+  let list: TipTapNodeJSON | null = null;
+  let i = from;
+
+  while (i < lines.length) {
+    if (isBlank(lines[i]!)) {
+      i++;
+      continue;
+    }
+    const marker = matchListMarker(lines[i]!);
+    if (!marker) break;
+
+    // The item's lines: all that is indented past its marker, and text that runs on from it
+    let end = i + 1;
+    let afterBlank = false;
+    for (; end < lines.length; end++) {
+      const current = lines[end]!;
+      if (isBlank(current)) {
+        afterBlank = true;
+        continue;
+      }
+      if (indentOf(current) <= marker.indent && (afterBlank || matchListMarker(current))) break;
+      afterBlank = false;
+    }
+
+    if (!list || kind !== marker.kind) {
+      kind = marker.kind;
+      list = {
+        type: kind === 'task' ? 'taskList' : kind === 'ordered' ? 'orderedList' : 'bulletList',
+        ...(kind === 'ordered' ? { attrs: { start: marker.start } } : {}),
+        content: []
+      };
+      out.push(list);
+    }
+    list.content!.push(readListItem(marker, lines.slice(i + 1, end)));
+    i = end;
+  }
+
+  return i;
+}
+
+function readListItem(marker: ListMarker, body: readonly string[]): TipTapNodeJSON {
+  let lines = [...body];
+  while (lines.length > 0 && isBlank(lines[lines.length - 1]!)) lines.pop();
+
+  let text = marker.text.trim();
+  if (fenceOpenedBy(text) !== null || text.startsWith('>')) {
+    // The item starts with a code block or a quote
+    lines = [' '.repeat(marker.column) + text, ...lines];
+    text = '';
+  } else {
+    // Lines right under the item's own line, with no blank between, are part of its paragraph
+    let k = 0;
+    while (
+      k < lines.length &&
+      !isBlank(lines[k]!) &&
+      !matchListMarker(lines[k]!) &&
+      !startsBlock(lines[k]!, lines[k + 1])
+    ) {
+      k++;
+    }
+    text = [text, ...lines.slice(0, k).map((l) => l.trim())].filter(Boolean).join(' ');
+    lines = lines.slice(k);
+  }
+
+  const content: TipTapNodeJSON[] = [
+    { type: 'paragraph', content: parseInlineMarkdown(text) },
+    ...readListLines(lines, marker.column)
+  ];
+
+  if (marker.kind === 'task') {
+    const checked = marker.stateChar === 'x' || marker.stateChar === 'X';
+    return { type: 'taskItem', attrs: { checked, stateChar: marker.stateChar }, content };
+  }
+  return { type: 'listItem', content };
+}
+
+/** The cells of a table row. The outer pipes are optional, and \| is a pipe inside a cell. */
+function splitTableRow(line: string): string[] {
+  const trimmed = line.trim();
+  const cells = trimmed.split(/(?<!\\)\|/);
+  if (trimmed.startsWith('|')) cells.shift();
+  if (cells.length > 0 && trimmed.endsWith('|') && !trimmed.endsWith('\\|')) cells.pop();
+  const out = cells.map((c) => c.trim().replace(/\\\|/g, '|'));
+  return out.length > 0 ? out : [''];
+}
+
+/** The text of a cell as the editor holds it: <br> (outside code) is a line break */
+function parseTableCell(text: string): TipTapNodeJSON[] {
+  const withBreaks = text
+    .split(/(`[^`]*`)/)
+    .map((part, i) => (i % 2 === 1 ? part : part.replace(/<br\s*\/?>/gi, '\n')))
+    .join('');
+  return parseInlineMarkdown(withBreaks);
+}
+
+/** A heading is one line */
+function serializeHeading(node: TipTapNodeJSON): string {
+  const level = (node.attrs?.['level'] as number) || 1;
+  const text = serializeInlineNodes(node.content).replace(/\s*[\r\n]+\s*/g, ' ');
+  return `${'#'.repeat(level)} ${text}`;
+}
+
+/** Four columns of indentation would turn a paragraph into a code block, so they are not written */
+function serializeParagraph(node: TipTapNodeJSON): string {
+  return serializeInlineNodes(node.content).replace(/^(?: {4}| {0,3}\t)[ \t]*/, '');
+}
+
+/** A fenced code block, with a fence longer than any that starts a line of the code */
+function serializeCodeBlock(node: TipTapNodeJSON): string {
+  const lang = (node.attrs?.['language'] as string) || '';
+  const text = getNodeRawText(node);
+  // A backtick fence cannot have a backtick in its language
+  const mark = lang.includes('`') ? '~' : '`';
+  const runs = text.matchAll(mark === '`' ? /^[ \t]*(`{3,})/gm : /^[ \t]*(~{3,})/gm);
+  let length = 3;
+  for (const run of runs) length = Math.max(length, run[1]!.length + 1);
+  const fence = mark.repeat(length);
+  return `${fence}${lang}\n${text}\n${fence}`;
+}
+
+/** A cell is one line of the table: line breaks are written as <br> and pipes as \| */
+function serializeTableCell(cell: TipTapNodeJSON): string {
+  const children = cell.content ?? [];
+  const parts = children.some((c) => c.type !== 'text')
+    ? children.map((c) => serializeBlockNode(c))
+    : [serializeInlineNodes(children)];
+  return parts
+    .map((p) => p.trim())
+    .filter(Boolean)
+    .join('\n')
+    .replace(/`[^`]*`/g, (code) => code.replace(/\r?\n/g, ' '))
+    .replace(/\r?\n/g, '<br>')
+    .replace(/\|/g, '\\|');
+}
+
+function serializeTable(node: TipTapNodeJSON): string {
+  const rows = node.content ?? [];
+  if (rows.length === 0) return '';
+
+  const headerCells = rows[0]?.content ?? [];
+  const delimiters = headerCells.map((c) => {
+    const align = c.attrs?.['align'];
+    if (align === 'center') return ':---:';
+    if (align === 'right') return '---:';
+    return '---';
+  });
+
+  const toLine = (cells: string[]) => `| ${cells.join(' | ')} |`;
+  return [
+    toLine(headerCells.map(serializeTableCell)),
+    toLine(delimiters),
+    ...rows.slice(1).map((row) => toLine((row.content ?? []).map(serializeTableCell)))
+  ].join('\n');
+}
+
 /**
  * Converts TipTap document JSON into a serialized Markdown string.
  */
@@ -915,22 +1099,17 @@ export function tipTapDocToMarkdown(doc: TipTapDocJSON): string {
 
   for (const node of doc.content) {
     if (node.type === 'heading') {
-      const level = (node.attrs?.['level'] as number) || 1;
-      const text = serializeInlineNodes(node.content);
-      blocks.push(`${'#'.repeat(level)} ${text}`);
+      blocks.push(serializeHeading(node));
       continue;
     }
 
     if (node.type === 'paragraph') {
-      const text = serializeInlineNodes(node.content);
-      blocks.push(text);
+      blocks.push(serializeParagraph(node));
       continue;
     }
 
     if (node.type === 'codeBlock') {
-      const lang = (node.attrs?.['language'] as string) || '';
-      const text = getNodeRawText(node);
-      blocks.push(`\`\`\`${lang}\n${text}\n\`\`\``);
+      blocks.push(serializeCodeBlock(node));
       continue;
     }
 
@@ -951,49 +1130,18 @@ export function tipTapDocToMarkdown(doc: TipTapDocJSON): string {
       continue;
     }
 
-    if (node.type === 'table') {
-      const rows = node.content ?? [];
-      if (rows.length > 0) {
-        const tableLines: string[] = [];
-        const headerRow = rows[0];
-        const headerCells = headerRow?.content ?? [];
-        const headers = headerCells.map((c) => serializeInlineNodes(c.content).trim());
-        tableLines.push(`| ${headers.join(' | ')} |`);
-
-        // Delimiter line
-        const delimiters = headerCells.map((c) => {
-          const align = c.attrs?.['align'];
-          if (align === 'center') return ':---:';
-          if (align === 'right') return '---:';
-          return '---';
-        });
-        tableLines.push(`| ${delimiters.join(' | ')} |`);
-
-        // Data rows
-        for (let r = 1; r < rows.length; r++) {
-          const dCells = rows[r]?.content ?? [];
-          const values = dCells.map((c) => serializeInlineNodes(c.content).trim());
-          tableLines.push(`| ${values.join(' | ')} |`);
-        }
-        blocks.push(tableLines.join('\n'));
-        continue;
-      }
+    if (node.type === 'table' && (node.content?.length ?? 0) > 0) {
+      blocks.push(serializeTable(node));
+      continue;
     }
 
     if (node.type === 'image') {
-      const src = (node.attrs?.['src'] as string) || '';
-      const alt = (node.attrs?.['alt'] as string) || '';
-      const width = node.attrs?.['width'] as number | null;
-      const alignment = (node.attrs?.['alignment'] as string) || 'left';
-
-      blocks.push(`![${imageDescriptor(alt, width, alignment)}](${src})`);
+      blocks.push(imageMarkdown(node.attrs));
       continue;
     }
 
     if (node.type === 'fileChip') {
-      const name = (node.attrs?.['name'] as string) || 'Attachment';
-      const path = (node.attrs?.['path'] as string) || '';
-      blocks.push(`[${name}](${path})`);
+      blocks.push(fileChipMarkdown(node.attrs));
       continue;
     }
 
@@ -1118,21 +1266,9 @@ function serializeCallout(node: TipTapNodeJSON): string {
 }
 
 function serializeBlockNode(node: TipTapNodeJSON): string {
-  if (node.type === 'heading') {
-    const level = (node.attrs?.['level'] as number) || 1;
-    const text = serializeInlineNodes(node.content);
-    return `${'#'.repeat(level)} ${text}`;
-  }
-
-  if (node.type === 'paragraph') {
-    return serializeInlineNodes(node.content);
-  }
-
-  if (node.type === 'codeBlock') {
-    const lang = (node.attrs?.['language'] as string) || '';
-    const text = getNodeRawText(node);
-    return `\`\`\`${lang}\n${text}\n\`\`\``;
-  }
+  if (node.type === 'heading') return serializeHeading(node);
+  if (node.type === 'paragraph') return serializeParagraph(node);
+  if (node.type === 'codeBlock') return serializeCodeBlock(node);
 
   if (node.type === 'horizontalRule') {
     return '---';
@@ -1146,49 +1282,11 @@ function serializeBlockNode(node: TipTapNodeJSON): string {
     return serializeCallout(node);
   }
 
-  if (node.type === 'table') {
-    const rows = node.content ?? [];
-    if (rows.length > 0) {
-      const tableLines: string[] = [];
-      const headerRow = rows[0];
-      const headerCells = headerRow?.content ?? [];
-      const headers = headerCells.map((c) => serializeInlineNodes(c.content).trim());
-      tableLines.push(`| ${headers.join(' | ')} |`);
+  if (node.type === 'table') return serializeTable(node);
 
-      // Delimiter line
-      const delimiters = headerCells.map((c) => {
-        const align = c.attrs?.['align'];
-        if (align === 'center') return ':---:';
-        if (align === 'right') return '---:';
-        return '---';
-      });
-      tableLines.push(`| ${delimiters.join(' | ')} |`);
+  if (node.type === 'image') return imageMarkdown(node.attrs);
 
-      // Data rows
-      for (let r = 1; r < rows.length; r++) {
-        const dCells = rows[r]?.content ?? [];
-        const values = dCells.map((c) => serializeInlineNodes(c.content).trim());
-        tableLines.push(`| ${values.join(' | ')} |`);
-      }
-      return tableLines.join('\n');
-    }
-    return '';
-  }
-
-  if (node.type === 'image') {
-    const src = (node.attrs?.['src'] as string) || '';
-    const alt = (node.attrs?.['alt'] as string) || '';
-    const width = node.attrs?.['width'] as number | null;
-    const alignment = (node.attrs?.['alignment'] as string) || 'left';
-
-    return `![${imageDescriptor(alt, width, alignment)}](${src})`;
-  }
-
-  if (node.type === 'fileChip') {
-    const name = (node.attrs?.['name'] as string) || 'Attachment';
-    const path = (node.attrs?.['path'] as string) || '';
-    return `[${name}](${path})`;
-  }
+  if (node.type === 'fileChip') return fileChipMarkdown(node.attrs);
 
   if (node.type === 'taskList') {
     return serializeTaskList(node);
@@ -1244,29 +1342,33 @@ function serializeListItem(item: TipTapNodeJSON, prefix: string): string {
     return resultLines.join('\n');
   }
 
-  const resultLines: string[] = [];
-  const firstChild = children[0]!;
-  let firstBlockText = '';
-  if (firstChild.type === 'paragraph') {
-    firstBlockText = serializeInlineNodes(firstChild.content);
-  } else {
-    firstBlockText = serializeBlockNode(firstChild);
+  const isList = (n: TipTapNodeJSON) => ['bulletList', 'orderedList', 'taskList'].includes(n.type);
+  // Lines after the first are indented to the item's content: past "1. " for numbers, else two
+  const pad = ' '.repeat(/^\d/.test(prefix) ? prefix.length : 2);
+
+  // An item whose own line is empty starts there with its code block, quote or next paragraph
+  let parts = children;
+  const [first, second] = children;
+  if (
+    second &&
+    first?.type === 'paragraph' &&
+    !serializeParagraph(first) &&
+    ['paragraph', 'codeBlock', 'blockquote', 'callout'].includes(second.type)
+  ) {
+    parts = children.slice(1);
   }
 
-  const firstLines = firstBlockText.split('\n');
-  resultLines.push(`${prefix}${firstLines[0] ?? ''}`);
-  for (let i = 1; i < firstLines.length; i++) {
-    resultLines.push(firstLines[i] ? `  ${firstLines[i]}` : '');
-  }
+  const [head, ...rest] = parts;
+  const headLines = serializeBlockNode(head!).split('\n');
+  const resultLines: string[] = [`${prefix}${headLines[0] ?? ''}`];
+  for (const line of headLines.slice(1)) resultLines.push(line ? `${pad}${line}` : '');
 
-  for (let cIdx = 1; cIdx < children.length; cIdx++) {
-    const child = children[cIdx]!;
+  for (const child of rest) {
     const childText = serializeBlockNode(child);
     if (!childText) continue;
-    const childLines = childText.split('\n');
-    for (const line of childLines) {
-      resultLines.push(line ? `  ${line}` : '');
-    }
+    // A blank line keeps a second paragraph, code or quote apart from the text above it
+    if (!isList(child)) resultLines.push('');
+    for (const line of childText.split('\n')) resultLines.push(line ? `${pad}${line}` : '');
   }
 
   return resultLines.join('\n');

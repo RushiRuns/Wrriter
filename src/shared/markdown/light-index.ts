@@ -1,5 +1,5 @@
-import { parseFrontmatter } from '../domain/frontmatter';
-import { extractNotePreviewAndImage, extractTitleFromFirstLine } from '../domain/titles';
+import { parseFrontmatter, stripBom } from '../domain/frontmatter';
+import { extractNotePreviewAndImage, extractTitleFromBody } from '../domain/titles';
 import { cleanTag, isValidTag, normalizeTag } from '../domain/tags';
 import { extractWikilinksWithLines } from '../domain/wikilinks';
 import { extractImageAttachments } from '../domain/attachments';
@@ -122,22 +122,12 @@ export function lightIndexNote(relPath: string, text: string): LightIndexResult 
   const status = hasValidFrontmatter ? fm.status : null;
   const created = hasValidFrontmatter ? fm.created : null;
 
-  // Content for title, preview, and wikilinks: use fm.body if frontmatter lines exist, otherwise raw text
-  const body = fm.hasFrontmatter && fm.body ? fm.body : (fm.hasFrontmatter ? '' : text);
+  // Content for title, preview, and wikilinks: the text after the properties block. A note without
+  // one, or whose opening --- is never closed, is all body text (the editor reads it the same way).
+  const body = fm.isUnclosed || !fm.hasFrontmatter ? stripBom(text) : fm.body;
 
-  // 2. Title from first non-empty line without ATX heading hashes
-  let title = fallbackTitle;
-  const lines = body.split(/\r?\n/);
-  for (const line of lines) {
-    const trimmed = line.trim();
-    if (trimmed) {
-      const extracted = extractTitleFromFirstLine(trimmed);
-      if (extracted) {
-        title = extracted;
-      }
-      break;
-    }
-  }
+  // 2. Title: the same rule the editor uses (separators and lone images passed over, markers removed)
+  const title = extractTitleFromBody(body) || fallbackTitle;
 
   // 3. Preview and cover image
   const previewInfo = extractNotePreviewAndImage(body);

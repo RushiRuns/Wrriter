@@ -31,6 +31,7 @@ import { VirtualList } from '../../components/VirtualList';
 import { NotesPaneMenu } from '../../components/NotesPaneMenu';
 import { Notice } from '../../components/Notice';
 import { EditorHost } from '../../editor/EditorHost';
+import { announceNoteMoved } from '../../editor/path-events';
 import { EditorMenu } from '../../components/menu/EditorMenu';
 import { ContextMenu, type ContextMenuItem } from '../../components/menu/ContextMenu';
 import { CommandPalette } from '../../components/CommandPalette';
@@ -946,6 +947,7 @@ export const MainWindow: React.FC = () => {
         newPath
       });
       if (res.ok) {
+        announceNoteMoved(note.path, newPath);
         if (selectedNotePath === note.path) {
           setSelectedNotePath(newPath);
         }
@@ -985,6 +987,7 @@ export const MainWindow: React.FC = () => {
         newPath
       });
       if (res.ok) {
+        announceNoteMoved(selectedNotePath, newPath);
         setSelectedNotePath(newPath);
         setNoteTitle(newName);
         await refreshNotes();
@@ -2574,7 +2577,8 @@ export const MainWindow: React.FC = () => {
             }
           }}
           onPathChange={(_oldPath, newPath) => {
-            setSelectedNotePath(newPath);
+            // Only the selected note follows its file: the renamed note may be one the user already left
+            if (selectedNotePath === _oldPath) setSelectedNotePath(newPath);
             for (const [key, hist] of tabHistoriesRef.current.entries()) {
               hist.stack = hist.stack.map((p) => (p === _oldPath ? newPath : p));
               if (key === _oldPath) {

@@ -11,6 +11,7 @@ import {
 import { ContextMenu } from './menu/ContextMenu';
 import { Dialog } from './Dialog';
 import { getFolderNameValidationError } from '../../shared/domain/names';
+import { announceFolderMoved, announceFolderDeleted, announceNoteMoved } from '../editor/path-events';
 
 export interface FolderTreeProps {
   folders: readonly FolderNode[];
@@ -175,6 +176,7 @@ export const FolderTree: React.FC<FolderTreeProps> = ({
         newPath: targetPath
       });
       if (res.ok) {
+        announceFolderMoved(folder.relPath, targetPath);
         if (selectedFolder === folder.relPath) {
           onSelectFolder(targetPath);
         }
@@ -276,6 +278,7 @@ export const FolderTree: React.FC<FolderTreeProps> = ({
         newPath: newRelPath
       });
       if (res.ok) {
+        announceFolderMoved(folder.relPath, newRelPath);
         setRenamingPath(null);
         setRenameError(null);
         await onRefresh();
@@ -345,6 +348,7 @@ export const FolderTree: React.FC<FolderTreeProps> = ({
     if (window.wrriter?.folder?.delete) {
       const res = await window.wrriter.folder.delete({ path: folder.relPath });
       if (res.ok) {
+        announceFolderDeleted(folder.relPath);
         setDeleteConfirm(null);
         setExpandedPaths((prev) => {
           const next = new Set(prev);
@@ -448,7 +452,8 @@ export const FolderTree: React.FC<FolderTreeProps> = ({
       const newRelPath = targetFolderRel ? `${targetFolderRel}/${folderBaseName}` : folderBaseName;
 
       if (newRelPath !== draggedFolderRel && (window as any).wrriter?.folder?.rename) {
-        await (window as any).wrriter.folder.rename({ oldPath: draggedFolderRel, newPath: newRelPath });
+        const moveRes = await (window as any).wrriter.folder.rename({ oldPath: draggedFolderRel, newPath: newRelPath });
+        if (moveRes?.ok) announceFolderMoved(draggedFolderRel, newRelPath);
         await onRefresh();
       }
       return;
@@ -467,7 +472,8 @@ export const FolderTree: React.FC<FolderTreeProps> = ({
           const noteNewPath = targetFolderRel ? `${targetFolderRel}/${noteFileName}` : noteFileName;
 
           if (noteNewPath !== noteOldPath && (window as any).wrriter?.note?.move) {
-            await (window as any).wrriter.note.move({ oldPath: noteOldPath, newPath: noteNewPath });
+            const moveRes = await (window as any).wrriter.note.move({ oldPath: noteOldPath, newPath: noteNewPath });
+            if (moveRes?.ok) announceNoteMoved(noteOldPath, noteNewPath);
             await onRefresh();
           }
         }

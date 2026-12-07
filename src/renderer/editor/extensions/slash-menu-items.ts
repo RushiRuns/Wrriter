@@ -1,4 +1,5 @@
 import type { Editor } from '@tiptap/core';
+import { encodeAttachmentPath } from '../../../shared/domain/attachments';
 
 export interface SlashMenuItem {
   readonly id: string;
@@ -41,7 +42,7 @@ async function insertPickedImage(
       editor.chain().focus().insertContent([
         {
           type: 'image',
-          attrs: { src: res.value.relativePath, alt: res.value.fileName, alignment: 'center' }
+          attrs: { src: encodeAttachmentPath(res.value.relativePath), alt: res.value.fileName, alignment: 'center' }
         },
         { type: 'paragraph' }
       ]).run();

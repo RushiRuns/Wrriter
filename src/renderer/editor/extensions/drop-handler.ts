@@ -1,16 +1,20 @@
 import { Extension } from '@tiptap/core';
-import { Plugin, PluginKey } from '@tiptap/pm/state';
+import { Plugin, PluginKey, type EditorState, type Transaction } from '@tiptap/pm/state';
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view';
-import type { Node as PMNode } from '@tiptap/pm/model';
+import type { Node as PMNode, Schema } from '@tiptap/pm/model';
 import { markdownToTipTapDoc } from '../markdown-converter';
 import { htmlToCleanMarkdown } from './paste-handler';
 import { parseBrowserImageDrop, parseBrowserLinkDrop } from '../../../shared/domain/drag-drop';
-import { isInlineImageExtension } from '../../../shared/domain/attachments';
+import { encodeAttachmentPath, isInlineImageExtension } from '../../../shared/domain/attachments';
 import { insertWikilink } from './wikilink-suggest';
 import { fileChipAttrsFor } from './file-chip';
+import { toMessage } from '../../../shared/result';
+import type { DropTarget } from '../drop-target';
 
 export interface DropHandlerOptions {
   getActiveNotePath?: (() => string | null) | undefined;
+  /** The note the drop is made in. Without it, what was dropped goes to what the view shows */
+  getDropTarget?: (() => DropTarget | null) | undefined;
   onNotice?: ((message: string) => void) | undefined;
   onRequestLargeFileConfirm?: ((
     fileName: string,
@@ -51,7 +55,7 @@ function dropPlaceholderPlugin(): Plugin<DecorationSet> {
             const el = document.createElement('span');
             el.className = 'wr-drop-placeholder';
             el.contentEditable = 'false';
-            el.textContent = `Copying ${label}\u2026`;
+            el.textContent = `${label}\u2026`;
             return el;
           };
           next = next.add(tr.doc, [Decoration.widget(pos, toDOM, { id, side: -1, key: `drop-${id}` })]);
@@ -191,12 +195,72 @@ export function applyImageBlockInsertion(
   return { tr, insertedPos: placement.pos };
 }
 
+const newDropId = (): string => `drop-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+
+/** Shows a mark at the drop point, which follows the edits made meanwhile. It is never saved. */
+function addDropMark(view: EditorView, id: string, dropPos: number, label: string): void {
+  const placement = calculateImageDropPlacement(view.state.doc, dropPos);
+  const pos =
+    placement.action === 'replaceParagraph'
+      ? placement.pos + 1
+      : placement.action === 'splitParagraph' && placement.splitPos !== undefined
+        ? placement.splitPos
+        : placement.pos;
+  view.dispatch(
+    view.state.tr.setMeta(dropPlaceholderKey, { add: { id, pos, label } }).setMeta('addToHistory', false)
+  );
+}
+
+/**
+ * Takes the mark of a drop away and puts the finished blocks where it was (at the end of the note
+ * if it is gone), as one step for Ctrl+Z.
+ */
+function insertAtDropMark(state: EditorState, id: string, nodes: readonly PMNode[]): Transaction {
+  let tr = state.tr.setMeta(dropPlaceholderKey, { remove: id });
+  const [first, ...rest] = nodes;
+  if (!first) return tr.setMeta('addToHistory', false);
+
+  const where = findDropPlaceholder(state, id) ?? state.doc.content.size;
+  const placement = calculateImageDropPlacement(state.doc, where);
+  const inserted = applyImageBlockInsertion(tr, state.schema, placement, first, state.doc);
+  tr = inserted.tr;
+  let nextPos = inserted.insertedPos + first.nodeSize;
+  for (const node of rest) {
+    tr = tr.insert(nextPos, node);
+    nextPos += node.nodeSize;
+  }
+  return tr.scrollIntoView();
+}
+
+/** The note on screen as the target, for an editor that has only one note */
+const shownViewTarget = (view: EditorView): DropTarget => ({
+  async apply(change) {
+    try {
+      view.dispatch(change(view.state));
+      return true;
+    } catch {
+      return false; // The editor is gone
+    }
+  }
+});
+
+const quoted = (names: readonly string[]): string => names.map((name) => `"${name}"`).join(', ');
+
+/** A web address as a link, or as markdown text where a link cannot be (a code block) */
+function linkText(schema: Schema, label: string, href: string, allowsLink = true): PMNode {
+  const mark = schema.marks['webLink'];
+  return mark && allowsLink
+    ? schema.text(label, [mark.create({ href })])
+    : schema.text(`[${label}](${href})`);
+}
+
 export const DropHandlerExtension = Extension.create<DropHandlerOptions>({
   name: 'dropHandler',
 
   addOptions() {
     return {
       getActiveNotePath: () => null,
+      getDropTarget: undefined,
       onNotice: undefined,
       onRequestLargeFileConfirm: undefined,
       onProgressChange: undefined
@@ -206,6 +270,25 @@ export const DropHandlerExtension = Extension.create<DropHandlerOptions>({
   addProseMirrorPlugins() {
     const options = this.options;
     let dropIndicatorEl: HTMLElement | null = null;
+    const dropTargetFor = (view: EditorView): DropTarget => options.getDropTarget?.() ?? shownViewTarget(view);
+
+    // One question at a time, also when a second drop arrives while the first is still asking
+    let lastQuestion: Promise<unknown> = Promise.resolve();
+    const confirmLargeFile = (name: string, size: number): Promise<boolean> => {
+      const answer = lastQuestion.then(
+        () =>
+          new Promise<boolean>((resolve) => {
+            options.onRequestLargeFileConfirm!(
+              name,
+              Math.round(size / (1024 * 1024)),
+              () => resolve(true),
+              () => resolve(false)
+            );
+          })
+      );
+      lastQuestion = answer;
+      return answer;
+    };
 
     const removeDropIndicator = () => {
       if (dropIndicatorEl) {
@@ -334,139 +417,69 @@ export const DropHandlerExtension = Extension.create<DropHandlerOptions>({
               const imageType = view.state.schema.nodes['image'];
               if (!imageType) return true;
 
-              // Placement rule
-              const placement = calculateImageDropPlacement(view.state.doc, dropPos);
-
-              // Live feedback: show soft placeholder block while file saves
-              const placeholderNode = imageType.create({
-                src: '__wr_placeholder__',
-                alt: 'Saving image...',
-                alignment: 'center'
-              });
-
-              // Initial transaction: inserted into history so Ctrl+Z removes image in one step
-              const insertRes = applyImageBlockInsertion(
-                view.state.tr,
-                view.state.schema,
-                placement,
-                placeholderNode,
-                view.state.doc
-              );
-              view.dispatch(insertRes.tr.scrollIntoView());
+              // A mark shows where the picture will be while it is fetched. It is not part of the
+              // note, so a note saved meanwhile holds no half-finished picture
+              const dropId = newDropId();
+              const target = dropTargetFor(view);
+              const schema = view.state.schema;
+              addDropMark(view, dropId, dropPos, 'Saving image');
 
               void (async () => {
                 let dlRes: any = null;
-
-                if (isBrowserFile && firstFile && firstFile.size > 0) {
-                  // Real file payload present in dataTransfer
-                  try {
-                    const buf = await firstFile.arrayBuffer();
-                    const bytes = new Uint8Array(buf);
+                try {
+                  if (isBrowserFile && firstFile && firstFile.size > 0) {
+                    // Real file payload present in dataTransfer
+                    const bytes = new Uint8Array(await firstFile.arrayBuffer());
                     const saveRes = await (window as any).wrriter?.attachment?.save?.({
                       notePath,
                       fileName: firstFile.name || 'image.png',
                       bytes
                     });
-                    if (saveRes?.ok) {
-                      dlRes = {
-                        ok: true,
-                        value: {
-                          downloaded: true,
-                          fileName: saveRes.value.fileName,
-                          relativePath: saveRes.value.relativePath,
-                          encodedPath: saveRes.value.encodedPath,
-                          isImage: true,
-                          markdown: saveRes.value.markdown
-                        }
-                      };
-                    } else {
-                      dlRes = {
-                        ok: true,
-                        value: {
-                          downloaded: false,
-                          error: saveRes?.error?.message || 'Failed to save dropped file',
-                          reason: saveRes?.error?.message || 'Failed to save dropped file',
-                          hasWebLink: false,
-                          isNonImage: false
-                        }
-                      };
-                    }
-                  } catch (e: any) {
-                    dlRes = {
-                      ok: true,
-                      value: {
-                        downloaded: false,
-                        error: e?.message || 'Failed to read file payload',
-                        reason: e?.message || 'Failed to read file payload',
-                        hasWebLink: false
-                      }
-                    };
-                  }
-                } else if (browserImg?.imageUrl) {
-                  // Download in main process
-                  dlRes = await (window as any).wrriter?.attachment?.downloadImage?.({
-                    notePath,
-                    url: browserImg.imageUrl,
-                    altText: browserImg.altText
-                  });
-                }
-
-                // Locate the placeholder in the document
-                let placeholderPos: number | null = null;
-                view.state.doc.descendants((node, pos) => {
-                  if (node.type.name === 'image' && node.attrs['src'] === '__wr_placeholder__') {
-                    placeholderPos = pos;
-                    return false;
-                  }
-                  return true;
-                });
-
-                if (dlRes?.ok && dlRes.value.downloaded) {
-                  if (placeholderPos !== null) {
-                    const realImageNode = imageType.create({
-                      src: dlRes.value.relativePath,
-                      alt: dlRes.value.fileName || browserImg?.altText || 'image',
-                      alignment: 'center'
+                    dlRes = saveRes?.ok
+                      ? { ok: true, value: { ...saveRes.value, downloaded: true } }
+                      : saveRes;
+                  } else if (browserImg?.imageUrl) {
+                    // Download in main process
+                    dlRes = await (window as any).wrriter?.attachment?.downloadImage?.({
+                      notePath,
+                      url: browserImg.imageUrl,
+                      altText: browserImg.altText
                     });
-
-                    // Swap in image with no layout jump & addToHistory: false so Ctrl+Z is one step!
-                    let tr = view.state.tr.replaceWith(placeholderPos, placeholderPos + 1, realImageNode);
-                    tr.setMeta('addToHistory', false);
-                    view.dispatch(tr);
                   }
-                  return;
+                } catch (e: any) {
+                  dlRes = { ok: false, error: { kind: 'unexpected', message: e?.message || 'Failed to read file payload' } };
                 }
 
-                // Failure handling
-                const outcome = dlRes?.value;
-                const hasWebLink = Boolean(outcome?.hasWebLink && browserImg?.imageUrl && /^https?:\/\//i.test(browserImg.imageUrl));
+                const outcome = dlRes?.ok ? dlRes.value : null;
+                const blocks: PMNode[] = [];
+                let notice = '';
 
-                if (hasWebLink && browserImg) {
+                if (outcome?.downloaded) {
+                  blocks.push(
+                    imageType.create({
+                      src: encodeAttachmentPath(outcome.relativePath),
+                      alt: outcome.fileName || browserImg?.altText || 'image',
+                      alignment: 'center'
+                    })
+                  );
+                } else if (outcome?.hasWebLink && browserImg && /^https?:\/\//i.test(browserImg.imageUrl)) {
                   // An image that cannot be downloaded becomes a link (Features 5). A text link, not an
                   // image: web pictures are never loaded (ADR-W07), so an image node would show broken.
-                  const reason = outcome?.reason || outcome?.error || 'The website blocked the download.';
-                  if (placeholderPos !== null) {
-                    const label = browserImg.altText || 'image';
-                    const linkMarkType = view.state.schema.marks['link'];
-                    const linkNode = linkMarkType
-                      ? view.state.schema.text(label, [linkMarkType.create({ href: browserImg.imageUrl })])
-                      : view.state.schema.text(`[${label}](${browserImg.imageUrl})`);
-                    // The picture is a block, so the link takes its place as a paragraph of its own
-                    const linkParagraph = view.state.schema.nodes['paragraph']!.create(null, linkNode);
-                    let tr = view.state.tr.replaceWith(placeholderPos, placeholderPos + 1, linkParagraph);
-                    tr.setMeta('addToHistory', false);
-                    view.dispatch(tr);
-                  }
-                  options.onNotice?.(`${reason} A link to the image was inserted instead.`);
+                  const label = browserImg.altText || 'image';
+                  blocks.push(schema.nodes['paragraph']!.create(null, linkText(schema, label, browserImg.imageUrl)));
+                  notice = `${outcome.reason || outcome.error || 'The website blocked the download.'} A link to the image was inserted instead.`;
                 } else {
-                  // No web link (non-image or unreadable data URL): remove placeholder & plain notice only
-                  if (placeholderPos !== null) {
-                    let tr = view.state.tr.delete(placeholderPos, placeholderPos + 1);
-                    tr.setMeta('addToHistory', false);
-                    view.dispatch(tr);
-                  }
-                  options.onNotice?.(outcome?.reason || outcome?.error || 'This file is not an image.');
+                  const failure = dlRes && !dlRes.ok && dlRes.error ? toMessage(dlRes.error) : '';
+                  notice = outcome?.reason || outcome?.error || failure || 'This file is not an image.';
                 }
+
+                const placed = await target.apply((state) => insertAtDropMark(state, dropId, blocks));
+                if (!placed && blocks.length > 0) {
+                  notice = outcome?.downloaded
+                    ? `Could not add ${quoted([outcome.fileName])} to its note, which was changed or removed. The picture is in the attachments folder.`
+                    : 'Could not add the picture to its note, which was changed or removed.';
+                }
+                if (notice) options.onNotice?.(notice);
               })();
 
               return true;
@@ -480,30 +493,20 @@ export const DropHandlerExtension = Extension.create<DropHandlerOptions>({
               const dropPos = coords ? coords.pos : view.state.selection.from;
 
               // A mark in the note shows where the files will land. It follows the edits made meanwhile.
-              const dropId = `drop-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
-              const firstPlacement = calculateImageDropPlacement(view.state.doc, dropPos);
-              const markPos =
-                firstPlacement.action === 'replaceParagraph'
-                  ? firstPlacement.pos + 1
-                  : firstPlacement.action === 'splitParagraph' && firstPlacement.splitPos !== undefined
-                    ? firstPlacement.splitPos
-                    : firstPlacement.pos;
+              const dropId = newDropId();
+              const target = dropTargetFor(view);
               const markLabel = files.length === 1 ? files[0]!.name : `${files.length} files`;
-              view.dispatch(
-                view.state.tr
-                  .setMeta(dropPlaceholderKey, { add: { id: dropId, pos: markPos, label: markLabel } })
-                  .setMeta('addToHistory', false)
-              );
-              const removeMark = () => {
-                try {
-                  view.dispatch(view.state.tr.setMeta(dropPlaceholderKey, { remove: dropId }).setMeta('addToHistory', false));
-                } catch {
-                  // The editor is gone
-                }
-              };
+              addDropMark(view, dropId, dropPos, `Copying ${markLabel}`);
+              const removeMark = () => void target.apply((state) => insertAtDropMark(state, dropId, []));
 
               void (async () => {
                 const validFileItems: { file: File; sourcePath: string; isDir: boolean; size: number; name: string }[] = [];
+                const failed: { name: string; reason: string }[] = [];
+                const reportFailed = () => {
+                  if (failed.length === 0) return;
+                  const what = failed.length === 1 ? quoted([failed[0]!.name]) : `${failed.length} files (${quoted(failed.map((f) => f.name))})`;
+                  options.onNotice?.(`Could not add ${what}. ${failed[0]!.reason}`.trim());
+                };
 
                 for (const file of files) {
                   const sourcePath = (window as any).wrriter?.getPathForFile
@@ -511,8 +514,13 @@ export const DropHandlerExtension = Extension.create<DropHandlerOptions>({
                     : (file as any).path || '';
 
                   if (sourcePath && (window as any).wrriter?.attachment?.inspectPath) {
-                    const infoRes = await (window as any).wrriter.attachment.inspectPath({ path: sourcePath });
-                    if (infoRes.ok) {
+                    let infoRes: any = null;
+                    try {
+                      infoRes = await (window as any).wrriter.attachment.inspectPath({ path: sourcePath });
+                    } catch {
+                      // Reported below
+                    }
+                    if (infoRes?.ok) {
                       validFileItems.push({
                         file,
                         sourcePath,
@@ -520,6 +528,8 @@ export const DropHandlerExtension = Extension.create<DropHandlerOptions>({
                         size: infoRes.value.size,
                         name: infoRes.value.name
                       });
+                    } else {
+                      failed.push({ name: file.name, reason: infoRes?.error ? toMessage(infoRes.error) : 'The file could not be read.' });
                     }
                   } else {
                     validFileItems.push({
@@ -541,12 +551,9 @@ export const DropHandlerExtension = Extension.create<DropHandlerOptions>({
                 const nonDirItems = validFileItems.filter((item) => !item.isDir);
                 if (nonDirItems.length === 0) {
                   removeMark();
+                  reportFailed();
                   return;
                 }
-
-                // Check for file over 500 MB (confirmation dialog)
-                const FIVE_HUNDRED_MB = 500 * 1024 * 1024;
-                const largeItem = nonDirItems.find((item) => item.size > FIVE_HUNDRED_MB);
 
                 const processFiles = async (itemsToSave: typeof nonDirItems) => {
                   const nodesToInsert: any[] = [];
@@ -603,26 +610,28 @@ export const DropHandlerExtension = Extension.create<DropHandlerOptions>({
 
                       try {
                         let saved: any = null;
+                        let saveRes: any = null;
                         if (item.sourcePath && api?.saveDroppedFile) {
-                          const saveRes = await api.saveDroppedFile({
+                          saveRes = await api.saveDroppedFile({
                             notePath,
                             sourcePath: item.sourcePath,
                             jobId: currentJobId
                           });
-                          if (saveRes.ok) {
-                            saved = saveRes.value;
-                          }
                         } else {
                           const buf = await item.file.arrayBuffer();
                           const bytes = new Uint8Array(buf);
-                          const saveRes = await api?.save?.({
+                          saveRes = await api?.save?.({
                             notePath,
                             fileName: item.name,
                             bytes
                           });
-                          if (saveRes?.ok) {
-                            saved = saveRes.value;
-                          }
+                        }
+
+                        if (saveRes?.ok) {
+                          saved = saveRes.value;
+                        } else if (!isAborted) {
+                          // A copy the user stopped is not a failure
+                          failed.push({ name: item.name, reason: saveRes?.error ? toMessage(saveRes.error) : 'The file could not be copied.' });
                         }
 
                         if (saved) {
@@ -632,7 +641,7 @@ export const DropHandlerExtension = Extension.create<DropHandlerOptions>({
                             if (imageType) {
                               nodesToInsert.push(
                                 imageType.create({
-                                  src: saved.relativePath,
+                                  src: encodeAttachmentPath(saved.relativePath),
                                   alt: saved.fileName,
                                   alignment: 'center'
                                 })
@@ -642,13 +651,15 @@ export const DropHandlerExtension = Extension.create<DropHandlerOptions>({
                             const fchipType = view.state.schema.nodes['fileChip'];
                             if (fchipType) {
                               nodesToInsert.push(
-                                fchipType.create(fileChipAttrsFor(saved))
+                                fchipType.create(
+                                  fileChipAttrsFor({ ...saved, relativePath: encodeAttachmentPath(saved.relativePath) })
+                                )
                               );
                             }
                           }
                         }
-                      } catch {
-                        // Skip failed item
+                      } catch (e: any) {
+                        if (!isAborted) failed.push({ name: item.name, reason: e?.message || 'The file could not be read.' });
                       } finally {
                         if (!isAborted && showProgress) {
                           options.onProgressChange?.({
@@ -664,48 +675,33 @@ export const DropHandlerExtension = Extension.create<DropHandlerOptions>({
                     options.onProgressChange?.(null);
                   }
 
-                  // Every file that was copied is inserted, one step for Ctrl+Z, where the mark of the drop is now
-                  try {
-                    let tr = view.state.tr.setMeta(dropPlaceholderKey, { remove: dropId });
-                    if (nodesToInsert.length > 0) {
-                      const where = findDropPlaceholder(view.state, dropId) ?? view.state.selection.from;
-                      const placement = calculateImageDropPlacement(view.state.doc, where);
-                      const first = applyImageBlockInsertion(tr, view.state.schema, placement, nodesToInsert[0], view.state.doc);
-                      tr = first.tr;
-                      let nextPos = first.insertedPos + nodesToInsert[0].nodeSize;
-                      for (const node of nodesToInsert.slice(1)) {
-                        tr = tr.insert(nextPos, node);
-                        nextPos += node.nodeSize;
-                      }
-                      tr = tr.scrollIntoView();
-                    } else {
-                      tr = tr.setMeta('addToHistory', false);
-                    }
-                    view.dispatch(tr);
-                  } catch {
-                    // The editor is gone (the note was closed while the files copied)
+                  // Every file that was copied is inserted into the note it was dropped on
+                  const placed = await target.apply((state) => insertAtDropMark(state, dropId, nodesToInsert));
+                  reportFailed();
+                  if (!placed && nodesToInsert.length > 0) {
+                    const names = nodesToInsert.map((n) => (n.attrs['name'] || n.attrs['alt']) as string);
+                    options.onNotice?.(
+                      `Could not add ${quoted(names)} to the note, which was changed or removed. The files are in the attachments folder.`
+                    );
                   }
                 };
 
-                if (largeItem && options.onRequestLargeFileConfirm) {
-                  const sizeMb = Math.round(largeItem.size / (1024 * 1024));
-                  options.onRequestLargeFileConfirm(
-                    largeItem.name,
-                    sizeMb,
-                    () => {
-                      void processFiles(nonDirItems);
-                    },
-                    () => {
-                      const remaining = nonDirItems.filter((i) => i !== largeItem);
-                      if (remaining.length > 0) {
-                        void processFiles(remaining);
-                      } else {
-                        removeMark();
-                      }
-                    }
-                  );
+                // Every file over 500 MB is asked about, one after another
+                const FIVE_HUNDRED_MB = 500 * 1024 * 1024;
+                const approved: typeof nonDirItems = [];
+                for (const item of nonDirItems) {
+                  if (item.size <= FIVE_HUNDRED_MB || !options.onRequestLargeFileConfirm) {
+                    approved.push(item);
+                  } else if (await confirmLargeFile(item.name, item.size)) {
+                    approved.push(item);
+                  }
+                }
+
+                if (approved.length > 0) {
+                  await processFiles(approved);
                 } else {
-                  void processFiles(nonDirItems);
+                  removeMark();
+                  reportFailed();
                 }
               })();
 
@@ -720,14 +716,13 @@ export const DropHandlerExtension = Extension.create<DropHandlerOptions>({
               const dropPos = coords ? coords.pos : view.state.selection.from;
 
               const title = browserLink.title || browserLink.url;
-              const linkMarkType = view.state.schema.marks['link'];
-              if (linkMarkType) {
-                const linkMark = linkMarkType.create({ href: browserLink.url });
-                const textNode = view.state.schema.text(title, [linkMark]);
-                view.dispatch(view.state.tr.insert(dropPos, textNode).scrollIntoView());
-              } else {
-                view.dispatch(view.state.tr.insertText(`[${title}](${browserLink.url})`, dropPos).scrollIntoView());
-              }
+              const { schema, doc } = view.state;
+              const mark = schema.marks['webLink'];
+              const $drop = doc.resolve(dropPos);
+              const allowsLink = !$drop.parent.isTextblock || (mark ? $drop.parent.type.allowsMarkType(mark) : false);
+              view.dispatch(
+                view.state.tr.insert(dropPos, linkText(schema, title, browserLink.url, allowsLink)).scrollIntoView()
+              );
               return true;
             }
 

@@ -1,4 +1,18 @@
 import { sanitizeFileName } from './names';
+import {
+  LINK_DESTINATION,
+  LINK_LABEL,
+  splitDestination,
+  unescapeLinkLabel
+} from '../markdown/link-patterns';
+
+/** ![alt](address), the address in group 1 */
+const IMAGE_PATTERN = `!\\[${LINK_LABEL}\\]\\((${LINK_DESTINATION})\\)`;
+const IMAGE_ONLY_LINE = new RegExp(`^${IMAGE_PATTERN}$`);
+const IMAGES = new RegExp(IMAGE_PATTERN, 'g');
+/** [label](address), the label in group 1 */
+const LINKS = new RegExp(`\\[(${LINK_LABEL})\\]\\(${LINK_DESTINATION}\\)`, 'g');
+const linkText = (_match: string, label: string): string => unescapeLinkLabel(label);
 
 /**
  * Extracts a note title from its first line:
@@ -14,6 +28,77 @@ export function extractTitleFromFirstLine(firstLine: string | undefined): string
     return match[1].trim();
   }
   return trimmed;
+}
+
+/** A horizontal rule written as three or more dashes, asterisks or underscores */
+export function isSeparatorLine(line: string): boolean {
+  return /^(?:-{3,}|\*{3,}|_{3,})$/.test(line.trim());
+}
+
+/** A line that holds only an image: it is a picture, not a title */
+function isImageOnlyLine(line: string): boolean {
+  return IMAGE_ONLY_LINE.test(line) ||/^!\[\[[^\]]+\]\]$/.test(line);
+}
+
+/** Lines the title and the preview both pass over */
+function isSkippedTitleLine(line: string): boolean {
+  return !line || isSeparatorLine(line) || isImageOnlyLine(line) || /^#{1,6}\s*$/.test(line);
+}
+
+/**
+ * Index of the line that is the note's title: the first line that is not empty, a separator,
+ * an image on its own, or an empty heading. -1 when there is none. The title and the preview
+ * both use this, so they never disagree about which line is the title.
+ */
+export function findTitleLineIndex(lines: readonly string[]): number {
+  for (let i = 0; i < lines.length; i++) {
+    if (!isSkippedTitleLine((lines[i] ?? '').trim())) return i;
+  }
+  return -1;
+}
+
+/** The text of a markdown line as it reads in the editor: block markers and inline marks removed */
+export function cleanTitleText(line: string): string {
+  return line
+    .trim()
+    .replace(/^(?:>\s*|#{1,6}\s*|[-*+]\s+(?:\[[ xX]\]\s*)?|\d+[.)]\s+)+/, '')
+    .replace(/^\[![^\]]+\][+-]?\s*/, '')
+    .replace(IMAGES, '')
+    .replace(/!\[\[[^\]]+\]\]/g, '')
+    .replace(/<[^>]+>/g, '')
+    .replace(/\[\[(?:[^|\]]*\|)?([^\]]+)\]\]/g, '$1')
+    .replace(LINKS, linkText)
+    .replace(/\*\*([^*]+)\*\*/g, '$1')
+    .replace(/\*([^*]+)\*/g, '$1')
+    .replace(/~~([^~]+)~~/g, '$1')
+    .replace(/__([^_]+)__/g, '$1')
+    .replace(/_([^_]+)_/g, '$1')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/**
+ * The title of a note from its markdown body (without the properties block). It is the same text
+ * the editor shows in the first line of the note: separators and lone images are passed over, and
+ * heading, list and quote markers and bold, italic and link marks are removed.
+ */
+export function extractTitleFromBody(body: string | undefined): string {
+  if (!body) return '';
+  const lines = body.split(/\r?\n/);
+  const at = findTitleLineIndex(lines);
+  if (at < 0) return '';
+  const first = (lines[at] ?? '').trim();
+  if (/^(?:```|~~~)/.test(first)) {
+    // A note that starts with a code block takes the first line of the code
+    for (let i = at + 1; i < lines.length; i++) {
+      const inner = (lines[i] ?? '').trim();
+      if (/^(?:```|~~~)/.test(inner)) break;
+      if (inner) return inner;
+    }
+    return '';
+  }
+  return cleanTitleText(first);
 }
 
 /**
@@ -109,7 +194,7 @@ export function extractNotePreviewAndImage(markdown: string | undefined): NotePr
   let imageSrc: string | undefined = undefined;
 
   // Check markdown image: ![alt](src) or ![alt|400|center](src)
-  const mdImgRegex = /!\[[^\]]*\]\(([^)\s]+)(?:\s+["'][^"']*["'])?\)/g;
+  const mdImgRegex = new RegExp(IMAGE_PATTERN, 'g');
   const mdMatch = mdImgRegex.exec(content);
 
   // Check HTML image: <img ... src="..." ...>
@@ -121,7 +206,7 @@ export function extractNotePreviewAndImage(markdown: string | undefined): NotePr
   const wikiMatch = wikiImgRegex.exec(content);
 
   const candidates: { index: number; src: string }[] = [];
-  if (mdMatch && mdMatch[1]) candidates.push({ index: mdMatch.index, src: mdMatch[1].trim() });
+  if (mdMatch && mdMatch[1]) candidates.push({ index: mdMatch.index, src: splitDestination(mdMatch[1]).href });
   if (htmlMatch && htmlMatch[1]) candidates.push({ index: htmlMatch.index, src: htmlMatch[1].trim() });
   if (wikiMatch && wikiMatch[1]) candidates.push({ index: wikiMatch.index, src: wikiMatch[1].trim() });
 
@@ -132,16 +217,13 @@ export function extractNotePreviewAndImage(markdown: string | undefined): NotePr
 
   // 3. Extract preview text by skipping the first non-empty line (the title)
   const lines = content.split(/\r?\n/).map((l) => l.trim());
-  let titleFound = false;
+  // The title line (see findTitleLineIndex) and anything before it are not part of the preview
+  const titleAt = findTitleLineIndex(lines);
   let preview = '';
 
-  for (const line of lines) {
+  for (const [lineIndex, line] of lines.entries()) {
+    if (titleAt < 0 || lineIndex <= titleAt) continue;
     if (!line) continue;
-    if (!titleFound) {
-      // First non-empty line is the title, skip it
-      titleFound = true;
-      continue;
-    }
 
     // Skip pure horizontal rules and empty headings
     if (/^(?:---|\*\*\*|___)$/.test(line)) continue;
@@ -154,11 +236,11 @@ export function extractNotePreviewAndImage(markdown: string | undefined): NotePr
       .replace(/^[-*+]\s+/, '')
       .replace(/^\d+\.\s+/, '')
       .replace(/^-\s*\[[ xX]\]\s*/, '')
-      .replace(/!\[[^\]]*\]\([^)]+\)/g, '')
+      .replace(IMAGES, '')
       .replace(/!\[\[[^\]]+\]\]/g, '')
       .replace(/<img[^>]*>/gi, '')
       .replace(/\[\[(?:[^|\]]*\|)?([^\]]+)\]\]/g, '$1')
-      .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+      .replace(LINKS, linkText)
       .replace(/\*\*([^*]+)\*\*/g, '$1')
       .replace(/\*([^*]+)\*/g, '$1')
       .replace(/~~([^~]+)~~/g, '$1')

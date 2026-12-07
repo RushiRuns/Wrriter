@@ -2,6 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { SafeWriter } from './safe-writer';
 import { AttachmentService } from './attachment-service';
+import { claimNewFile, decodeImportedText, vaultContentTest } from './import-files';
 import { Result, ok, err } from '../../shared/result';
 import { IdGenerator, SystemIdGenerator } from '../../shared/id-generator';
 import { parseFrontmatter, updateFrontmatter, formatCreatedDate } from '../../shared/domain/frontmatter';
@@ -53,6 +54,10 @@ interface ActiveJob {
   notesCount: number;
   otherFilesCount: number;
   renamedCount: number;
+  /** Notes that were not UTF-8 and were converted to it */
+  convertedCount: number;
+  /** Notes that could not be read as text and were copied byte for byte */
+  unreadableCount: number;
   currentFile: string;
 }
 
@@ -64,7 +69,9 @@ export function formatImportSummary(
   notesCount: number,
   otherFilesCount: number,
   renamedCount: number,
-  cancelled = false
+  cancelled = false,
+  convertedCount = 0,
+  unreadableCount = 0
 ): string {
   const parts: string[] = [];
 
@@ -84,10 +91,16 @@ export function formatImportSummary(
       ? `, ${renamedCount.toLocaleString()} renamed because the name already existed`
       : '';
 
+  const encodingText =
+    (convertedCount > 0 ? `, ${convertedCount.toLocaleString()} converted to UTF-8` : '') +
+    (unreadableCount > 0
+      ? `, ${unreadableCount.toLocaleString()} copied unchanged because the text could not be read`
+      : '');
+
   if (cancelled) {
-    return `Import cancelled. Imported ${itemsText}${renameText}`;
+    return `Import cancelled. Imported ${itemsText}${renameText}${encodingText}`;
   }
-  return `Imported ${itemsText}${renameText}`;
+  return `Imported ${itemsText}${renameText}${encodingText}`;
 }
 
 export class ImportService {
@@ -102,6 +115,8 @@ export class ImportService {
   private readonly attachmentService: AttachmentService;
   /** Notes that hold a dropped file are made one at a time, so two files cannot pick the same note name */
   private noteQueue: Promise<unknown> = Promise.resolve();
+  /** Names (full paths, lower case) that a running import has planned and may not have written yet */
+  private readonly reservedPaths = new Set<string>();
 
   private readonly activeJobs = new Map<string, ActiveJob>();
   private readonly progressListeners: ((progress: ImportProgressEvent) => void)[] = [];
@@ -260,17 +275,13 @@ export class ImportService {
 
     // 1. Collect all files to import recursively
     const collectedItems: CollectedImportItem[] = [];
+    // Prevent importing vault into itself, also when a source folder holds the vault
+    const isVaultContent = await vaultContentTest(vaultRoot);
     for (const src of sourcePaths) {
       if (!src || !fs.existsSync(src)) continue;
+      if (await isVaultContent(src)) continue;
 
-      // Prevent importing vault into itself
-      const resolvedSrc = path.resolve(src).toLowerCase();
-      const resolvedVault = path.resolve(vaultRoot).toLowerCase();
-      if (resolvedSrc === resolvedVault || resolvedSrc.startsWith(resolvedVault + path.sep)) {
-        continue;
-      }
-
-      await this.collectSourceItem(src, cleanTargetFolder, collectedItems, true);
+      await this.collectSourceItem(src, cleanTargetFolder, collectedItems, isVaultContent, true);
     }
 
     if (collectedItems.length === 0) {
@@ -298,6 +309,8 @@ export class ImportService {
       notesCount: 0,
       otherFilesCount: 0,
       renamedCount: 0,
+      convertedCount: 0,
+      unreadableCount: 0,
       currentFile: plannedItems[0]?.originalName ?? ''
     };
     this.activeJobs.set(jobId, activeJob);
@@ -351,12 +364,19 @@ export class ImportService {
     const workers = Array.from({ length: workerCount }, () => worker());
     await Promise.all(workers);
 
+    // What was planned is on disk now (or never will be), so the names need no holding
+    for (const item of plannedItems) {
+      if (item.destRelPath) this.reservedPaths.delete(this.reservationKey(vaultRoot, item.destRelPath));
+    }
+
     // 5. Final summary
     const summary = formatImportSummary(
       activeJob.notesCount,
       activeJob.otherFilesCount,
       activeJob.renamedCount,
-      activeJob.isCancelled
+      activeJob.isCancelled,
+      activeJob.convertedCount,
+      activeJob.unreadableCount
     );
 
     const resultSummary: ImportResultSummary = {
@@ -377,6 +397,7 @@ export class ImportService {
     sourcePath: string,
     targetRelDir: string,
     outList: CollectedImportItem[],
+    isVaultContent: (p: string) => Promise<boolean>,
     isDropped = false
   ): Promise<void> {
     const stat = await fs.promises.stat(sourcePath);
@@ -406,7 +427,9 @@ export class ImportService {
 
         const entryPath = path.join(sourcePath, entry.name);
         if (entry.isDirectory()) {
-          await this.collectSourceItem(entryPath, nextTargetDir, outList);
+          // The vault itself, found inside the source folder, is left out
+          if (await isVaultContent(entryPath)) continue;
+          await this.collectSourceItem(entryPath, nextTargetDir, outList, isVaultContent);
         } else if (entry.isFile()) {
           const isMarkdown = /\.md$/i.test(entry.name);
           outList.push({
@@ -424,43 +447,38 @@ export class ImportService {
     vaultRoot: string,
     items: readonly CollectedImportItem[]
   ): PlannedImportItem[] {
-    const planned: PlannedImportItem[] = [];
-    const reservedRelPaths = new Set<string>();
-
-    for (const item of items) {
-      // A file that becomes a note gets its note name when it is made (one at a time)
+    return items.map((item) => {
+      // A file that becomes a note gets its note name when it is made (one at a time), and it
+      // passes over every name reserved here
       if (item.asNote) {
-        planned.push({ ...item, destRelPath: '', wasRenamed: false });
-        continue;
+        return { ...item, destRelPath: '', wasRenamed: false };
       }
 
-      const ext = path.extname(item.originalName);
-      const titleOrBase = path.basename(item.originalName, ext);
+      const destRelPath = this.reserveDestination(vaultRoot, item);
+      const wasRenamed = path.posix.basename(destRelPath) !== item.originalName;
+      return { ...item, destRelPath, wasRenamed };
+    });
+  }
 
-      let candidate = item.originalName;
-      let destRelPath = item.targetRelDir ? `${item.targetRelDir}/${candidate}` : candidate;
-      let clashIndex = 2;
-      let wasRenamed = false;
+  private reservationKey(vaultRoot: string, relPath: string): string {
+    return path.resolve(vaultRoot, relPath).toLowerCase();
+  }
 
-      while (
-        fs.existsSync(path.join(vaultRoot, destRelPath)) ||
-        reservedRelPaths.has(destRelPath.toLowerCase())
-      ) {
-        candidate = formatClashName(titleOrBase, clashIndex, ext);
-        destRelPath = item.targetRelDir ? `${item.targetRelDir}/${candidate}` : candidate;
-        clashIndex++;
-        wasRenamed = true;
+  /** The first of the file's name and its numbered forms that is neither on disk nor reserved */
+  private reserveDestination(vaultRoot: string, item: CollectedImportItem): string {
+    const ext = path.extname(item.originalName);
+    const titleOrBase = path.basename(item.originalName, ext);
+
+    let candidate = item.originalName;
+    for (let clashIndex = 2; ; clashIndex++) {
+      const destRelPath = item.targetRelDir ? `${item.targetRelDir}/${candidate}` : candidate;
+      const key = this.reservationKey(vaultRoot, destRelPath);
+      if (!this.reservedPaths.has(key) && !fs.existsSync(path.join(vaultRoot, destRelPath))) {
+        this.reservedPaths.add(key);
+        return destRelPath;
       }
-
-      reservedRelPaths.add(destRelPath.toLowerCase());
-      planned.push({
-        ...item,
-        destRelPath,
-        wasRenamed
-      });
+      candidate = formatClashName(titleOrBase, clashIndex, ext);
     }
-
-    return planned;
   }
 
   private async processItem(
@@ -485,45 +503,51 @@ export class ImportService {
     const tempPath = path.join(fullDestDir, tempFileName);
 
     try {
+      let encoding: 'utf8' | 'converted' | 'unreadable' = 'utf8';
+
       if (item.isMarkdown) {
-        // Markdown note: copy with original text, adding created: only if missing
-        const sourceText = await fs.promises.readFile(item.sourcePath, 'utf8');
-        const parsed = parseFrontmatter(sourceText);
-        let finalText = sourceText;
+        const decoded = decodeImportedText(await fs.promises.readFile(item.sourcePath));
+        encoding = decoded.kind;
 
-        if (!parsed.created && !parsed.isBroken) {
-          const createdDate =
-            stat.birthtime && stat.birthtime.getTime() > 0
-              ? stat.birthtime
-              : stat.ctime && stat.ctime.getTime() > 0
-              ? stat.ctime
-              : stat.mtime;
+        if (decoded.kind === 'unreadable') {
+          await fs.promises.copyFile(item.sourcePath, tempPath);
+        } else {
+          // Markdown note: copy with original text, adding created: only if missing
+          const sourceText = decoded.text;
+          const parsed = parseFrontmatter(sourceText);
+          let finalText = sourceText;
 
-          finalText = updateFrontmatter(sourceText, {
-            created: formatCreatedDate(createdDate)
-          });
+          if (!parsed.created && !parsed.isBroken) {
+            const createdDate =
+              stat.birthtime && stat.birthtime.getTime() > 0
+                ? stat.birthtime
+                : stat.ctime && stat.ctime.getTime() > 0
+                ? stat.ctime
+                : stat.mtime;
+
+            finalText = updateFrontmatter(sourceText, {
+              created: formatCreatedDate(createdDate)
+            });
+          }
+
+          await fs.promises.writeFile(tempPath, finalText, 'utf8');
         }
-
-        await fs.promises.writeFile(tempPath, finalText, 'utf8');
-        if (job.isCancelled) return;
-
-        await this.atomicRenameWithRetry(tempPath, fullDestPath, 3);
-        job.notesCount++;
       } else {
         // Non-markdown file: copied alongside in the exact same structure
         await fs.promises.copyFile(item.sourcePath, tempPath);
-        if (job.isCancelled) return;
-
-        await this.atomicRenameWithRetry(tempPath, fullDestPath, 3);
-        job.otherFilesCount++;
       }
+      if (job.isCancelled) return;
+
+      const landed = await this.moveToNewName(vaultRoot, item, tempPath);
 
       // Preserve the original modified time
-      await fs.promises.utimes(fullDestPath, stat.atime, stat.mtime);
+      await fs.promises.utimes(landed.fullPath, stat.atime, stat.mtime);
 
-      if (item.wasRenamed) {
-        job.renamedCount++;
-      }
+      if (item.isMarkdown) job.notesCount++;
+      else job.otherFilesCount++;
+      if (item.wasRenamed || landed.renamed) job.renamedCount++;
+      if (encoding === 'converted') job.convertedCount++;
+      if (encoding === 'unreadable') job.unreadableCount++;
     } finally {
       // Clean up temporary file if left behind (e.g. if cancelled before rename)
       if (fs.existsSync(tempPath)) {
@@ -535,6 +559,39 @@ export class ImportService {
   }
 
   /**
+   * Gives the finished temporary file its planned name, never writing over anything: a file made
+   * there while the import ran keeps its name, and the import takes the next free one.
+   */
+  private async moveToNewName(
+    vaultRoot: string,
+    item: PlannedImportItem,
+    tempPath: string
+  ): Promise<{ fullPath: string; renamed: boolean }> {
+    let destRelPath = item.destRelPath;
+    let renamed = false;
+    const extraNames: string[] = [];
+
+    try {
+      while (!(await claimNewFile(path.join(vaultRoot, destRelPath)))) {
+        destRelPath = this.reserveDestination(vaultRoot, item);
+        extraNames.push(destRelPath);
+        renamed = true;
+      }
+
+      const fullPath = path.join(vaultRoot, destRelPath);
+      try {
+        await this.atomicRenameWithRetry(tempPath, fullPath, 3);
+      } catch (error) {
+        await fs.promises.rm(fullPath, { force: true }).catch(() => {});
+        throw error;
+      }
+      return { fullPath, renamed };
+    } finally {
+      for (const name of extraNames) this.reservedPaths.delete(this.reservationKey(vaultRoot, name));
+    }
+  }
+
+  /**
    * A file dropped by itself that is not a note: the file is saved in attachments/ and a new note,
    * named and titled with the file name, holds it. Wrriter lists only notes, so a loose copy would
    * not be seen. Counts as a note, and as renamed if the note name had to be numbered.
@@ -542,7 +599,9 @@ export class ImportService {
   private async importFileAsNote(vaultRoot: string, item: PlannedImportItem, job: ActiveJob): Promise<void> {
     const run = this.noteQueue.then(async () => {
       if (job.isCancelled) return;
-      const res = await this.attachmentService.importFileAsNote(vaultRoot, item.targetRelDir, item.sourcePath);
+      const res = await this.attachmentService.importFileAsNote(vaultRoot, item.targetRelDir, item.sourcePath, {
+        isNameTaken: (fullPath) => this.reservedPaths.has(path.resolve(fullPath).toLowerCase())
+      });
       if (!res.ok) {
         throw new Error(`Could not make a note for ${item.originalName}: ${JSON.stringify(res.error)}`);
       }

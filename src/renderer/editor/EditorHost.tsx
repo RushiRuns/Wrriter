@@ -31,11 +31,20 @@ import { MarkdownShortcutsExtension } from './extensions/markdown-shortcuts';
 import { PasteHandlerExtension } from './extensions/paste-handler';
 import { DropHandlerExtension } from './extensions/drop-handler';
 import { attachmentNotePath } from './quick-capture';
+import { createNoteDropTarget, type DropTargetHost } from './drop-target';
 import { FindReplaceExtension, findReplacePluginKey } from './extensions/find-replace-extension';
 import { HeadingFoldingExtension, headingFoldingPluginKey } from './extensions/heading-folding';
 import { KeyboardMoveExtension, moveBlockUnderCaret } from './extensions/keyboard-move';
 import { BlockHandlesExtension } from './extensions/block-handles';
 import { BlockDragExtension } from './extensions/block-drag';
+import {
+  PATH_MOVED_EVENT,
+  FOLDER_DELETED_EVENT,
+  remapMovedPath,
+  isInsideDeletedFolder,
+  type PathMovedDetail,
+  type FolderDeletedDetail
+} from './path-events';
 import { SlashMenuExtension, type SlashMenuState } from './extensions/slash-menu';
 import { SLASH_MENU_ITEMS } from './extensions/slash-menu-items';
 import { FloatingToolbarExtension, type FloatingToolbarState } from './extensions/floating-toolbar';
@@ -73,11 +82,12 @@ import { parseTagsInput } from '../../shared/domain/tags';
 import { createMissingLinkDecorator } from './link-targets';
 import { planTabOpen, moveToIndex } from './tab-navigation';
 import { WikilinkSuggestExtension, type WikilinkSuggestState } from './extensions/wikilink-suggest';
+import { extractTitleFromDoc } from './note-title';
 import { PropertiesLineExtension, propertiesLinePluginKey } from './extensions/properties-line';
 import { Dialog } from '../components/Dialog';
 import type { BacklinkRecord } from '../../shared/ipc/contracts';
 import {
-  extractTitleFromFirstLine,
+  extractTitleFromBody,
   shouldRenameFileOnLeave,
   deriveFileNameFromTitle,
   extractNotePreviewAndImage
@@ -189,6 +199,15 @@ export function createFreshNoteState(current: EditorState, docJson: Record<strin
  * - If the closed tab was the last tab on the right, switch to the tab to its left.
  * - If no tabs remain, returns null.
  */
+/** The tab map with some keys renamed, every tab keeping its place in the order. */
+export function rekeyTabMap<T>(tabs: ReadonlyMap<string, T>, renames: ReadonlyMap<string, string>): Map<string, T> {
+  const next = new Map<string, T>();
+  for (const [path, tab] of tabs) {
+    next.set(renames.get(path) ?? path, tab);
+  }
+  return next;
+}
+
 export function getNextActiveTabAfterClose(
   closedIndex: number,
   remainingTabPaths: readonly string[]
@@ -201,7 +220,7 @@ export function getNextActiveTabAfterClose(
 }
 
 export interface TabSession {
-  readonly path: string;
+  path: string;
   /** True for a tab restored after a restart whose note has not been opened yet: only its place in the strip exists */
   isStub?: boolean;
   title: string;
@@ -213,6 +232,8 @@ export interface TabSession {
   initialFileName: string;
   initialTitle: string;
   isManualRenamed?: boolean;
+  /** Set when the note's file went away with its folder: a save still pending for it must not bring the file back */
+  isRemoved?: boolean;
   findBarState?: FindBarState;
   dateLine?: string;
   tags?: readonly string[];
@@ -304,6 +325,10 @@ export const EditorHost: React.FC<EditorHostProps> = ({
   const tabsRef = useRef<Map<string, TabSession>>(new Map());
   const activePathRef = useRef<string | null>(activeNotePath);
   activePathRef.current = activeNotePath;
+  // The note the editor view really shows. It follows activeNotePath only once the switch effect
+  // has put the new note into the view, so a key typed while a switch is still saving the old
+  // note is stored with the old note.
+  const shownPathRef = useRef<string | null>(activeNotePath);
 
   const [activeTabPath, setActiveTabPath] = useState<string | null>(activeNotePath);
   const [tabsList, setTabsList] = useState<readonly TabSession[]>([]);
@@ -452,6 +477,19 @@ export const EditorHost: React.FC<EditorHostProps> = ({
 
   // Retries failed saves (1 s, 2 s, 4 s ... up to 30 s) for as long as the text is unsaved
   const saveTabSessionRef = useRef<(tab: TabSession) => Promise<boolean>>(async () => true);
+
+  // How a finished drop reaches the note it was made in (it reads refs only, so it never goes stale)
+  const dropTargetHost: DropTargetHost<TabSession> = {
+    openNotes: () => tabsRef.current.values(),
+    shownNote: () => tabsRef.current.get(shownPathRef.current ?? ''),
+    view: () => editorRef.current?.view ?? null,
+    stateFromText: (text) => createFreshNoteState(editorRef.current!.state, markdownToTipTapDoc(text) as any),
+    readNote: async (path) => {
+      const res = await window.wrriter?.note?.read?.({ path });
+      return res?.ok ? res.value.text : null;
+    },
+    save: (note) => saveTabSessionRef.current(note)
+  };
   const retrySchedulerRef = useRef<SaveRetryScheduler<TabSession> | null>(null);
   if (retrySchedulerRef.current === null) {
     retrySchedulerRef.current = new SaveRetryScheduler<TabSession>((tab) => {
@@ -499,7 +537,7 @@ export const EditorHost: React.FC<EditorHostProps> = ({
 
   const performSave = useCallback(
     async (tab: TabSession): Promise<boolean> => {
-      if (!tab.editorState) return true;
+      if (!tab.editorState || tab.isRemoved) return true;
       const versionSaved = tab.editVersion ?? 0;
 
       // Quick capture mode: write to Inbox/ on first content; skip write if empty
@@ -535,6 +573,7 @@ export const EditorHost: React.FC<EditorHostProps> = ({
               tabsRef.current.delete(oldPath);
               tabsRef.current.set(newPath, updatedTab);
               activePathRef.current = newPath;
+              shownPathRef.current = newPath;
               setActiveTabPath(newPath);
               onPathChangeRef.current?.(oldPath, newPath);
               onTitleChangeRef.current?.(res.value.title);
@@ -585,7 +624,8 @@ export const EditorHost: React.FC<EditorHostProps> = ({
           tab.lastSavedText = plan.text;
           if (res.value.modified) {
             tab.dateLine = formatNoteDate(res.value.modified);
-            setActiveDateLine(tab.dateLine);
+            // The date on screen belongs to the note on screen, which may be another one
+            if (tabsRef.current.get(shownPathRef.current ?? '') === tab) setActiveDateLine(tab.dateLine);
           }
           markSaved(tab, versionSaved);
           const summary = extractNotePreviewAndImage(plan.text);
@@ -648,7 +688,7 @@ export const EditorHost: React.FC<EditorHostProps> = ({
   // What the file chip menu does (open, show in File Explorer, copy, remove). The command palette
   // runs the same code on the file chip that is selected in the note.
   const runFileChipAction = (action: 'open' | 'show' | 'copy' | 'remove', chip: FileChipTarget): void => {
-    const notePath = attachmentNotePath(activePathRef.current, isQuickCapture);
+    const notePath = attachmentNotePath(shownPathRef.current, isQuickCapture);
     if (action === 'open') {
       void window.wrriter?.attachment?.open?.({ notePath, path: chip.path });
     } else if (action === 'show') {
@@ -756,8 +796,7 @@ export const EditorHost: React.FC<EditorHostProps> = ({
       // The top of a note with broken frontmatter is the frontmatter, not a title
       if (tab.isBrokenFrontmatter) return tab.path;
 
-      const firstLine = tab.editorState.doc.firstChild?.textContent ?? '';
-      const newTitle = extractTitleFromFirstLine(firstLine);
+      const newTitle = extractTitleFromDoc(tab.editorState.doc);
 
       if (
         shouldRenameFileOnLeave({
@@ -779,17 +818,17 @@ export const EditorHost: React.FC<EditorHostProps> = ({
 
           if (res.ok) {
             const oldPath = tab.path;
-            tabsRef.current.delete(oldPath);
-            const updatedTab: TabSession = {
-              ...tab,
-              path: newPath,
-              title: newTitle,
-              initialFileName: newFileName,
-              initialTitle: newTitle
-            };
-            tabsRef.current.set(newPath, updatedTab);
+            // The same tab object keeps going under its new path, in the same place in the strip:
+            // a save timer that still holds it must write to the new path, not bring the old file back.
+            tab.path = newPath;
+            tab.title = newTitle;
+            tab.initialFileName = newFileName;
+            tab.initialTitle = newTitle;
+            tabsRef.current = rekeyTabMap(tabsRef.current, new Map([[oldPath, newPath]]));
+            if (shownPathRef.current === oldPath) shownPathRef.current = newPath;
             onPathChangeRef.current?.(oldPath, newPath);
-            onTitleChangeRef.current?.(newTitle);
+            // The title belongs to the note on screen; the user may already have clicked another one
+            if (activePathRef.current === oldPath) onTitleChangeRef.current?.(newTitle);
             notifyTabs();
             void checkExternalChanges();
             return newPath;
@@ -1021,10 +1060,16 @@ export const EditorHost: React.FC<EditorHostProps> = ({
         MarkdownShortcutsExtension,
         PlaceholderExtension,
         PasteHandlerExtension.configure({
-          getActiveNotePath: () => attachmentNotePath(activePathRef.current, isQuickCapture)
+          getActiveNotePath: () => attachmentNotePath(shownPathRef.current, isQuickCapture)
         }),
         DropHandlerExtension.configure({
-          getActiveNotePath: () => attachmentNotePath(activePathRef.current, isQuickCapture),
+          getActiveNotePath: () => attachmentNotePath(shownPathRef.current, isQuickCapture),
+          getDropTarget: () => {
+            // Quick capture has one note, which is always the one on screen
+            if (isQuickCapture) return null;
+            const note = tabsRef.current.get(shownPathRef.current ?? '');
+            return note ? createNoteDropTarget(dropTargetHost, note) : null;
+          },
           onNotice: (msg) => onNoticeRef.current?.(msg),
           onRequestLargeFileConfirm: (fileName, sizeMb, onConfirm, onCancel) => {
             setConfirmLargeFile({
@@ -1056,7 +1101,7 @@ export const EditorHost: React.FC<EditorHostProps> = ({
           onSetDragHintShown: handleSetDragHintShown
         }),
         SlashMenuExtension.configure({
-          getActiveNotePath: () => attachmentNotePath(activePathRef.current, isQuickCapture),
+          getActiveNotePath: () => attachmentNotePath(shownPathRef.current, isQuickCapture),
           onNotice: (message) => onNoticeRef.current?.(message),
           onStateChange: (state) => setSlashMenuState(state)
         }),
@@ -1078,7 +1123,7 @@ export const EditorHost: React.FC<EditorHostProps> = ({
               new ProseMirrorPlugin({
                 props: {
                   decorations: (state) =>
-                    markMissingLinks(state, activePathRef.current ?? '', availableNotesRef.current)
+                    markMissingLinks(state, shownPathRef.current ?? '', availableNotesRef.current)
                 }
               })
             ];
@@ -1227,7 +1272,7 @@ export const EditorHost: React.FC<EditorHostProps> = ({
           const chip = fileChipFromElement(view, target);
           if (chip) {
             event.preventDefault();
-            const notePath = attachmentNotePath(activePathRef.current, isQuickCapture);
+            const notePath = attachmentNotePath(shownPathRef.current, isQuickCapture);
             if (chip.path && !chip.missing && window.wrriter?.attachment?.open) {
               void window.wrriter.attachment.open({ notePath, path: chip.path });
             }
@@ -1278,7 +1323,7 @@ export const EditorHost: React.FC<EditorHostProps> = ({
           return;
         }
 
-        const currentPath = activePathRef.current;
+        const currentPath = shownPathRef.current;
         if (currentPath === null && !isQuickCapture) return;
 
         const lookupKey = currentPath ?? '';
@@ -1289,8 +1334,7 @@ export const EditorHost: React.FC<EditorHostProps> = ({
           tab.editVersion = (tab.editVersion ?? 0) + 1;
 
           // Live title update
-          const firstLine = currentEditor.state.doc.firstChild?.textContent ?? '';
-          const currentTitle = extractTitleFromFirstLine(firstLine) || (isQuickCapture ? 'Quick note' : tab.title);
+          const currentTitle = extractTitleFromDoc(currentEditor.state.doc) || (isQuickCapture ? 'Quick note' : tab.title);
           if (currentTitle !== tab.title) {
             tab.title = currentTitle;
             flushSync(() => {
@@ -1333,6 +1377,7 @@ export const EditorHost: React.FC<EditorHostProps> = ({
       tabsRef.current.set('', initialTab);
       setActiveTabPath('');
       activePathRef.current = '';
+      shownPathRef.current = '';
       editor.commands.setContent('');
       editor.commands.focus('start');
     }
@@ -1459,6 +1504,7 @@ export const EditorHost: React.FC<EditorHostProps> = ({
     if (!activeNotePath) {
       setActiveTabPath(null);
       activePathRef.current = null;
+      shownPathRef.current = null;
       editor.view.updateState(createFreshNoteState(editor.state, markdownToTipTapDoc('') as any));
       return;
     }
@@ -1544,13 +1590,14 @@ export const EditorHost: React.FC<EditorHostProps> = ({
           if (res.ok) {
             rawText = res.value.text;
             originalBytes = encodeUtf8(rawText);
-            const firstLine = rawText.split(/\r?\n/)[0];
-            title = extractTitleFromFirstLine(firstLine) || initialBase;
+            // The title is the first line of the note itself, not of the properties block above it
+            const fm = parseFrontmatter(rawText);
+            // (an opening --- that is never closed is not a properties block: all of it is text)
+            title = extractTitleFromBody(fm.isUnclosed ? rawText : fm.body) || initialBase;
 
             const mtime = res.value.modified || Date.now();
             dateLine = formatNoteDate(mtime);
 
-            const fm = parseFrontmatter(rawText);
             if (fm.isBroken) {
               isBrokenFrontmatter = true;
               onNoticeRef.current?.('Broken frontmatter: shown as text and kept as it is unless you edit it');
@@ -1705,6 +1752,7 @@ export const EditorHost: React.FC<EditorHostProps> = ({
         setCharCount(docText.length);
       }
 
+      shownPathRef.current = activeNotePath;
       setActiveTabPath(activeNotePath);
       notifyTabs();
     };
@@ -1738,7 +1786,7 @@ export const EditorHost: React.FC<EditorHostProps> = ({
           tab.lastSavedText = diskText;
           const newText = diskText;
           const docJson = markdownToTipTapDoc(newText);
-          if (editorRef.current && tab.path === activePathRef.current) {
+          if (editorRef.current && tab.path === shownPathRef.current) {
             const currentSelection = editorRef.current.state.selection;
             editorRef.current.commands.setContent(docJson as any, { emitUpdate: false });
             try {
@@ -1832,8 +1880,9 @@ export const EditorHost: React.FC<EditorHostProps> = ({
 
   // Tab switching handler
   const handleSelectTab = (path: string) => {
-    setActiveTabPath(path);
-    activePathRef.current = path;
+    // activeTabPath is the note the editor is showing right now. It must not change here: the
+    // switch effect compares it with the new activeNotePath to save the old note and load the
+    // new one, and it sets it itself once the editor really shows the new note.
     onSelectTabRef.current?.(path);
   };
 
@@ -1850,17 +1899,17 @@ export const EditorHost: React.FC<EditorHostProps> = ({
           return;
         }
       }
-      await checkRenameOnLeave(tab);
+      // The note may be renamed to its title here: it is then found under its new path
+      const finalPath = await checkRenameOnLeave(tab);
       retrySchedulerRef.current?.cancel(tab);
       const allKeys = Array.from(tabsRef.current.keys());
-      const closedIndex = allKeys.indexOf(path);
-      tabsRef.current.delete(path);
+      const closedIndex = allKeys.indexOf(finalPath);
+      tabsRef.current.delete(finalPath);
 
       if (activeTabPath === path) {
         const remaining = Array.from(tabsRef.current.keys());
         const next = getNextActiveTabAfterClose(closedIndex, remaining);
-        setActiveTabPath(next);
-        activePathRef.current = next;
+        // Not set here: the switch effect loads the next note and then sets activeTabPath
         onSelectTabRef.current?.(next);
       }
       notifyTabs();
@@ -1918,9 +1967,9 @@ export const EditorHost: React.FC<EditorHostProps> = ({
             unsaved.push(tab);
             continue;
           }
-          await checkRenameOnLeave(tab);
+          const finalPath = await checkRenameOnLeave(tab);
           retrySchedulerRef.current?.cancel(tab);
-          tabsRef.current.delete(path);
+          tabsRef.current.delete(finalPath);
         }
       }
       if (unsaved.length > 0) {
@@ -2360,6 +2409,60 @@ export const EditorHost: React.FC<EditorHostProps> = ({
       }
     };
 
+    // A note or folder was renamed or moved: the open tabs follow the files, so a later save goes
+    // to the new path instead of bringing the old file or folder back.
+    const handlePathMoved = (e: Event) => {
+      const move = (e as CustomEvent<PathMovedDetail>).detail;
+      if (!move) return;
+      const renames = new Map<string, string>();
+      for (const path of tabsRef.current.keys()) {
+        const next = remapMovedPath(path, move);
+        if (next !== null && next !== path) renames.set(path, next);
+      }
+      if (renames.size === 0) return;
+      for (const [path, next] of renames) {
+        const tab = tabsRef.current.get(path);
+        if (!tab) continue;
+        tab.path = next;
+        // A note renamed by hand keeps the name it was given: it is not renamed back to its title
+        if (move.kind === 'note') tab.initialFileName = next.slice(next.lastIndexOf('/') + 1);
+      }
+      tabsRef.current = rekeyTabMap(tabsRef.current, renames);
+      const shown = shownPathRef.current;
+      if (shown !== null && renames.has(shown)) {
+        shownPathRef.current = renames.get(shown)!;
+        setActiveTabPath(renames.get(shown)!);
+      }
+      notifyTabs();
+      for (const [path, next] of renames) onPathChangeRef.current?.(path, next);
+    };
+
+    // A folder was deleted: its notes' tabs go, and no save may bring the files back
+    const handleFolderDeleted = (e: Event) => {
+      const folderPath = (e as CustomEvent<FolderDeletedDetail>).detail?.path;
+      if (!folderPath) return;
+      const keys = Array.from(tabsRef.current.keys());
+      const gone = keys.filter((path) => isInsideDeletedFolder(path, folderPath));
+      if (gone.length === 0) return;
+      const activeIndex = keys.indexOf(activePathRef.current ?? '');
+      const activeGone = activePathRef.current !== null && gone.includes(activePathRef.current);
+      for (const path of gone) {
+        const tab = tabsRef.current.get(path);
+        if (tab) {
+          tab.isRemoved = true;
+          retrySchedulerRef.current?.cancel(tab);
+        }
+        tabsRef.current.delete(path);
+      }
+      notifyTabs();
+      if (activeGone) {
+        const next = getNextActiveTabAfterClose(activeIndex, Array.from(tabsRef.current.keys()));
+        onSelectTabRef.current?.(next);
+      }
+    };
+
+    window.addEventListener(PATH_MOVED_EVENT, handlePathMoved);
+    window.addEventListener(FOLDER_DELETED_EVENT, handleFolderDeleted);
     window.addEventListener('keydown', handleKeyDown);
     window.addEventListener('wrriter:find-in-note', handleFindPaletteCommand);
     window.addEventListener('wrriter:replace-in-note', handleReplacePaletteCommand);
@@ -2390,6 +2493,8 @@ export const EditorHost: React.FC<EditorHostProps> = ({
       window.removeEventListener('wrriter:next-tab', handleNextTabCmd);
       window.removeEventListener('wrriter:prev-tab', handlePrevTabCmd);
       window.removeEventListener('wrriter:note-deleted', handleNoteDeleted);
+      window.removeEventListener(PATH_MOVED_EVENT, handlePathMoved);
+      window.removeEventListener(FOLDER_DELETED_EVENT, handleFolderDeleted);
       slashListeners.forEach(([event, handler]) => window.removeEventListener(event, handler));
       formatListeners.forEach(([event, handler]) => window.removeEventListener(event, handler));
     };

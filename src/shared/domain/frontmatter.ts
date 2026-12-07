@@ -1,6 +1,8 @@
 export interface FrontmatterResult {
   readonly hasFrontmatter: boolean;
   readonly isBroken: boolean;
+  /** An opening --- with no closing line: there is no properties block, the text is ordinary body text */
+  readonly isUnclosed: boolean;
   readonly raw: string;
   readonly body: string;
   readonly tags: readonly string[];
@@ -32,14 +34,24 @@ export function formatCreatedDate(d: Date | number = new Date()): string {
   return `${year}-${month}-${day}T${hours}:${minutes}:${seconds}`;
 }
 
+const BOM = '﻿';
+
+/** The text without a UTF-8 byte order mark at the start */
+export function stripBom(text: string): string {
+  return text.startsWith(BOM) ? text.slice(1) : text;
+}
+
 /**
  * Parses frontmatter block from note source.
  */
-export function parseFrontmatter(source: string): FrontmatterResult {
+export function parseFrontmatter(rawSource: string): FrontmatterResult {
+  // A byte order mark in front of the text is not part of the first line
+  const source = stripBom(rawSource);
   if (!source.startsWith('---')) {
     return {
       hasFrontmatter: false,
       isBroken: false,
+      isUnclosed: false,
       raw: '',
       body: source,
       tags: [],
@@ -57,6 +69,7 @@ export function parseFrontmatter(source: string): FrontmatterResult {
     return {
       hasFrontmatter: false,
       isBroken: false,
+      isUnclosed: false,
       raw: '',
       body: source,
       tags: [],
@@ -81,6 +94,7 @@ export function parseFrontmatter(source: string): FrontmatterResult {
     return {
       hasFrontmatter: true,
       isBroken: true,
+      isUnclosed: true,
       raw: source,
       body: '',
       tags: [],
@@ -191,6 +205,7 @@ export function parseFrontmatter(source: string): FrontmatterResult {
     return {
       hasFrontmatter: true,
       isBroken: true,
+      isUnclosed: false,
       raw,
       body,
       tags: [],
@@ -204,6 +219,7 @@ export function parseFrontmatter(source: string): FrontmatterResult {
   return {
     hasFrontmatter: true,
     isBroken: false,
+    isUnclosed: false,
     raw,
     body,
     tags,
@@ -219,6 +235,9 @@ export function parseFrontmatter(source: string): FrontmatterResult {
  * unowned keys, key order, and indentation 100% byte-for-byte identical.
  */
 export function updateFrontmatter(source: string, updates: FrontmatterUpdates): string {
+  // A byte order mark stays where it is: the properties are found after it and it is written back
+  if (source.startsWith(BOM)) return BOM + updateFrontmatter(source.slice(1), updates);
+
   const parsed = parseFrontmatter(source);
 
   // If broken frontmatter, SCHEMA.md mandates: file is left untouched

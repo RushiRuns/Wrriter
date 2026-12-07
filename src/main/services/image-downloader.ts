@@ -195,7 +195,15 @@ export class ImageDownloader {
    */
   private async fetchRemoteImage(url: string): Promise<InternalFetchResult> {
     const controller = new AbortController();
-    const timeoutTimer = setTimeout(() => controller.abort(), this.timeoutMs);
+    // Gives up when nothing arrives for the timeout, also after the headers: a site that stops
+    // sending must not leave the drop waiting for ever. A slow download that keeps coming gets
+    // longer, up to six times the timeout in all.
+    let timeoutTimer = setTimeout(() => controller.abort(), this.timeoutMs);
+    const overallTimer = setTimeout(() => controller.abort(), this.timeoutMs * 6);
+    const stillReceiving = () => {
+      clearTimeout(timeoutTimer);
+      timeoutTimer = setTimeout(() => controller.abort(), this.timeoutMs);
+    };
 
     try {
       const response = await this.fetchFn(url, {
@@ -204,7 +212,7 @@ export class ImageDownloader {
           Accept: 'image/avif,image/webp,image/png,image/svg+xml,image/*,*/*'
         }
       });
-      clearTimeout(timeoutTimer);
+      stillReceiving();
 
       if (!response.ok) {
         return {
@@ -236,6 +244,7 @@ export class ImageDownloader {
         while (true) {
           const { done, value } = await reader.read();
           if (done) break;
+          stillReceiving();
           if (value) {
             totalBytes += value.length;
             if (totalBytes > MAX_IMAGE_SIZE_BYTES) {
@@ -267,8 +276,6 @@ export class ImageDownloader {
       }
       return { ok: true, buffer };
     } catch (fetchErr: any) {
-      clearTimeout(timeoutTimer);
-
       if (fetchErr?.name === 'AbortError') {
         return { ok: false, reason: 'Download timed out.' };
       }
@@ -287,6 +294,9 @@ export class ImageDownloader {
       }
 
       return { ok: false, reason: 'The website blocked the download.' };
+    } finally {
+      clearTimeout(timeoutTimer);
+      clearTimeout(overallTimer);
     }
   }
 

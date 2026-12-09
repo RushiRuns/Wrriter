@@ -84,6 +84,7 @@ export const FAKE_SETTINGS: AppSettingsContract = {
   accent: 'sky',
   motion: 'follow-windows',
   noteMargin: 24,
+  tableOverflow: 'scroll',
   keepRunningInBackground: true,
   startWithWindows: false,
   captureHotkey: 'Ctrl+Alt+N',

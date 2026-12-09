@@ -195,4 +195,4 @@ export {
 } from './theme-transition';
 
 
-export { collapseElement, fadeInElement } from './list-motion';
+export { collapseElement, restoreElement, fadeInElement } from './list-motion';

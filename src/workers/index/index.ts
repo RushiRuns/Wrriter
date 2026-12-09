@@ -36,6 +36,7 @@ export type IndexWorkerIncomingMessage =
   | { id: string; type: 'noteChanged'; payload: { path: string } }
   | { id: string; type: 'notesBatchChanged'; payload: { paths: string[] } }
   | { id: string; type: 'noteDeleted'; payload: { path: string } }
+  | { id: string; type: 'foldersChanged'; payload: { folders: string[] } }
   | { id: string; type: 'query.getNotes'; payload: IndexWorkerGetNotesPayload }
   | { id: string; type: 'query.getFolderCounts'; payload?: Record<string, never> }
   | { id: string; type: 'query.getTitleList'; payload?: Record<string, never> }
@@ -143,6 +144,16 @@ export class IndexWorkerCore {
             return;
           }
           this.indexer.deleteFiles([msg.payload.path]);
+          this.postMessage({ id, ok: true });
+          return;
+        }
+
+        case 'foldersChanged': {
+          if (!this.indexer) {
+            this.postMessage({ id, ok: false, error: 'Index worker not initialized' });
+            return;
+          }
+          await this.indexer.refreshFolders(msg.payload.folders);
           this.postMessage({ id, ok: true });
           return;
         }

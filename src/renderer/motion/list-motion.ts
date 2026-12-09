@@ -38,6 +38,13 @@ export function collapseElement(element: HTMLElement | null): Promise<void> {
   );
 }
 
+/** Brings back a row that was collapsed, when what was removing it did not happen */
+export function restoreElement(element: HTMLElement | null): void {
+  if (!element || typeof element.getAnimations !== 'function') return;
+  for (const animation of element.getAnimations()) animation.cancel();
+  element.style.pointerEvents = '';
+}
+
 /** Fades a list in as it arrives (the new list for another tile or another vault) */
 export function fadeInElement(element: HTMLElement | null): Animation | null {
   if (!element || typeof element.animate !== 'function' || isReducedMotionActive()) return null;

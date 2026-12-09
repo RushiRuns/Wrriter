@@ -134,6 +134,8 @@ export const CalloutNode = Node.create({
     return [
       {
         tag: 'div.co',
+        // The text is in the body; the header above it only shows the title
+        contentElement: (element) => (element as HTMLElement).querySelector('.cb') ?? (element as HTMLElement),
         getAttrs: (element) => {
           if (typeof element === 'string') return null;
           const el = element as HTMLElement;
@@ -142,6 +144,21 @@ export const CalloutNode = Node.create({
           const folded = el.classList.contains('shut');
           const marker = el.getAttribute('data-marker') || null;
           return { type, title, folded, marker };
+        }
+      },
+      // A pull quote is drawn as its own kind of block
+      {
+        tag: 'div.quote',
+        contentElement: (element) => (element as HTMLElement).querySelector('.qb') ?? (element as HTMLElement),
+        getAttrs: (element) => {
+          if (typeof element === 'string') return null;
+          const el = element as HTMLElement;
+          return {
+            type: el.getAttribute('data-callout-type') || 'quote',
+            title: el.getAttribute('data-callout-title') || '',
+            folded: el.getAttribute('data-folded') === 'true',
+            marker: el.getAttribute('data-marker') || null
+          };
         }
       }
     ];

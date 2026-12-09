@@ -9,6 +9,9 @@ import {
   CloseIcon
 } from './icons';
 
+/** The most characters that can be typed as a note's name in the top bar */
+const NAME_LIMIT = 60;
+
 export interface WindowShellProps {
   children: React.ReactNode;
   sidebarOpen: boolean;
@@ -71,8 +74,9 @@ export const WindowShell: React.FC<WindowShellProps> = ({
 
   const commitRename = () => {
     setIsEditingName(false);
-    const trimmed = editedName.trim().slice(0, 60);
-    if (trimmed && trimmed !== noteName) {
+    const trimmed = editedName.trim();
+    // Opening the field and leaving it is not a rename, however long the name is
+    if (trimmed && trimmed !== noteName.trim()) {
       onRenameNote?.(trimmed);
     } else {
       setEditedName(noteName);
@@ -166,7 +170,8 @@ export const WindowShell: React.FC<WindowShellProps> = ({
                   ref={inputRef}
                   className="rin"
                   value={editedName}
-                  maxLength={60}
+                  // A name that is already longer can be edited without losing its end
+                  maxLength={Math.max(NAME_LIMIT, noteName.length)}
                   onChange={(e) => setEditedName(e.target.value)}
                   onBlur={commitRename}
                   onKeyDown={handleKeyDown}

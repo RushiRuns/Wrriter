@@ -2,7 +2,7 @@
 
 declare global {
   interface Window {
-    readonly wrriter?: import('../../shared/ipc').WrriterApi;
+    readonly wrriter?: import('../shared/ipc').WrriterApi;
   }
 }
 

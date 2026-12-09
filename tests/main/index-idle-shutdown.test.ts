@@ -70,7 +70,7 @@ describe('The setting turns idle shutdown on', () => {
     });
 
   const closeToTray = async () => {
-    created[created.length - 1]!.listeners.get('close')!({ preventDefault: vi.fn() });
+    created[created.length - 1]!.listeners.get('closed')!();
     await wait(5);
     current = null;
   };

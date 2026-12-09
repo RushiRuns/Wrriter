@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
-import type { VaultInfo, VaultListItem } from '../../shared/ipc';
+import type { VaultListItem } from '../../shared/ipc';
+import type { Result } from '../../shared/result';
 import { CheckmarkIcon, FolderAddIcon } from './icons';
 import { ContextMenu } from './menu/ContextMenu';
 import { openMenu } from './menu/menu-manager';
@@ -8,7 +9,12 @@ export interface VaultMenuProps {
   isOpen: boolean;
   onClose: () => void;
   activeVaultId: string | null;
-  onVaultSwitched: (vault: VaultInfo) => void;
+  /**
+   * Runs something that changes which vault is shown: the open notes are saved into this vault
+   * first, and the editor starts again afterwards. `sameVault` says the open vault is only being
+   * found again. Resolves with null when it was not run because a note could not be saved.
+   */
+  onChangeVault: <T>(change: () => Promise<Result<T>>, sameVault?: boolean) => Promise<Result<T> | null>;
   onVaultListChanged: () => void;
   onShowFirstRun: () => void;
 }
@@ -23,7 +29,7 @@ export const VaultMenu: React.FC<VaultMenuProps> = ({
   isOpen,
   onClose,
   activeVaultId,
-  onVaultSwitched,
+  onChangeVault,
   onVaultListChanged,
   onShowFirstRun
 }) => {
@@ -111,6 +117,7 @@ export const VaultMenu: React.FC<VaultMenuProps> = ({
 
   // Handle switching vault
   const handleSelectVault = async (vault: VaultListItem) => {
+    if (!window.wrriter) return;
     if (vault.id === activeVaultId) {
       onClose();
       return;
@@ -121,9 +128,9 @@ export const VaultMenu: React.FC<VaultMenuProps> = ({
     }
 
     try {
-      const res = await window.wrriter.vault.switch({ vaultId: vault.id });
-      if (res.ok) {
-        onVaultSwitched(res.value);
+      const api = window.wrriter.vault;
+      const res = await onChangeVault(() => api.switch({ vaultId: vault.id }));
+      if (!res || res.ok) {
         onClose();
       } else {
         setErrorMsg(res.error.kind === 'ruleViolation' ? res.error.rule : 'Failed to switch vault.');
@@ -152,6 +159,7 @@ export const VaultMenu: React.FC<VaultMenuProps> = ({
   };
 
   const handleSaveRename = async (vaultId: string) => {
+    if (!window.wrriter) return;
     const trimmed = renameText.trim();
     if (!trimmed) {
       setRenamingVaultId(null);
@@ -165,14 +173,23 @@ export const VaultMenu: React.FC<VaultMenuProps> = ({
 
   // 2. Show in File Explorer
   const handleShowInExplorer = async (vaultId: string) => {
+    if (!window.wrriter) return;
     setContextMenu(null);
     await window.wrriter.vault.showInExplorer({ vaultId });
   };
 
   // 3. Remove vault from Wrriter (never deletes files)
   const handleRemoveVault = async (vaultId: string) => {
+    if (!window.wrriter) return;
     setContextMenu(null);
-    await window.wrriter.vault.remove({ vaultId });
+    const api = window.wrriter.vault;
+    const remove = () => api.remove({ vaultId });
+    // Removing the open vault shows another one, so its notes are saved first
+    const res = vaultId === activeVaultId ? await onChangeVault(remove) : await remove();
+    if (!res?.ok) {
+      onClose();
+      return;
+    }
     await loadVaults();
     onVaultListChanged();
 
@@ -186,14 +203,18 @@ export const VaultMenu: React.FC<VaultMenuProps> = ({
 
   // 4. Locate unavailable vault
   const handleLocateVault = async (vaultId: string) => {
+    if (!window.wrriter) return;
     setContextMenu(null);
     const selectRes = await window.wrriter.vault.selectFolderDialog({});
     if (selectRes.ok && selectRes.value) {
-      const locateRes = await window.wrriter.vault.locate({ vaultId, newPath: selectRes.value });
-      if (locateRes.ok) {
+      const api = window.wrriter.vault;
+      const newPath = selectRes.value;
+      const locate = () => api.locate({ vaultId, newPath });
+      const locateRes = vaultId === activeVaultId ? await onChangeVault(locate, true) : await locate();
+      if (locateRes?.ok) {
         await loadVaults();
         onVaultListChanged();
-      } else {
+      } else if (locateRes) {
         setErrorMsg(locateRes.error.kind === 'ruleViolation' ? locateRes.error.rule : 'Failed to relocate vault.');
       }
     }
@@ -207,11 +228,13 @@ export const VaultMenu: React.FC<VaultMenuProps> = ({
 
   // 5. Add vault actions
   const handleAddOpenFolder = async () => {
+    if (!window.wrriter) return;
     const selectRes = await window.wrriter.vault.selectFolderDialog({});
     if (selectRes.ok && selectRes.value) {
-      const openRes = await window.wrriter.vault.open({ path: selectRes.value });
-      if (openRes.ok) {
-        onVaultSwitched(openRes.value);
+      const api = window.wrriter.vault;
+      const path = selectRes.value;
+      const openRes = await onChangeVault(() => api.open({ path }));
+      if (!openRes || openRes.ok) {
         onClose();
       } else {
         setErrorMsg(openRes.error.kind === 'ruleViolation' ? openRes.error.rule : 'Cannot open folder as vault.');
@@ -220,11 +243,13 @@ export const VaultMenu: React.FC<VaultMenuProps> = ({
   };
 
   const handleAddCreateNew = async () => {
+    if (!window.wrriter) return;
     const selectRes = await window.wrriter.vault.selectFolderDialog({});
     if (selectRes.ok && selectRes.value) {
-      const createRes = await window.wrriter.vault.create({ path: selectRes.value });
-      if (createRes.ok) {
-        onVaultSwitched(createRes.value);
+      const api = window.wrriter.vault;
+      const path = selectRes.value;
+      const createRes = await onChangeVault(() => api.create({ path }));
+      if (!createRes || createRes.ok) {
         onClose();
       } else {
         setErrorMsg(createRes.error.kind === 'ruleViolation' ? createRes.error.rule : 'Cannot create vault.');

@@ -1,8 +1,10 @@
 import {
   blockSplitter,
   closesFence,
+  colWidthsComment,
   fenceOpenedBy,
   INDENTED_CODE_REGEX,
+  parseColWidthsComment,
   type MarkdownBlock
 } from '../../shared/markdown/blocks';
 import { parseFrontmatter } from '../../shared/domain/frontmatter';
@@ -660,7 +662,10 @@ export function markdownToTipTapDoc(source: string): TipTapDocJSON {
     }
 
     if (block.type === 'table') {
-      const tableLines = block.raw.split(/\r?\n/).filter((l) => l.trim().length > 0);
+      let tableLines = block.raw.split(/\r?\n/).filter((l) => l.trim().length > 0);
+      // The widths the columns were dragged to sit in a comment line above the table
+      const savedWidths = tableLines[0] ? parseColWidthsComment(tableLines[0]) : null;
+      if (savedWidths) tableLines = tableLines.slice(1);
       if (tableLines.length >= 2) {
         const headerLine = tableLines[0] || '';
         const delimiterLine = tableLines[1] || '';
@@ -716,6 +721,10 @@ export function markdownToTipTapDoc(source: string): TipTapDocJSON {
 
         content.push({
           type: 'table',
+          // Widths that do not match the columns are ignored, so the table lays itself out
+          ...(savedWidths && savedWidths.length === headerNodes.length
+            ? { attrs: { colWidths: savedWidths } }
+            : {}),
           content: rowNodes
         });
         continue;
@@ -1081,8 +1090,18 @@ function serializeTable(node: TipTapNodeJSON): string {
     return '---';
   });
 
+  // Column widths, only when the user dragged them and they still match the columns
+  const widths = node.attrs?.['colWidths'];
+  const widthsLine =
+    Array.isArray(widths) &&
+    widths.length === headerCells.length &&
+    widths.every((w) => typeof w === 'number' && w > 0)
+      ? [colWidthsComment(widths as number[])]
+      : [];
+
   const toLine = (cells: string[]) => `| ${cells.join(' | ')} |`;
   return [
+    ...widthsLine,
     toLine(headerCells.map(serializeTableCell)),
     toLine(delimiters),
     ...rows.slice(1).map((row) => toLine((row.content ?? []).map(serializeTableCell)))

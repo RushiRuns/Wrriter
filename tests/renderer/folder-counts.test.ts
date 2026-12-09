@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { applyFolderCounts, totalNoteCount } from '../../src/renderer/windows/main/folder-counts';
+import { applyFolderCounts, totalNoteCount } from '../../src/shared/domain/folder-counts';
 import type { FolderNode, IndexFolderCount } from '../../src/shared/ipc/contracts';
 
 /**

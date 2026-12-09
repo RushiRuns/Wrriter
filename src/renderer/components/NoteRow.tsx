@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import type { NoteListItem } from '../../shared/ipc/contracts';
 import { toMessage } from '../../shared/result';
-import { vaultAssetPath } from '../../shared/domain/attachments';
+import { pictureSources } from '../editor/asset-vault';
 import { PinIcon } from './icons';
 
 export interface NoteRowProps {
@@ -14,19 +14,6 @@ export interface NoteRowProps {
   onContextMenu: (e: React.MouseEvent, note: NoteListItem) => void;
   onReorder?: ((draggedPath: string, targetPath: string, position: 'before' | 'after') => void) | undefined;
   onNotice?: ((message: string) => void) | undefined;
-}
-
-function resolveThumbnailSrc(src: string): string {
-  if (
-    src.startsWith('data:') ||
-    src.startsWith('http://') ||
-    src.startsWith('https://') ||
-    src.startsWith('wrriter-vault://') ||
-    src.startsWith('file://')
-  ) {
-    return src;
-  }
-  return `wrriter-vault://${vaultAssetPath(src)}`;
 }
 
 export function handleNoteDragStart(
@@ -57,8 +44,8 @@ export function handleNoteDragStart(
     }
 
     // 2. Initiate native OS file drag for File Explorer / Desktop (main hands Explorer a copy)
-    if (typeof window !== 'undefined' && (window as any).wrriter?.note?.startDrag) {
-      void (window as any).wrriter.note.startDrag({ path: note.path }).then((res: any) => {
+    if (typeof window !== 'undefined' && window.wrriter?.note?.startDrag) {
+      void window.wrriter.note.startDrag({ path: note.path }).then((res) => {
         if (res && !res.ok && res.error) {
           onNotice?.(toMessage(res.error));
         }
@@ -193,7 +180,7 @@ export const NoteRow: React.FC<NoteRowProps> = ({
         <div className="thumb" style={{ pointerEvents: 'none' }}>
           {note.imageSrc ? (
             <img
-              src={resolveThumbnailSrc(note.imageSrc)}
+              src={pictureSources(note.imageSrc, note.path)[0]}
               alt=""
               loading="lazy"
               decoding="async"
@@ -205,7 +192,11 @@ export const NoteRow: React.FC<NoteRowProps> = ({
                 display: 'block'
               }}
               onError={(e) => {
-                (e.currentTarget as HTMLElement).style.display = 'none';
+                const image = e.currentTarget;
+                const sources = pictureSources(note.imageSrc!, note.path);
+                const next = sources[sources.indexOf(image.getAttribute('src') ?? '') + 1];
+                if (next && next !== sources[0]) image.setAttribute('src', next);
+                else image.style.display = 'none';
               }}
             />
           ) : (

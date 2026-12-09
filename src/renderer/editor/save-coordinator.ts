@@ -58,6 +58,12 @@ export function closeBlockedNotice(titles: readonly string[], reason: string): s
   return `Not closed: ${what} could not be saved (${reason}). Your text is kept.`;
 }
 
+/** The notice shown when the vault is not changed because some text is not saved. */
+export function vaultChangeBlockedNotice(titles: readonly string[], reason: string): string {
+  const what = titles.length === 1 ? `"${titles[0]}"` : `${titles.length} notes`;
+  return `Vault not changed: ${what} could not be saved (${reason}). Your text is kept.`;
+}
+
 const MAX_RETRY_DELAY_MS = 30_000;
 
 /** Wait before retry number `failures` (1, 2, 4, 8 ... seconds, at most 30). Never gives up. */

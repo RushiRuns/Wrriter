@@ -4,14 +4,31 @@
  * Enables O(1) manual drag & drop without renumbering adjacent items.
  */
 
+// In the order of their character codes, which is the order keys are compared in
 const DIGITS = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
-const BASE = DIGITS.length;
-const MID_CHAR = 'a';
-const FIRST_CHAR = '0';
-const LAST_CHAR = 'z';
 
 /**
- * Generates a fractional key lexicographically strictly between `before` and `after`.
+ * A key between two keys, `low` (empty for none) and `high` (null for none). It never ends in the
+ * lowest digit, so there is always room for another key before it.
+ */
+function midpoint(low: string, high: string | null): string {
+  if (high) {
+    // Keep what the two share, taking a missing digit of `low` as the lowest one
+    let same = 0;
+    while (same < high.length && (low[same] ?? DIGITS[0]) === high[same]) same++;
+    if (same > 0) return high.slice(0, same) + midpoint(low.slice(same), high.slice(same));
+  }
+
+  const from = low ? DIGITS.indexOf(low[0]!) : 0;
+  const to = high ? DIGITS.indexOf(high[0]!) : DIGITS.length;
+  if (to - from > 1) return DIGITS[Math.round((from + to) / 2)]!;
+  // Neighbouring digits: `high` cut short is between them, otherwise go one digit deeper
+  if (high && high.length > 1) return high.slice(0, 1);
+  return DIGITS[from]! + midpoint(low.slice(1), null);
+}
+
+/**
+ * Generates a fractional key strictly between `before` and `after`.
  * If `before` is null, generates a key before `after`.
  * If `after` is null, generates a key after `before`.
  * If both are null, returns initial key 'a0'.
@@ -20,74 +37,60 @@ export function generateKeyBetween(before: string | null, after: string | null):
   if (!before && !after) {
     return 'a0';
   }
+  if (before && after && before >= after) {
+    throw new Error(`Invalid fractional index order: before ("${before}") must be < after ("${after}")`);
+  }
+  return midpoint(before ?? '', after);
+}
 
-  if (!before && after) {
-    // Generate key strictly smaller than `after`
-    return generateKeyBefore(after);
+/** `count` keys in ascending order between two keys, spread out so that they stay short */
+function keysBetween(low: string, high: string | null, count: number): string[] {
+  if (count === 0) return [];
+  const half = Math.floor(count / 2);
+  const middle = midpoint(low, high);
+  return [...keysBetween(low, middle, half), middle, ...keysBetween(middle, high, count - 1 - half)];
+}
+
+/**
+ * The keys to write so that `ordered` (a list as it should now show) sorts that way by hand, after
+ * `movedPath` was put at a new place in it. Notes without a key show above all the others, newest
+ * first, so only a run at the top that is already in that order can stay without one. Below it,
+ * keys that still fit are kept; the moved note and the rest get new ones.
+ */
+export function planManualOrder(
+  ordered: readonly { readonly path: string; readonly modified: number }[],
+  movedPath: string,
+  keys: Readonly<Record<string, string>>
+): Record<string, string> {
+  let start = 0;
+  while (start < ordered.length) {
+    const note = ordered[start]!;
+    if (note.path === movedPath || keys[note.path]) break;
+    if (start > 0 && note.modified >= ordered[start - 1]!.modified) break;
+    start++;
   }
 
-  if (before && !after) {
-    // Generate key strictly greater than `before`
-    return generateKeyAfter(before);
-  }
+  const changes: Record<string, string> = {};
+  let previous = '';
+  let waiting: string[] = [];
+  const giveKeys = (next: string | null) => {
+    const fresh = keysBetween(previous, next, waiting.length);
+    waiting.forEach((notePath, i) => (changes[notePath] = fresh[i]!));
+    waiting = [];
+  };
 
-  // Both before and after exist. Ensure before < after
-  const a = before!;
-  const b = after!;
-  if (a >= b) {
-    throw new Error(`Invalid fractional index order: before ("${a}") must be < after ("${b}")`);
-  }
-
-  let i = 0;
-  let prefix = '';
-
-  while (true) {
-    const charA = i < a.length ? a[i]! : FIRST_CHAR;
-    const charB = i < b.length ? b[i]! : LAST_CHAR;
-
-    if (charA === charB) {
-      prefix += charA;
-      i++;
-      continue;
-    }
-
-    const indexA = DIGITS.indexOf(charA);
-    const indexB = DIGITS.indexOf(charB);
-
-    if (indexB - indexA > 1) {
-      // Pick the midpoint digit
-      const midIndex = Math.floor((indexA + indexB) / 2);
-      return prefix + DIGITS[midIndex];
+  for (const note of ordered.slice(start)) {
+    const key = keys[note.path];
+    // A key ending in the lowest digit may leave no room before it, so it is replaced
+    if (note.path !== movedPath && key && key > previous && !key.endsWith('0')) {
+      giveKeys(key);
+      previous = key;
     } else {
-      // Adjacent digits: append charA and continue to next position
-      prefix += charA;
-      i++;
-      while (i < a.length && a[i] === LAST_CHAR) {
-        prefix += LAST_CHAR;
-        i++;
-      }
-      return prefix + generateKeyAfter(i < a.length ? a.slice(i) : '');
+      waiting.push(note.path);
     }
   }
-}
-
-function generateKeyBefore(s: string): string {
-  // Find a character smaller than the first character of s
-  const firstIndex = DIGITS.indexOf(s[0]!);
-  if (firstIndex > 1) {
-    return DIGITS.charAt(Math.floor(firstIndex / 2));
-  }
-  // Otherwise prefix with '0'
-  return FIRST_CHAR + (s.length > 1 ? generateKeyBefore(s.slice(1)) : 'V');
-}
-
-function generateKeyAfter(s: string): string {
-  if (!s) return 'V';
-  const lastIndex = DIGITS.indexOf(s[0]!);
-  if (lastIndex < BASE - 2) {
-    return DIGITS.charAt(lastIndex + 1);
-  }
-  return s + 'V';
+  giveKeys(null);
+  return changes;
 }
 
 /**
@@ -104,7 +107,8 @@ export function sortNotesWithManualOrder<T extends { path: string; modified: num
     const keyB = orderMap[b.path];
 
     if (keyA && keyB) {
-      return keyA.localeCompare(keyB);
+      // By character code, as the keys are made: a locale puts a before V, which is the wrong way
+      return keyA < keyB ? -1 : keyA > keyB ? 1 : 0;
     }
     if (!keyA && !keyB) {
       // Both unranked: newer modified time first

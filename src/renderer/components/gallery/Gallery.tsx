@@ -212,7 +212,7 @@ const MenusDemo: React.FC = () => {
             isOpen={vault}
             onClose={() => setVault(false)}
             activeVaultId={FAKE_VAULT.vaultId}
-            onVaultSwitched={() => setVault(false)}
+            onChangeVault={(change) => change()}
             onVaultListChanged={() => {}}
             onShowFirstRun={() => setVault(false)}
           />

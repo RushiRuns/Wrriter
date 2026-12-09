@@ -23,8 +23,8 @@ export interface OpenCaptureDeps {
   readonly flush: () => Promise<boolean>;
   /** The path of the note now, after the save ('' while nothing was saved yet) */
   readonly getPath: () => string;
-  /** Moves the note to the main window */
-  readonly open: (path: string) => Promise<unknown>;
+  /** Moves the note to the main window; a result that is not ok means it was not moved */
+  readonly open: (path: string) => Promise<{ readonly ok: boolean } | undefined | void>;
   readonly onNotice: (message: string) => void;
 }
 
@@ -45,6 +45,10 @@ export async function openCaptureInMainWindow(deps: OpenCaptureDeps): Promise<bo
     return false;
   }
 
-  await deps.open(path);
+  const opened = await deps.open(path);
+  if (opened && !opened.ok) {
+    deps.onNotice('The note is saved, but its vault could not be opened. Check that its folder is there.');
+    return false;
+  }
   return true;
 }

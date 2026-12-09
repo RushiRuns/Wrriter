@@ -92,7 +92,10 @@ export const TagTree: React.FC<TagTreeProps> = ({
         }
       }
     };
-    const handleCloseAll = () => setContextMenu(null);
+    // Opening this menu closes all the others, and must not close itself
+    const handleCloseAll = (except?: string) => {
+      if (except !== 'tag-context-menu') setContextMenu(null);
+    };
 
     window.addEventListener('click', handleOutside);
     window.addEventListener('keydown', handleKeyDown);
@@ -119,7 +122,7 @@ export const TagTree: React.FC<TagTreeProps> = ({
   // The exact number of notes, each counted once, from the index. The tree only has a count per tag,
   // and adding them counts a note with a tag and a child of it twice.
   const loadNoteCount = (tag: string) => {
-    void window.wrriter?.tag?.countNotes?.({ tag })?.then((res: any) => {
+    void window.wrriter?.tag?.countNotes?.({ tag })?.then((res) => {
       if (!res?.ok) return;
       setActionModal((prev) => (prev && prev.node.tag === tag ? { ...prev, noteCount: res.value.count } : prev));
     });
@@ -212,6 +215,10 @@ export const TagTree: React.FC<TagTreeProps> = ({
 
     try {
       if (window.wrriter?.tag?.rename) {
+        // Open notes are saved first, so the rename works on what has been typed
+        const pending: Promise<boolean>[] = [];
+        window.dispatchEvent(new CustomEvent('wrriter:flush-note', { detail: { pending } }));
+        await Promise.all(pending);
         const res = await window.wrriter.tag.rename({
           oldTag: actionModal.node.tag,
           newTag: trimmed
@@ -341,6 +348,7 @@ export const TagTree: React.FC<TagTreeProps> = ({
       {/* Context Menu on Right Click */}
       {contextMenu && (
         <ContextMenu
+          menuId="tag-context-menu"
           isOpen={true}
           x={contextMenu.x}
           y={contextMenu.y}

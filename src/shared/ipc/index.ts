@@ -53,6 +53,7 @@ export interface WrriterApi {
     minimize(): Promise<Result<void>>;
     maximize(): Promise<Result<void>>;
     close(): Promise<Result<void>>;
+    closeBlocked(): Promise<Result<void>>;
     setPaneWidths(args: SetPaneWidthsArgs): Promise<Result<void>>;
     setOpenTabs(args: SetOpenTabsArgs): Promise<Result<void>>;
     firstPaintComplete(): Promise<Result<void>>;

@@ -3,7 +3,18 @@ import { Mark, mergeAttributes } from '@tiptap/core';
 export const BoldMark = Mark.create({
   name: 'bold',
   parseHTML() {
-    return [{ tag: 'strong' }, { tag: 'b' }, { style: 'font-weight=bold' }];
+    return [
+      { tag: 'strong' },
+      // Google Docs wraps what it copies in a <b> that is not bold
+      { tag: 'b', getAttrs: (element) => (/^(normal|400)$/.test((element as HTMLElement).style.fontWeight) ? false : null) },
+      { style: 'font-weight=bold' },
+      // Other apps mark bold with a style on a span
+      {
+        tag: 'span',
+        consuming: false,
+        getAttrs: (element) => (/^(bold|[6-9]00)$/.test((element as HTMLElement).style.fontWeight) ? null : false)
+      }
+    ];
   },
   renderHTML({ HTMLAttributes }) {
     return ['strong', mergeAttributes(HTMLAttributes), 0];
@@ -71,7 +82,19 @@ export const ItalicMark = Mark.create({
 export const StrikeMark = Mark.create({
   name: 'strike',
   parseHTML() {
-    return [{ tag: 's' }, { tag: 'del' }, { tag: 'strike' }];
+    return [
+      { tag: 's' },
+      { tag: 'del' },
+      { tag: 'strike' },
+      {
+        tag: 'span',
+        consuming: false,
+        getAttrs: (element) => {
+          const style = (element as HTMLElement).style;
+          return `${style.textDecoration} ${style.textDecorationLine}`.includes('line-through') ? null : false;
+        }
+      }
+    ];
   },
   renderHTML({ HTMLAttributes }) {
     return ['s', mergeAttributes(HTMLAttributes), 0];
@@ -139,7 +162,7 @@ const colourAttribute = (cssPrefix: string) => ({
   color: {
     default: 1,
     parseHTML: (element: HTMLElement) => {
-      const match = new RegExp(`(?:^|\s)${cssPrefix}([1-5])(?:\s|$)`).exec(element.getAttribute('class') ?? '');
+      const match = new RegExp(`(?:^|\\s)${cssPrefix}([1-5])(?:\\s|$)`).exec(element.getAttribute('class') ?? '');
       return match ? Number(match[1]) : 1;
     },
     renderHTML: () => ({})

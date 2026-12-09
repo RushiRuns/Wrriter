@@ -22,6 +22,7 @@ class FakeIndex {
   notesBatchChanged = vi.fn(async (_paths: string[]) => ok(undefined));
   noteChanged = vi.fn(async () => ok(undefined));
   noteDeleted = vi.fn(async () => ok(undefined));
+  foldersChanged = vi.fn(async (_folders: string[]) => ok(undefined));
   constructor(
     private readonly backlinkSources: string[],
     private readonly titles: Array<{ path: string; title: string; mtime_ms: number }> = []
@@ -84,6 +85,7 @@ describe('Link-update jobs', () => {
       const index = new FakeIndex(['ref.md']);
 
       const res = await makeService(index).renameNoteWithLinks('v1', vault, 'Old.md', 'New.md');
+      await jobService.whenIdle();
 
       expect(res.ok).toBe(true);
       expect(await read('ref.md')).toBe('See [[New]]');
@@ -141,6 +143,7 @@ describe('Link-update jobs', () => {
       );
 
       const res = await makeService(index).renameNoteWithLinks('v1', vault, 'A/Topic.md', 'A/Renamed.md');
+      await jobService.whenIdle();
 
       expect(res.ok).toBe(true);
       // Same folder as the renamed note: this link means it
@@ -157,6 +160,7 @@ describe('Link-update jobs', () => {
       const index = new FakeIndex(['B/ref.md'], [{ path: 'A/Only.md', title: 'Only', mtime_ms: 1 }]);
 
       await makeService(index).renameNoteWithLinks('v1', vault, 'A/Only.md', 'A/Solo.md');
+      await jobService.whenIdle();
 
       expect(await read('B/ref.md')).toBe('See [[Solo]] and [m](../A/Solo.md)');
     });
@@ -172,6 +176,7 @@ describe('Link-update jobs', () => {
       const index = new FakeIndex(['ref.md']);
 
       await makeService(index).renameNoteWithLinks('v1', vault, 'Old.md', 'New.md');
+      await jobService.whenIdle();
 
       expect(await read('ref.md')).toBe(
         ['Before', '```md', '[[Old]]', '```', 'Inline `[[Old]]` here', '[[New]]'].join('\n')

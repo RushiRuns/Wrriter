@@ -127,11 +127,12 @@ export function rewriteFolderPrefix(
   const normOld = normalizeSlashes(oldFolder);
   const normNew = normalizeSlashes(newFolder);
 
-  if (normPath === normOld) {
+  // Windows paths: a link written with other capitals means the same folder
+  if (normPath.toLowerCase() === normOld.toLowerCase()) {
     return normNew;
   }
 
-  if (normPath.startsWith(`${normOld}/`)) {
+  if (normPath.toLowerCase().startsWith(`${normOld.toLowerCase()}/`)) {
     return `${normNew}/${normPath.slice(normOld.length + 1)}`;
   }
 

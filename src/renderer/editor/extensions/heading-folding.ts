@@ -1,7 +1,8 @@
 import { Extension } from '@tiptap/core';
-import { Plugin, PluginKey, Selection, TextSelection } from '@tiptap/pm/state';
+import { Plugin, PluginKey, Selection, TextSelection, type EditorState, type Transaction } from '@tiptap/pm/state';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
-import { Node as ProseMirrorNode } from '@tiptap/pm/model';
+import { ReplaceStep } from '@tiptap/pm/transform';
+import { Node as ProseMirrorNode, type ResolvedPos } from '@tiptap/pm/model';
 
 export interface BlockInfo {
   index: number;
@@ -72,19 +73,20 @@ export interface HiddenRange {
   to: number;
 }
 
-/**
- * The parts of the note that are hidden because a heading or a callout is folded: the blocks of a
- * folded heading's section, and the body of a folded callout. A pull quote (a callout of type
- * quote) has no fold, so it is never hidden.
- */
-export function getHiddenRanges(doc: ProseMirrorNode, foldedPositions: ReadonlySet<number>): HiddenRange[] {
-  const ranges: HiddenRange[] = [];
+/** A hidden range and the fold that hides it: the position of its heading or callout */
+interface Fold extends HiddenRange {
+  kind: 'heading' | 'callout';
+  pos: number;
+}
+
+function getFolds(doc: ProseMirrorNode, foldedPositions: ReadonlySet<number>): Fold[] {
+  const folds: Fold[] = [];
   const blocks = getTopLevelBlocks(doc);
   for (let i = 0; i < blocks.length; i++) {
     const b = blocks[i]!;
     if (b.type !== 'heading' || !foldedPositions.has(b.pos)) continue;
     const section = getHeadingSection(doc, i);
-    if (section.to > b.endPos) ranges.push({ from: b.endPos, to: section.to });
+    if (section.to > b.endPos) folds.push({ kind: 'heading', pos: b.pos, from: b.endPos, to: section.to });
   }
   doc.descendants((node, pos) => {
     if (
@@ -93,11 +95,20 @@ export function getHiddenRanges(doc: ProseMirrorNode, foldedPositions: ReadonlyS
       String(node.attrs['type'] ?? '').trim().toLowerCase() !== 'quote' &&
       node.content.size > 0
     ) {
-      ranges.push({ from: pos + 1, to: pos + node.nodeSize - 1 });
+      folds.push({ kind: 'callout', pos, from: pos + 1, to: pos + node.nodeSize - 1 });
     }
     return true;
   });
-  return ranges;
+  return folds;
+}
+
+/**
+ * The parts of the note that are hidden because a heading or a callout is folded: the blocks of a
+ * folded heading's section, and the body of a folded callout. A pull quote (a callout of type
+ * quote) has no fold, so it is never hidden.
+ */
+export function getHiddenRanges(doc: ProseMirrorNode, foldedPositions: ReadonlySet<number>): HiddenRange[] {
+  return getFolds(doc, foldedPositions).map(({ from, to }) => ({ from, to }));
 }
 
 const isHidden = (ranges: readonly HiddenRange[], pos: number): HiddenRange | undefined =>
@@ -127,6 +138,109 @@ function visiblePositionNear(
     current = next.from;
   }
   return current;
+}
+
+/** The positions where hidden text would start for a join with the block after or before `$pos` */
+function edgesBeside($pos: ResolvedPos, side: -1 | 1): number[] {
+  const doc = $pos.doc;
+  for (let depth = $pos.depth; depth > 0; depth--) {
+    let edge = side < 0 ? $pos.before(depth) : $pos.after(depth);
+    const $edge = doc.resolve(edge);
+    let node = side < 0 ? $edge.nodeBefore : $edge.nodeAfter;
+    if (!node) continue;
+    // The boundary itself, then each level inside the neighbour: a join reaches into a callout
+    const edges = [edge];
+    while (node && !node.isLeaf && !node.isTextblock) {
+      edge += side;
+      edges.push(edge);
+      node = side < 0 ? node.lastChild : node.firstChild;
+    }
+    return edges;
+  }
+  return [];
+}
+
+/**
+ * The folds that Backspace, Delete or Enter would reach into from the cursor. Backspace and Enter
+ * at the start of a block reach back, Delete at the end of a block reaches forward.
+ */
+function foldsBesideCursor(state: EditorState, foldedPositions: ReadonlySet<number>, key: string): Fold[] {
+  const { $from, empty } = state.selection;
+  if (!empty || !$from.parent.isTextblock) return [];
+
+  const side = key === 'Delete' ? 1 : -1;
+  if ($from.parentOffset !== (side < 0 ? 0 : $from.parent.content.size)) return [];
+
+  const edges = edgesBeside($from, side);
+  const beside = getFolds(state.doc, foldedPositions).filter((f) => edges.includes(side < 0 ? f.to : f.from));
+
+  // A folded heading with nothing under it hides nothing yet, but would hide what is joined to it
+  const heading =
+    side > 0
+      ? $from.depth === 1
+        ? $from.before(1)
+        : null
+      : edges.length > 0
+        ? edges[0]! - (state.doc.resolve(edges[0]!).nodeBefore?.nodeSize ?? 0)
+        : null;
+  if (heading !== null && foldedPositions.has(heading) && !beside.some((f) => f.pos === heading)) {
+    beside.push({ kind: 'heading', pos: heading, from: heading, to: heading });
+  }
+  return beside;
+}
+
+/** Opens the given folds. A callout keeps its fold in the node, which undo does not step through */
+function openFolds(state: EditorState, foldedPositions: ReadonlySet<number>, folds: readonly Fold[]): Transaction {
+  const tr = state.tr;
+  const headings = new Set(foldedPositions);
+  for (const fold of folds) {
+    if (fold.kind === 'heading') {
+      headings.delete(fold.pos);
+    } else {
+      const node = tr.doc.nodeAt(fold.pos)!;
+      tr.setNodeMarkup(fold.pos, undefined, { ...node.attrs, folded: false });
+      tr.setMeta('addToHistory', false);
+    }
+  }
+  return tr.setMeta(headingFoldingPluginKey, { type: 'setFolded', positions: headings });
+}
+
+/**
+ * Where the folds are after a change. A heading keeps its fold wherever it goes (Alt+arrows, drag,
+ * undo): a moved block is the same node object, which a position mapped through the move is not.
+ */
+function followFoldedHeadings(tr: Transaction, foldedPositions: ReadonlySet<number>): Set<number> {
+  const oldBlocks = getTopLevelBlocks(tr.before);
+  const oldNodes = new Set(oldBlocks.map((b) => b.node));
+  const blocks = getTopLevelBlocks(tr.doc);
+  const headings = blocks.filter((b) => b.type === 'heading');
+  const next = new Set<number>();
+
+  for (const oldPos of foldedPositions) {
+    const old = oldBlocks.find((b) => b.pos === oldPos);
+    if (!old || old.type !== 'heading') continue;
+    const mapped = tr.mapping.map(oldPos);
+    const distance = (b: BlockInfo) => Math.abs(b.pos - mapped);
+    const moved = headings.filter((b) => b.node === old.node).sort((a, b) => distance(a) - distance(b))[0];
+
+    if (!moved) {
+      // The heading itself was edited. Another heading that slid into its place stays open.
+      const edited = headings.find((b) => b.pos === mapped);
+      if (edited && !oldNodes.has(edited.node)) next.add(mapped);
+      continue;
+    }
+
+    if (moved.pos !== mapped) {
+      // Dropped in the middle of another section, it would take that text with it: open it instead
+      const was = new Set(getHeadingSection(tr.before, old.index).sectionBlocks.map((b) => b.node));
+      const hidesMore = getHeadingSection(tr.doc, moved.index).sectionBlocks.some(
+        (b) => !was.has(b.node) && !(b.type === 'paragraph' && b.node.content.size === 0)
+      );
+      if (hidesMore) continue;
+    }
+    next.add(moved.pos);
+  }
+  return next;
 }
 
 export interface HeadingFoldingState {
@@ -198,28 +312,18 @@ export function createHeadingFoldingPlugin(): Plugin<HeadingFoldingState> {
               }
             }
 
-            // Remap positions if doc changed
             if (tr.docChanged && oldState.foldedPositions.size > 0) {
-              const remapped = new Set<number>();
-              const currentBlocks = getTopLevelBlocks(tr.doc);
-              const validHeadingPositions = new Set(
-                currentBlocks.filter((b) => b.type === 'heading').map((b) => b.pos)
-              );
-
-              for (const oldPos of oldState.foldedPositions) {
-                const newPos = tr.mapping.map(oldPos);
-                if (validHeadingPositions.has(newPos)) {
-                  remapped.add(newPos);
-                }
-              }
-              return { foldedPositions: remapped };
+              return { foldedPositions: followFoldedHeadings(tr, oldState.foldedPositions) };
             }
 
             return oldState;
           }
         },
 
-        // The cursor skips folded text. Hidden blocks are only display:none, so the browser and
+        // An edit that leaves the cursor in folded text (Enter at the end of a folded heading, a
+        // paste, undo) opens the fold, so what was typed is seen.
+        //
+        // Otherwise the cursor skips folded text. Hidden blocks are only display:none, so the browser and
         // ProseMirror can still put the caret in them (arrow keys, a click on a find result, folding
         // a section the caret is in). Any selection that ends up in hidden text is moved out: down
         // lands after the folded part, up lands at the end of the heading, and folding while the
@@ -227,11 +331,23 @@ export function createHeadingFoldingPlugin(): Plugin<HeadingFoldingState> {
         appendTransaction(transactions, oldState, newState) {
           const folding = headingFoldingPluginKey.getState(newState);
           if (!folding) return null;
-          const ranges = getHiddenRanges(newState.doc, folding.foldedPositions);
+          const ranges = getFolds(newState.doc, folding.foldedPositions);
           if (ranges.length === 0) return null;
 
           const selection = newState.selection;
           if (!isHidden(ranges, selection.anchor) && !isHidden(ranges, selection.head)) return null;
+
+          // Folding a callout only changes an attribute: it replaces no content, and size and text
+          // stay as they were. A moved image changes neither size nor text, but is replaced.
+          const edited =
+            transactions.some((tr) => tr.steps.some((step) => step instanceof ReplaceStep)) ||
+            (transactions.some((tr) => tr.docChanged) &&
+              (newState.doc.content.size !== oldState.doc.content.size ||
+                newState.doc.textContent !== oldState.doc.textContent));
+          if (edited) {
+            const around = ranges.filter((r) => isHidden([r], selection.anchor) || isHidden([r], selection.head));
+            return openFolds(newState, folding.foldedPositions, around);
+          }
 
           let previousHead = oldState.selection.head;
           for (const tr of transactions) previousHead = tr.mapping.map(previousHead);
@@ -247,6 +363,20 @@ export function createHeadingFoldingPlugin(): Plugin<HeadingFoldingState> {
         },
 
         props: {
+          // Backspace and Delete beside folded text only open it: nothing unseen is changed. Enter
+          // opens it and then does its usual work.
+          handleKeyDown(view, event) {
+            const key = event.key;
+            if (key !== 'Backspace' && key !== 'Delete' && key !== 'Enter') return false;
+            if (event.altKey || view.composing) return false;
+            const folding = headingFoldingPluginKey.getState(view.state);
+            if (!folding) return false;
+            const beside = foldsBesideCursor(view.state, folding.foldedPositions, key);
+            if (beside.length === 0) return false;
+            view.dispatch(openFolds(view.state, folding.foldedPositions, beside));
+            return key !== 'Enter';
+          },
+
           decorations(state) {
             const pluginState = headingFoldingPluginKey.getState(state);
             if (!pluginState) return DecorationSet.empty;
@@ -285,6 +415,8 @@ export function createHeadingFoldingPlugin(): Plugin<HeadingFoldingState> {
 
 export const HeadingFoldingExtension = Extension.create({
   name: 'headingFolding',
+  // Ahead of the editor's own Backspace, Delete and Enter
+  priority: 1000,
 
   addProseMirrorPlugins() {
     return [createHeadingFoldingPlugin()];

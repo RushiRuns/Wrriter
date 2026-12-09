@@ -171,11 +171,12 @@ describe('The editor uses it (wiring)', () => {
   });
 
   it('only marks the outside version as handled when the copy was kept', () => {
-    const start = source.indexOf('const copy = await saveExternalCopy(');
+    const start = source.indexOf('settled = await saveExternalCopy(');
     const block = source.slice(start, start + 1500);
 
-    expect(block).toMatch(/copy\.kind === 'failed'[\s\S]{0,400}continue;/);
-    expect(block.indexOf("copy.kind === 'failed'")).toBeLessThan(block.indexOf('tab.lastSavedText = diskText'));
+    expect(start).toBeGreaterThan(-1);
+    expect(block).toMatch(/settled\.kind === 'failed'[\s\S]{0,400}return settled;/);
+    expect(block.indexOf("settled.kind === 'failed'")).toBeLessThan(block.indexOf('tab.lastSavedText = outsideText'));
   });
 
   it('checks again on a slow timer as a backup, not every 2.5 seconds', () => {

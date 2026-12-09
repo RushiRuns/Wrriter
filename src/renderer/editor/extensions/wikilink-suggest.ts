@@ -1,5 +1,7 @@
 import { Extension } from '@tiptap/core';
-import { Plugin, PluginKey, type EditorState } from '@tiptap/pm/state';
+import { Plugin, PluginKey, type EditorState, type Transaction } from '@tiptap/pm/state';
+import { ReplaceStep } from '@tiptap/pm/transform';
+import { isHistoryTransaction } from '@tiptap/pm/history';
 import type { EditorView } from '@tiptap/pm/view';
 
 export interface WikilinkSuggestState {
@@ -50,6 +52,50 @@ export function insertWikilink(
   view.focus();
 }
 
+/**
+ * The "[[name" the caret is at the end of, or null. Code is never a link: a code block, inline
+ * code, and text after a backtick that is not closed yet. "[[ " with a space is a shell test.
+ */
+function linkBeingTyped(selection: EditorState['selection']): { query: string; fromPos: number; toPos: number } | null {
+  if (!selection.empty) return null;
+  const { $from } = selection;
+  const parent = $from.parent;
+  if (!parent.isTextblock || parent.type.spec.code) return null;
+
+  const textBefore = parent.textBetween(0, $from.parentOffset);
+  // Match [[ followed by non-bracket text up to cursor, not preceded by !
+  const match = textBefore.match(/(?:^|[^!])\[\[([^\]\n]*)$/);
+  if (!match) return null;
+  const query = match[1] ?? '';
+  if (/^\s/.test(query)) return null;
+
+  // Start of [[
+  const matchStartInParent = match.index! + (match[0].startsWith('[[') ? 0 : 1);
+  if ((textBefore.slice(0, matchStartInParent).split('`').length - 1) % 2 === 1) return null;
+
+  const fromPos = $from.start() + matchStartInParent;
+  const code = parent.type.schema.marks['code'];
+  if (code && $from.doc.rangeHasMark(fromPos, fromPos + 2, code)) return null;
+
+  return { query, fromPos, toPos: $from.pos };
+}
+
+/** Whether this change is the user typing at the caret (not a paste, drop or undo) */
+function isTyping(tr: Transaction): boolean {
+  if (!tr.docChanged || tr.getMeta('uiEvent') || tr.getMeta('paste') || isHistoryTransaction(tr)) return false;
+  return tr.steps.some((step) => {
+    if (!(step instanceof ReplaceStep) || step.from + step.slice.size !== tr.selection.from) return false;
+    const { content } = step.slice;
+    return content.size > 0 && content.textBetween(0, content.size).length === content.size;
+  });
+}
+
+/** Closes the suggestions; they stay closed until something is typed */
+export function closeWikilinkSuggest(view: EditorView): void {
+  if (!wikilinkSuggestPluginKey.getState(view.state)?.isOpen) return;
+  view.dispatch(view.state.tr.setMeta(wikilinkSuggestPluginKey, { isOpen: false }));
+}
+
 export const WikilinkSuggestExtension = Extension.create<WikilinkSuggestOptions>({
   name: 'wikilinkSuggest',
 
@@ -79,14 +125,18 @@ export const WikilinkSuggestExtension = Extension.create<WikilinkSuggestOptions>
             };
           },
 
-          apply(tr, prevState): WikilinkSuggestState {
+          apply(tr, prevState, oldState): WikilinkSuggestState {
             const meta = tr.getMeta(wikilinkSuggestPluginKey);
             if (meta) {
               return { ...prevState, ...meta };
             }
 
-            const { selection } = tr;
-            if (!selection.empty) {
+            // The suggestions open as a link is typed, never because the caret arrives after a
+            // "[[" that is already there: Enter would then replace what is written
+            const link = linkBeingTyped(tr.selection);
+            const movedAway = !tr.docChanged && tr.selection.from !== oldState.selection.from;
+            const stays = prevState.isOpen && !movedAway && link?.fromPos === tr.mapping.map(prevState.fromPos, -1);
+            if (!link || (!stays && !isTyping(tr))) {
               return {
                 isOpen: false,
                 query: '',
@@ -96,39 +146,7 @@ export const WikilinkSuggestExtension = Extension.create<WikilinkSuggestOptions>
                 coords: null
               };
             }
-
-            const $from = selection.$from;
-            const parent = $from.parent;
-            if (!parent.isTextblock) {
-              return {
-                isOpen: false,
-                query: '',
-                fromPos: 0,
-                toPos: 0,
-                selectedIndex: 0,
-                coords: null
-              };
-            }
-
-            const textBefore = parent.textBetween(0, $from.parentOffset);
-            // Match [[ followed by non-bracket text up to cursor, not preceded by !
-            const match = textBefore.match(/(?:^|[^!])\[\[([^\]\n]*)$/);
-            if (!match) {
-              return {
-                isOpen: false,
-                query: '',
-                fromPos: 0,
-                toPos: 0,
-                selectedIndex: 0,
-                coords: null
-              };
-            }
-
-            const query = match[1] ?? '';
-            // Start of [[
-            const matchStartInParent = match.index! + (match[0].startsWith('[[') ? 0 : 1);
-            const fromPos = $from.start() + matchStartInParent;
-            const toPos = $from.pos;
+            const { query, fromPos, toPos } = link;
 
             return {
               isOpen: true,

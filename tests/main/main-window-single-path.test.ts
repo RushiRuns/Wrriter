@@ -141,8 +141,8 @@ describe('Every main window is made by AppLifecycle', () => {
 
     const win = created[0]!;
     // Closing it to the tray pauses the watcher and the other background work
-    expect(win.listeners.has('close')).toBe(true);
-    win.listeners.get('close')!({ preventDefault: vi.fn() });
+    expect(win.listeners.has('closed')).toBe(true);
+    win.listeners.get('closed')!();
     expect(windowService.pauseForTrayIdle).toHaveBeenCalled();
   });
 
@@ -164,8 +164,8 @@ describe('Every main window is made by AppLifecycle', () => {
     await Promise.all([lifecycle.openMainWindow(), captureService.openInMainWindow('Inbox/Idea.md'), lifecycle.openMainWindow()]);
 
     expect(windowService.createMainWindow).toHaveBeenCalledTimes(1);
-    expect(created[0]!.listeners.get('close')).toBeDefined();
-    expect(created[0]!.on.mock.calls.filter((c) => c[0] === 'close')).toHaveLength(1);
+    expect(created[0]!.listeners.get('closed')).toBeDefined();
+    expect(created[0]!.on.mock.calls.filter((c) => c[0] === 'closed')).toHaveLength(1);
   });
 
   it('still opens a main window when no opener was set', async () => {
@@ -256,7 +256,7 @@ describe('The real time to open the main window is written down', () => {
     first.onceListeners.get('ready-to-show')!();
 
     // The window is closed to the tray (destroyed), then opened from the tray
-    first.listeners.get('close')!({ preventDefault: vi.fn() });
+    first.listeners.get('closed')!();
     current = null;
     await lifecycle.openMainWindow();
     second.onceListeners.get('ready-to-show')!();

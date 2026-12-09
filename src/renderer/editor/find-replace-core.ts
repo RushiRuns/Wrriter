@@ -34,12 +34,44 @@ function escapeRegex(str: string): string {
   return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+/** A letter, mark, digit or underscore of any language */
+const WORD_CHAR = '[\\p{L}\\p{M}\\p{N}_]';
+
+/**
+ * The search term as a whole word. An end of the term that is not a word character (as in "#tag")
+ * needs no boundary there.
+ */
+function wholeWordSource(term: string): string {
+  const word = new RegExp(`^${WORD_CHAR}$`, 'u');
+  const chars = [...term];
+  const before = word.test(chars[0]!) ? `(?<!${WORD_CHAR})` : '';
+  const after = word.test(chars[chars.length - 1]!) ? `(?!${WORD_CHAR})` : '';
+  return `${before}${escapeRegex(term)}${after}`;
+}
+
 // Additional protected patterns: wikilinks, script/style blocks, raw HTML tags, math blocks/inlines
 const WIKILINK_REGEX = /\[\[[\s\S]*?\]\]/g;
 const SCRIPT_TAG_REGEX = /<script\b[^>]*>[\s\S]*?<\/script>/gi;
 const STYLE_TAG_REGEX = /<style\b[^>]*>[\s\S]*?<\/style>/gi;
-const HTML_TAG_REGEX = /<[a-zA-Z/][^>]*>/g;
-const MATH_BLOCK_REGEX = /\$\$[\s\S]*?\$\$|\$[^\$\n\r]+\$/g;
+// A tag as HTML writes one, so "a<b and c>d" is ordinary text: an attribute has a value, unless
+// it is one that is written alone
+const LONE_ATTRIBUTE =
+  '(?:allowfullscreen|async|autofocus|autoplay|checked|controls|default|defer|disabled|download|' +
+  'formnovalidate|hidden|inert|ismap|itemscope|loop|multiple|muted|nomodule|novalidate|nowrap|open|' +
+  'playsinline|readonly|required|reversed|selected|data-[\\w-]+|aria-[\\w-]+)';
+const VALUED_ATTRIBUTE = '[^\\s"\'<>/=]+\\s*=\\s*(?:"[^"]*"|\'[^\']*\'|[^\\s"\'=<>`]+)';
+const HTML_TAG_REGEX = new RegExp(
+  [
+    '</[a-zA-Z][\\w-]*\\s*>',
+    `<[a-zA-Z][\\w-]*(?:\\s+(?:${VALUED_ATTRIBUTE}|${LONE_ATTRIBUTE}(?![^\\s/>])))*\\s*/?>`,
+    // <https://...> and <name@example.com>
+    '<[a-zA-Z][\\w+.-]+:[^\\s<>]*>',
+    '<[^\\s<>@]+@[^\\s<>]+\\.[^\\s<>]+>'
+  ].join('|'),
+  'g'
+);
+// $$...$$, or $...$ with no space just inside and no digit after, so "$5 and $10" is money
+const MATH_BLOCK_REGEX = /\$\$[\s\S]*?\$\$|(?<![\\$])\$(?![\s$])(?:[^$\n\r]*?[^\s$\\])?\$(?![\d$])/g;
 
 export interface ProtectedSpan {
   readonly start: number;
@@ -124,11 +156,8 @@ export function findMatchesInDoc(
   const matches: FindMatch[] = [];
   let skippedMatches = 0;
 
-  let regexSource = escapeRegex(searchTerm);
-  if (options.wholeWord) {
-    regexSource = `\\b${regexSource}\\b`;
-  }
-  const regexFlags = options.matchCase ? 'g' : 'gi';
+  const regexSource = options.wholeWord ? wholeWordSource(searchTerm) : escapeRegex(searchTerm);
+  const regexFlags = `g${options.matchCase ? '' : 'i'}${options.wholeWord ? 'u' : ''}`;
 
   let regex: RegExp;
   try {

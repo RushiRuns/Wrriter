@@ -1,8 +1,8 @@
-import { describe, it, expect, vi } from 'vitest';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { describe, it, expect } from 'vitest';
 import { IPC_VALIDATORS } from '../../src/shared/ipc/contracts';
-import { resolveLink, resolveMarkdownLink } from '../../src/shared/domain/links';
+import { resolveLink } from '../../src/shared/domain/links';
+import { createNoteForLink, missingNoteFor } from '../../src/renderer/windows/main/follow-link';
+import { err, ok } from '../../src/shared/result';
 
 describe('Missing Link Note Creation Regression Test', () => {
   it('rejects saveNote IPC payload when using content property instead of text', () => {
@@ -35,62 +35,22 @@ describe('Missing Link Note Creation Regression Test', () => {
     }
   });
 
-  it('ensures MainWindow.tsx passes text instead of content to window.wrriter.note.save for missing wikilinks and markdown links', () => {
-    const mainWindowPath = join(__dirname, '../../src/renderer/windows/main/MainWindow.tsx');
-    const content = readFileSync(mainWindowPath, 'utf-8');
-
-    // Extract the handleFollowLink implementation
-    const followLinkMatch = content.match(/handleFollowLink[\s\S]*?\[selectedNotePath, linkLookup, handleSelectNote, refreshFolders, refreshNotes\]/);
-    expect(followLinkMatch).toBeTruthy();
-    const followLinkCode = followLinkMatch![0];
-
-    // Must NOT pass content: defaultContent
-    expect(followLinkCode).not.toContain('content: defaultContent');
-
-    // Must pass text: defaultContent
-    expect(followLinkCode).toContain('text: defaultContent');
-  });
-
-  it('simulates handleFollowLink flow and verifies the created note preserves initial heading title', async () => {
-    const activePath = 'Notes/Current.md';
-    const notes: any[] = [];
-    const targetLink = 'New Page';
-
-    // 1. Link is missing
-    const resolved = resolveLink(targetLink, activePath, notes);
+  it('creates the note with a request the main process accepts, with the heading as its title', async () => {
+    const resolved = resolveLink('New Page', 'Notes/Current.md', []);
     expect(resolved.isMissing).toBe(true);
-    expect(resolved.targetName).toBe('New Page');
+    let sent: unknown;
 
-    // 2. Prepare default content with initial heading title
-    const defaultContent = `# ${resolved.targetName}\n\n`;
-    expect(defaultContent).toBe('# New Page\n\n');
-
-    // 3. Mock window.wrriter.note.save with the IPC contract validation
-    let savedNoteOnDisk: { path: string; text: string } | null = null;
-    const mockSave = vi.fn(async (args: any) => {
-      // Validate via real IPC contract validator
-      const validation = IPC_VALIDATORS['note.save'](args);
-      if (!validation.ok) {
-        return validation;
+    const { folder, title } = missingNoteFor(resolved.targetName, 'Notes/Current.md');
+    const made = await createNoteForLink(folder, title, {
+      read: async () => err({ kind: 'notFound' }),
+      save: async (path, text, expected) => {
+        sent = { path, text, expected };
+        return ok({});
       }
-      savedNoteOnDisk = {
-        path: validation.value.path,
-        text: validation.value.text
-      };
-      return { ok: true, value: { written: true, bytesWritten: validation.value.text.length } };
     });
 
-    // Extract what MainWindow actually does:
-    const mainWindowPath = join(__dirname, '../../src/renderer/windows/main/MainWindow.tsx');
-    const mainWindowSource = readFileSync(mainWindowPath, 'utf-8');
-
-    // Check if MainWindow has the fix in place
-    const usesTextInSave = /window\.wrriter\.note\.save\(\{\s*path:\s*(?:newPath|targetRelPath),\s*text:\s*defaultContent\s*\}\)/.test(
-      mainWindowSource
-    );
-
-    // This assertion will FAIL before the fix and PASS after the fix
-    expect(usesTextInSave).toBe(true);
+    expect(made).toEqual({ ok: true, path: 'Notes/New Page.md' });
+    const accepted = IPC_VALIDATORS['note.save'](sent);
+    expect(accepted.ok && accepted.value).toEqual({ path: 'Notes/New Page.md', text: '# New Page\n\n', expected: '' });
   });
 });
-

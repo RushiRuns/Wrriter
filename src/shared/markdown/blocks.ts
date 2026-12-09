@@ -77,6 +77,25 @@ const HTML_BLOCK_OPEN_REGEX = /^[ ]{0,3}<(?:div|p|script|table|pre|blockquote|fo
 export const INDENTED_CODE_REGEX = /^(?: {4}| {0,3}\t)/;
 const TABLE_DELIMITER_REGEX = /^[ ]{0,3}\|[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$/;
 
+/**
+ * The line above a table that holds the widths its columns were dragged to, in pixels:
+ * `<!-- wr-cols: 140 220 180 -->`. It is an HTML comment, so other markdown apps do not show it.
+ */
+const WR_COLS_COMMENT_REGEX = /^[ ]{0,3}<!--[ \t]*wr-cols:[ \t]*(\d+(?:[ \t]+\d+)*)[ \t]*-->[ \t]*$/;
+
+/** The column widths in a wr-cols comment line, or null when the line is not one */
+export function parseColWidthsComment(text: string): number[] | null {
+  const match = text.match(WR_COLS_COMMENT_REGEX);
+  if (!match?.[1]) return null;
+  const widths = match[1].split(/[ \t]+/).map((n) => parseInt(n, 10));
+  return widths.every((w) => w > 0) ? widths : null;
+}
+
+/** The wr-cols comment line for these widths */
+export function colWidthsComment(widths: readonly number[]): string {
+  return `<!-- wr-cols: ${widths.map((w) => Math.round(w)).join(' ')} -->`;
+}
+
 /** The fence a line opens (``` or ~~~, any length from three), without its indentation; else null */
 export function fenceOpenedBy(text: string): string | null {
   const match = text.trim().match(/^(?:(`{3,})[^`]*|(~{3,}).*)$/);
@@ -321,13 +340,15 @@ export function blockSplitter(source: string): MarkdownBlock[] {
       continue;
     }
 
-    // Table (| col | col | followed by delimiter line)
-    if (/^[ ]{0,3}\|/.test(line.text) && idx + 1 < lines.length) {
-      const nextLine = lines[idx + 1];
+    // Table (| col | col | followed by delimiter line), maybe with its wr-cols comment line above
+    const headIdx = WR_COLS_COMMENT_REGEX.test(line.text) ? idx + 1 : idx;
+    const headLine = lines[headIdx];
+    if (headLine && /^[ ]{0,3}\|/.test(headLine.text) && headIdx + 1 < lines.length) {
+      const nextLine = lines[headIdx + 1];
       if (nextLine && TABLE_DELIMITER_REGEX.test(nextLine.text)) {
         const startLine = line.lineNum;
         const startIdx = idx;
-        idx += 2;
+        idx = headIdx + 2;
         while (idx < lines.length) {
           const curr = lines[idx];
           if (curr && /^[ ]{0,3}\|/.test(curr.text)) {

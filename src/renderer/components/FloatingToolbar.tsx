@@ -73,6 +73,12 @@ export const FloatingToolbar: React.FC<FloatingToolbarProps> = ({
         return 'Heading 2';
       case 'h3':
         return 'Heading 3';
+      case 'h4':
+        return 'Heading 4';
+      case 'h5':
+        return 'Heading 5';
+      case 'h6':
+        return 'Heading 6';
       case 'blockquote':
         return 'Quote';
       case 'codeBlock':

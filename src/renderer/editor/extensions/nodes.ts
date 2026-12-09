@@ -95,6 +95,7 @@ export const CodeBlockNode = Node.create({
       {
         tag: 'div.codeb',
         preserveWhitespace: 'full',
+        contentElement: (node) => (node as HTMLElement).querySelector('pre') ?? (node as HTMLElement),
         getAttrs: (node) => {
           if (typeof node === 'string') return null;
           const el = node as HTMLElement;
@@ -295,7 +296,8 @@ export const TaskItemNode = Node.create({
       },
       stateChar: {
         default: ' ',
-        keepOnSplit: false
+        keepOnSplit: false,
+        parseHTML: (element: HTMLElement) => element.getAttribute('stateChar')
       }
     };
   },
@@ -310,6 +312,9 @@ export const TaskItemNode = Node.create({
     return [
       {
         tag: 'li[data-type="taskItem"]',
+        // Before the plain <li> rule, or a task comes back as a bullet
+        priority: 60,
+        contentElement: (el) => (el as HTMLElement).querySelector('.task-content') ?? (el as HTMLElement),
         getAttrs: (el) => {
           if (typeof el === 'string') return null;
           const checkbox = (el as HTMLElement).querySelector('input[type="checkbox"]');

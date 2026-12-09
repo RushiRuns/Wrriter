@@ -61,6 +61,7 @@ const api: WrriterApi = {
     minimize: () => invoke('window.minimize', {}),
     maximize: () => invoke('window.maximize', {}),
     close: () => invoke('window.close', {}),
+    closeBlocked: () => invoke('window.closeBlocked', {}),
     setPaneWidths: (args: SetPaneWidthsArgs) => invoke('window.setPaneWidths', args),
     setOpenTabs: (args) => invoke('window.setOpenTabs', args),
     firstPaintComplete: () => invoke('window.firstPaintComplete', {})
@@ -174,6 +175,11 @@ const api: WrriterApi = {
 
 listen('capture:re-enter', () => {
   window.dispatchEvent(new CustomEvent('wrriter:capture-reenter'));
+});
+
+// Something the main process has to tell the person
+listen('app:notice', (data) => {
+  window.dispatchEvent(new CustomEvent('wrriter:notice', { detail: data }));
 });
 
 listen('note:opened-in-main', (data) => {

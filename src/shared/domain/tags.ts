@@ -294,7 +294,8 @@ export function renameTagInList(
       }
     } else if (norm.startsWith(`${normOld}/`)) {
       // Child namespace match
-      const subPath = tag.slice(oldTag.length + 1);
+      // By segments of the cleaned tags: the one in the file may be written as "#work/sub"
+      const subPath = cleanTag(tag).split('/').slice(normOld.split('/').length).join('/');
       const replaced = `${cleanNew}/${subPath}`;
       const replacedNorm = normalizeTag(replaced);
       if (!seenNormalized.has(replacedNorm)) {

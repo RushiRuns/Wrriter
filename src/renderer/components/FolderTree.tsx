@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { onMenusClosed } from './menu/menu-manager';
 import type { FolderNode } from '../../shared/ipc/contracts';
+import type { Result } from '../../shared/result';
 import {
   FolderClosedIcon,
   FolderOpenIcon,
@@ -10,10 +11,13 @@ import {
 } from './icons';
 import { ContextMenu } from './menu/ContextMenu';
 import { Dialog } from './Dialog';
+import { describeSaveError } from '../editor/save-coordinator';
 import { getFolderNameValidationError } from '../../shared/domain/names';
-import { announceFolderMoved, announceFolderDeleted, announceNoteMoved } from '../editor/path-events';
+import { announceFolderMoved, announceFolderDeleted, announceNoteMoved, numberedNameNotice } from '../editor/path-events';
+import { totalNotesOf, deleteFolderQuestion } from '../../shared/domain/folder-counts';
 
 export interface FolderTreeProps {
+  onNotice?: ((message: string) => void) | undefined;
   folders: readonly FolderNode[];
   selectedFolder: string | null;
   onSelectFolder: (folderRelPath: string | null) => void;
@@ -71,6 +75,7 @@ export function getEligibleFolderDestinations(
 }
 
 export const FolderTree: React.FC<FolderTreeProps> = ({
+  onNotice,
   folders,
   selectedFolder,
   onSelectFolder,
@@ -181,8 +186,16 @@ export const FolderTree: React.FC<FolderTreeProps> = ({
           onSelectFolder(targetPath);
         }
         await onRefresh();
+      } else {
+        reportFailedMove(folder.relPath, res.error);
       }
     }
+  };
+
+  /** A move that did not happen is said, with its reason */
+  const reportFailedMove = (movedPath: string, error: Parameters<typeof describeSaveError>[0]) => {
+    const name = movedPath.slice(movedPath.lastIndexOf('/') + 1).replace(/\.md$/i, '');
+    onNotice?.(`Could not move "${name}": ${describeSaveError(error)}.`);
   };
 
   // Focus rename input on rename start
@@ -254,6 +267,21 @@ export const FolderTree: React.FC<FolderTreeProps> = ({
       window.removeEventListener('wrriter:show-folder-in-explorer', onShow);
     };
   }, [folders, selectedFolder]);
+
+  // The counts in the tree leave out subfolders, so the delete question counts them afresh
+  const [counted, setCounted] = useState<{ path: string; notes: number | undefined } | null>(null);
+  const askedPath = deleteConfirm?.folder.relPath;
+  useEffect(() => {
+    if (!askedPath) return;
+    let closed = false;
+    void window.wrriter?.folder?.list?.().then((res: Result<readonly FolderNode[]>) => {
+      if (!closed && res.ok) setCounted({ path: askedPath, notes: totalNotesOf(res.value, askedPath) });
+    });
+    return () => {
+      closed = true;
+      setCounted(null);
+    };
+  }, [askedPath]);
 
   const commitRename = async (folder: FolderNode) => {
     const trimmed = renameValue.trim();
@@ -451,9 +479,10 @@ export const FolderTree: React.FC<FolderTreeProps> = ({
         : draggedFolderRel;
       const newRelPath = targetFolderRel ? `${targetFolderRel}/${folderBaseName}` : folderBaseName;
 
-      if (newRelPath !== draggedFolderRel && (window as any).wrriter?.folder?.rename) {
-        const moveRes = await (window as any).wrriter.folder.rename({ oldPath: draggedFolderRel, newPath: newRelPath });
+      if (newRelPath !== draggedFolderRel && window.wrriter?.folder?.rename) {
+        const moveRes = await window.wrriter.folder.rename({ oldPath: draggedFolderRel, newPath: newRelPath });
         if (moveRes?.ok) announceFolderMoved(draggedFolderRel, newRelPath);
+        else if (moveRes) reportFailedMove(draggedFolderRel, moveRes.error);
         await onRefresh();
       }
       return;
@@ -471,9 +500,16 @@ export const FolderTree: React.FC<FolderTreeProps> = ({
             : noteOldPath;
           const noteNewPath = targetFolderRel ? `${targetFolderRel}/${noteFileName}` : noteFileName;
 
-          if (noteNewPath !== noteOldPath && (window as any).wrriter?.note?.move) {
-            const moveRes = await (window as any).wrriter.note.move({ oldPath: noteOldPath, newPath: noteNewPath });
-            if (moveRes?.ok) announceNoteMoved(noteOldPath, noteNewPath);
+          if (noteNewPath !== noteOldPath && window.wrriter?.note?.move) {
+            const moveRes = await window.wrriter.note.move({ oldPath: noteOldPath, newPath: noteNewPath });
+            if (moveRes?.ok) {
+              const finalPath: string = moveRes.value?.path ?? noteNewPath;
+              announceNoteMoved(noteOldPath, finalPath);
+              const numbered = numberedNameNotice(noteNewPath, finalPath);
+              if (numbered) onNotice?.(numbered);
+            } else if (moveRes) {
+              reportFailedMove(noteOldPath, moveRes.error);
+            }
             await onRefresh();
           }
         }
@@ -488,20 +524,20 @@ export const FolderTree: React.FC<FolderTreeProps> = ({
     if (files.length > 0) {
       const sourcePaths: string[] = [];
       for (const file of files) {
-        const sourcePath = (window as any).wrriter?.getPathForFile
-          ? (window as any).wrriter.getPathForFile(file)
+        const sourcePath = window.wrriter?.getPathForFile
+          ? window.wrriter.getPathForFile(file)
           : (file as any).path || '';
         if (sourcePath) sourcePaths.push(sourcePath);
       }
       if (sourcePaths.length > 0) {
-        if ((window as any).wrriter?.import?.start) {
-          await (window as any).wrriter.import.start({
+        if (window.wrriter?.import?.start) {
+          await window.wrriter.import.start({
             targetFolder: targetFolderRel,
             paths: sourcePaths
           });
-        } else if ((window as any).wrriter?.attachment?.importDroppedPath) {
+        } else if (window.wrriter?.attachment?.importDroppedPath) {
           for (const sp of sourcePaths) {
-            await (window as any).wrriter.attachment.importDroppedPath({
+            await window.wrriter.attachment.importDroppedPath({
               targetFolder: targetFolderRel,
               sourcePath: sp
             });
@@ -891,7 +927,10 @@ export const FolderTree: React.FC<FolderTreeProps> = ({
                 Delete folder
               </h3>
               <p style={{ margin: '0 0 20px', fontSize: 'var(--fs-ui)', color: 'var(--tx2)', lineHeight: 1.4 }}>
-                Delete folder "{deleteConfirm.folder.name}" and its {deleteConfirm.folder.noteCount} notes? This will send them to the Recycle Bin.
+                {deleteFolderQuestion(
+                  deleteConfirm.folder.name,
+                  counted?.path === deleteConfirm.folder.relPath ? counted.notes : undefined
+                )}
               </p>
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
                 <button

@@ -81,6 +81,33 @@ export function checkVaultContainment(
 const VAULT_SCAN_DEPTH = 4;
 const VAULT_SCAN_MAX_FOLDERS = 2000;
 
+/** The id in a folder's .wrriter/vault.json, or null when there is none that can be read */
+const readVaultId = async (dir: string): Promise<string | null> => {
+  try {
+    const parsed = JSON.parse(await fs.promises.readFile(path.join(dir, '.wrriter', 'vault.json'), 'utf8'));
+    return typeof parsed?.vaultId === 'string' && parsed.vaultId.trim() ? parsed.vaultId.trim() : null;
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * Whether a folder that carries a known vault's id is a second one: the known folder still holds
+ * that vault, and the two are not one folder reached by two paths (a junction, say).
+ */
+const isCopyOf = async (candidate: string, known: KnownVault): Promise<boolean> => {
+  if ((await readVaultId(known.path)) !== known.id) return false;
+  try {
+    const [a, b] = await Promise.all([
+      fs.promises.stat(known.path, { bigint: true }),
+      fs.promises.stat(candidate, { bigint: true })
+    ]);
+    return a.dev !== b.dev || a.ino !== b.ino;
+  } catch {
+    return false;
+  }
+};
+
 const hasVaultMarker = async (dir: string): Promise<boolean> => {
   try {
     await fs.promises.access(path.join(dir, '.wrriter', 'vault.json'));
@@ -288,21 +315,10 @@ export class VaultService {
     }
 
     // 3. Ensure .wrriter/vault.json exists with UUID v4
-    const wrriterDir = path.join(normalizedPath, '.wrriter');
-    const vaultJsonFile = path.join(wrriterDir, 'vault.json');
     let vaultId: string | null = null;
 
-    if (fs.existsSync(vaultJsonFile)) {
-      try {
-        const raw = await fs.promises.readFile(vaultJsonFile, 'utf8');
-        const parsed = JSON.parse(raw);
-        if (parsed && typeof parsed.vaultId === 'string' && parsed.vaultId.trim().length > 0) {
-          vaultId = parsed.vaultId.trim();
-        }
-      } catch {
-        // Corrupted or unreadable, will generate new ID
-      }
-    }
+    // Corrupted or unreadable, a new id is made
+    vaultId = await readVaultId(normalizedPath);
 
     if (!vaultId) {
       vaultId = crypto.randomUUID();
@@ -326,7 +342,21 @@ export class VaultService {
           : v
       );
     } else {
-      const existingById = vaults.find((v) => v.id === vaultId);
+      let existingById = vaults.find((v) => v.id === vaultId);
+      // A copy of a vault carries its id. While the original is still where it was, the copy is a
+      // vault of its own; when it is gone, this is the same vault, moved.
+      if (existingById && (await isCopyOf(normalizedPath, existingById))) {
+        vaultId = crypto.randomUUID();
+        const writeOutcome = await this.safeWriter.write(
+          normalizedPath,
+          '.wrriter/vault.json',
+          JSON.stringify({ version: 1, vaultId }, null, 2)
+        );
+        if (!writeOutcome.ok) {
+          return writeOutcome;
+        }
+        existingById = undefined;
+      }
       if (existingById) {
         vaultName = existingById.name;
         updatedVaults = vaults.map((v) =>
@@ -511,10 +541,17 @@ export class VaultService {
     }
 
     // 4. Update path in vaults.json
-    const updated = vaults.map((v) =>
-      v.id === args.vaultId ? { ...v, path: normalizedNewPath, lastOpenedAt: Date.now() } : v
+    const located: KnownVault = { ...vault, path: normalizedNewPath, lastOpenedAt: Date.now() };
+    const saveRes = await this.appDataStore.saveVaults(
+      vaults.map((v) => (v.id === args.vaultId ? located : v))
     );
-    return this.appDataStore.saveVaults(updated);
+    if (!saveRes.ok) return saveRes;
+
+    // The open vault is somewhere else now: watching, indexing and saving move there at once
+    if (this.activeVaultId === args.vaultId && this.onActiveVaultChanged) {
+      await this.onActiveVaultChanged(located);
+    }
+    return ok(undefined);
   }
 
   /**

@@ -4,13 +4,8 @@
  */
 
 import { parseWikilinkContent, formatWikilink, isUnknownWikilink } from './wikilinks';
-import {
-  rebaseRelativeImagePath,
-  rewriteFolderPrefix,
-  rewriteImageHrefsInText,
-  getParentDir,
-  normalizeSlashes
-} from './image-paths';
+import { rewriteFolderPrefix, normalizeSlashes } from './image-paths';
+import { rewriteLinkAddresses, type LinkMove, type PathExists } from './link-moves';
 import { parseFrontmatter, updateFrontmatter } from './frontmatter';
 import { renameTagInList } from './tags';
 import { resolveLink, type NoteReference } from './links';
@@ -76,7 +71,7 @@ function mapOutsideCode(text: string, fn: (part: string) => string): string {
 function mapOutsideInlineCode(text: string, fn: (part: string) => string): string {
   // Inline code never crosses a blank line, so handle one paragraph at a time
   return text
-    .split(/(\n[ \t]*\n)/)
+    .split(/(\n[ \t\r]*\n)/)
     .map((piece, i) => (i % 2 === 1 ? piece : mapParagraph(piece, fn)))
     .join('');
 }
@@ -100,18 +95,34 @@ function mapParagraph(paragraph: string, fn: (part: string) => string): string {
   return result + fn(paragraph.slice(last));
 }
 
-/** Resolves a markdown link's href against the folder of the note that contains it. */
-function resolveHrefFromNote(href: string, sourceNotePath: string): string {
-  const folder = getParentDir(sourceNotePath);
-  const parts = (folder ? `${folder}/${href}` : href).split('/');
-  const stack: string[] = [];
-  for (const part of parts) {
-    if (part === '' || part === '.') continue;
-    if (part === '..') stack.pop();
-    else stack.push(part);
-  }
-  return stack.join('/');
+type ParsedWikilink = NonNullable<ReturnType<typeof parseWikilinkContent>>;
+
+/**
+ * Gives each wikilink outside code the target `retarget` returns for it (null keeps it). Only the
+ * target changes: display text (|alias) and headings (#heading) stay. Unknown forms such as
+ * [[Note#^id]] and embeds ![[...]] are kept byte for byte.
+ */
+function rewriteWikilinks(text: string, retarget: (parsed: ParsedWikilink) => string | null): string {
+  return mapOutsideCode(text, (part) =>
+    part.replace(/(?<!!)\[\[([^\]\n]+)\]\]/g, (whole: string, inner: string) => {
+      if (isUnknownWikilink(inner)) return whole;
+      const parsed = parseWikilinkContent(inner);
+      if (!parsed) return whole;
+      const target = retarget(parsed);
+      if (target === null || target === parsed.target) return whole;
+      return formatWikilink(target, {
+        heading: parsed.heading,
+        alias: parsed.alias,
+        escapedPipe: parsed.escapedPipe
+      });
+    })
+  );
 }
+
+const rewriteMarkdownLinks = (text: string, move: LinkMove): string =>
+  mapOutsideCode(text, (part) => rewriteLinkAddresses(part, move));
+
+const samePath = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();
 
 export interface FolderRenameJobParams {
   readonly oldFolderRelPath: string; // e.g. "Projects/Alpha"
@@ -129,14 +140,13 @@ export interface TagRenameJobParams {
 }
 
 /**
- * Rewrites wikilinks in text matching a target name or target path.
- * Only the link target is rewritten; display text (|alias) and headings (#heading) are preserved.
- * Unknown forms such as [[Note#^id]] and embeds ![[...]] are kept byte for byte.
+ * Rewrites the wikilinks and markdown links that point at a renamed note, the note's own included.
  */
 export function planNoteRenameLinks(
   text: string,
   params: NoteRenameJobParams,
-  sourceNotePath?: string
+  sourceNotePath?: string,
+  exists?: PathExists
 ): { changed: boolean; newText: string } {
   if (!text || typeof text !== 'string') {
     return { changed: false, newText: text };
@@ -146,6 +156,7 @@ export function planNoteRenameLinks(
   const normOldPath = normalizeSlashes(params.oldPath).toLowerCase();
   const normNewTitle = params.newTitle.trim();
   const normNewPath = normalizeSlashes(params.newPath);
+  const oldMdFile = `${normOldPath}.md`;
 
   // With the path of the note that holds the text, only links that really point at the renamed
   // note are rewritten. Without it, every link with a matching name is (the older behaviour).
@@ -159,111 +170,72 @@ export function planNoteRenameLinks(
     renamedNote,
     ...(params.sameNameNotes ?? []).map((n) => ({ path: n.path, modified: n.modified }))
   ];
+  // The links of the renamed note itself were written under its old name
+  const writtenFrom =
+    contextual && samePath(sourceNotePath, `${normNewPath}.md`) ? renamedNote.path : sourceNotePath;
+
   const plainLinkPointsAtRenamedNote = (target: string): boolean => {
     if (candidateNotes.length === 1) return true;
-    const resolved = resolveLink(target, sourceNotePath ?? '', candidateNotes);
-    return resolved.resolved && resolved.path?.toLowerCase() === renamedNote.path.toLowerCase();
+    const resolved = resolveLink(target, writtenFrom ?? '', candidateNotes);
+    return resolved.resolved && samePath(resolved.path ?? '', renamedNote.path);
   };
 
-  let changed = false;
+  // 1. Wikilinks [[...]]
+  const withWikilinks = rewriteWikilinks(text, (parsed) => {
+    // Path-style link: [[Folder/OldNote]] -> [[Folder/NewNote]]
+    if (parsed.target.toLowerCase() === normOldPath) return normNewPath;
+    if (parsed.noteName.toLowerCase() !== normOldTitle) return null;
 
-  // 1. Rewrite wikilinks [[...]]
-  // Regex matches [[...]] NOT preceded by '!'
-  const wikiRegex = /(^|[^!])\[\[([^\]\n]+)\]\]/g;
-
-  let intermediateText = mapOutsideCode(text, (part) => part.replace(wikiRegex, (fullMatch, prefix, inner) => {
-    // Check if inner is an unknown form like #^id
-    if (isUnknownWikilink(inner)) {
-      return fullMatch;
-    }
-
-    const parsed = parseWikilinkContent(inner);
-    if (!parsed) {
-      return fullMatch;
-    }
-
-    const targetLower = parsed.target.toLowerCase();
-    const noteNameLower = parsed.noteName.toLowerCase();
-
-    let newTarget: string | null = null;
-
-    if (targetLower === normOldPath) {
-      // Path-style link: [[Folder/OldNote]] -> [[Folder/NewNote]]
-      newTarget = normNewPath;
-    } else if (noteNameLower === normOldTitle) {
-      if (contextual) {
-        // A link with a folder in it names exactly one note, and the exact path was checked
-        // above, so [[OtherFolder/OldNote]] is a different note and stays as it is. A plain
-        // link is only rewritten if it resolves to the renamed note from this source note.
-        if (!parsed.folder && plainLinkPointsAtRenamedNote(parsed.target)) {
-          newTarget = normNewTitle;
-        }
-      } else if (parsed.folder) {
-        // Plain link or disambiguated note name: [[OldNote]] -> [[NewNote]]
-        newTarget = `${parsed.folder}/${normNewTitle}`;
-      } else {
-        newTarget = normNewTitle;
-      }
-    }
-
-    if (newTarget !== null && newTarget !== parsed.target) {
-      changed = true;
-      const formatted = formatWikilink(newTarget, {
-        heading: parsed.heading,
-        alias: parsed.alias,
-        escapedPipe: parsed.escapedPipe
-      });
-      return `${prefix}${formatted}`;
-    }
-
-    return fullMatch;
-  }));
-
-  // 2. Rewrite vault markdown links [text](oldPath.md)
-  const mdLinkRegex = /\[([^\]]+)\]\(([^)\n]+)\)/g;
-  const oldMdFile = `${normOldPath}.md`;
-  const oldFileName = `${normOldTitle}.md`;
-
-  const newText = mapOutsideCode(intermediateText, (part) => part.replace(mdLinkRegex, (fullMatch, linkText, href) => {
-    const cleanHref = href.trim().replace(/\\/g, '/');
-    const lowerHref = cleanHref.toLowerCase();
-
-    // Check if href links to the old note
-    let newHref: string | null = null;
     if (contextual) {
-      // The href is relative to the folder of the note that holds the link
-      if (resolveHrefFromNote(cleanHref, sourceNotePath!).toLowerCase() === oldMdFile) {
-        newHref =
-          lowerHref === oldMdFile || lowerHref === `./${oldMdFile}`
-            ? `${normNewPath}.md`
-            : cleanHref.slice(0, cleanHref.length - oldFileName.length) + `${normNewTitle}.md`;
-      }
-    } else if (lowerHref === oldMdFile || lowerHref === `./${oldMdFile}`) {
-      newHref = `${normNewPath}.md`;
-    } else if (lowerHref.endsWith(`/${oldFileName}`)) {
-      newHref = cleanHref.slice(0, cleanHref.length - oldFileName.length) + `${normNewTitle}.md`;
-    } else if (lowerHref === oldFileName) {
-      newHref = `${normNewTitle}.md`;
+      // A link with a folder in it names exactly one note, and the exact path was checked
+      // above, so [[OtherFolder/OldNote]] is a different note and stays as it is. A plain
+      // link is only rewritten if it resolves to the renamed note from this source note.
+      return !parsed.folder && plainLinkPointsAtRenamedNote(parsed.target) ? normNewTitle : null;
     }
+    return parsed.folder ? `${parsed.folder}/${normNewTitle}` : normNewTitle;
+  });
 
-    if (newHref !== null && newHref !== cleanHref) {
-      changed = true;
-      return `[${linkText}](${newHref})`;
-    }
+  // 2. Markdown links to the note's file
+  let newText: string;
+  if (contextual) {
+    newText = rewriteMarkdownLinks(withWikilinks, {
+      from: writtenFrom!,
+      to: sourceNotePath,
+      moved: (target) => (target.toLowerCase() === oldMdFile ? `${normNewPath}.md` : target),
+      exists
+    });
+  } else {
+    const oldFileName = `${normOldTitle}.md`;
+    newText = mapOutsideCode(withWikilinks, (part) =>
+      part.replace(/\[([^\]]+)\]\(([^)\n]+)\)/g, (whole: string, linkText: string, href: string) => {
+        const cleanHref = href.trim().replace(/\\/g, '/');
+        const lowerHref = cleanHref.toLowerCase();
 
-    return fullMatch;
-  }));
+        let newHref: string | null = null;
+        if (lowerHref === oldMdFile || lowerHref === `./${oldMdFile}`) {
+          newHref = `${normNewPath}.md`;
+        } else if (lowerHref.endsWith(`/${oldFileName}`)) {
+          newHref = cleanHref.slice(0, cleanHref.length - oldFileName.length) + `${normNewTitle}.md`;
+        } else if (lowerHref === oldFileName) {
+          newHref = `${normNewTitle}.md`;
+        }
+        return newHref !== null && newHref !== cleanHref ? `[${linkText}](${newHref})` : whole;
+      })
+    );
+  }
 
-  return { changed, newText };
+  return { changed: newText !== text, newText };
 }
 
 /**
- * Rewrites path-style wikilinks and relative image paths when a folder is renamed.
+ * Rewrites links when a folder is renamed or moved: path-style wikilinks into it, links and images
+ * that point into it, and the relative ones of the notes inside it.
  */
 export function planFolderRenameLinks(
   text: string,
   params: FolderRenameJobParams,
-  noteRelPath?: string
+  noteRelPath?: string,
+  exists?: PathExists
 ): { changed: boolean; newText: string } {
   if (!text || typeof text !== 'string') {
     return { changed: false, newText: text };
@@ -276,108 +248,67 @@ export function planFolderRenameLinks(
     return { changed: false, newText: text };
   }
 
-  let changed = false;
+  const moved = (target: string): string => rewriteFolderPrefix(target, oldFolder, newFolder);
 
-  // 1. Rewrite path-style wikilinks [[oldFolder/...]] -> [[newFolder/...]]
-  const wikiRegex = /(^|[^!])\[\[([^\]\n]+)\]\]/g;
-  let intermediate = mapOutsideCode(text, (part) => part.replace(wikiRegex, (fullMatch, prefix, inner) => {
-    if (isUnknownWikilink(inner)) return fullMatch;
-    const parsed = parseWikilinkContent(inner);
-    if (!parsed) return fullMatch;
+  // [[oldFolder/...]] only: a bare [[Name]] means a note, even one named like the folder
+  const withWikilinks = rewriteWikilinks(text, (parsed) => {
+    const target = normalizeSlashes(parsed.target);
+    return target.toLowerCase().startsWith(`${oldFolder.toLowerCase()}/`) ? moved(target) : null;
+  });
 
-    const normTarget = normalizeSlashes(parsed.target);
-    if (normTarget.startsWith(`${oldFolder}/`) || normTarget === oldFolder) {
-      const updatedTarget = rewriteFolderPrefix(normTarget, oldFolder, newFolder);
-      if (updatedTarget !== normTarget) {
-        changed = true;
-        const formatted = formatWikilink(updatedTarget, {
-          heading: parsed.heading,
-          alias: parsed.alias,
-          escapedPipe: parsed.escapedPipe
-        });
-        return `${prefix}${formatted}`;
-      }
-    }
-    return fullMatch;
-  }));
+  const notePath = noteRelPath ?? '';
+  const newText = rewriteMarkdownLinks(withWikilinks, {
+    // The note was inside the old folder if it is inside the new one now
+    from: rewriteFolderPrefix(notePath, newFolder, oldFolder),
+    to: notePath,
+    moved,
+    exists,
+    rootPaths: true
+  });
 
-  // 2. Rewrite markdown links and image paths
-  const mdLinkRegex = /(!?)\[([^\]]*)\]\(([^)\n]+)\)/g;
-  const newText = mapOutsideCode(intermediate, (part) => part.replace(mdLinkRegex, (fullMatch, isBang, label, href) => {
-    const cleanHref = href.trim().replace(/\\/g, '/');
-    if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(cleanHref)) {
-      return fullMatch;
-    }
-
-    const normHref = normalizeSlashes(cleanHref);
-    if (normHref.startsWith(`${oldFolder}/`) || normHref === oldFolder) {
-      const updatedHref = rewriteFolderPrefix(normHref, oldFolder, newFolder);
-      if (updatedHref !== normHref) {
-        changed = true;
-        return `${isBang}[${label}](${updatedHref})`;
-      }
-    }
-
-    return fullMatch;
-  }));
-
-  return { changed, newText };
+  return { changed: newText !== text, newText };
 }
 
 /**
- * Rewrites path-style links and relative image paths when a note is moved between folders.
+ * Rewrites links when a note is moved between folders: the relative links and images of the moved
+ * note, and the links in other notes that point at it.
  */
 export function planNoteMoveLinks(
   text: string,
   params: NoteMoveJobParams,
-  isMovedNote: boolean
+  isMovedNote: boolean,
+  holderPath?: string,
+  exists?: PathExists
 ): { changed: boolean; newText: string } {
   if (!text || typeof text !== 'string') {
     return { changed: false, newText: text };
   }
 
-  const oldPathWithoutMd = normalizeSlashes(params.oldNoteRelPath).replace(/\.md$/i, '');
-  const newPathWithoutMd = normalizeSlashes(params.newNoteRelPath).replace(/\.md$/i, '');
-  const oldDir = getParentDir(params.oldNoteRelPath);
-  const newDir = getParentDir(params.newNoteRelPath);
+  const oldPath = normalizeSlashes(params.oldNoteRelPath);
+  const newPath = normalizeSlashes(params.newNoteRelPath);
+  const oldPathWithoutMd = oldPath.replace(/\.md$/i, '');
+  const newPathWithoutMd = newPath.replace(/\.md$/i, '');
+  const oldName = oldPathWithoutMd.slice(oldPathWithoutMd.lastIndexOf('/') + 1);
+  const newName = newPathWithoutMd.slice(newPathWithoutMd.lastIndexOf('/') + 1);
 
-  let changed = false;
-  let currentText = text;
+  let newText = rewriteWikilinks(text, (parsed) => {
+    const target = normalizeSlashes(parsed.target);
+    if (samePath(target, oldPathWithoutMd)) return newPathWithoutMd;
+    // The moved note's link to itself, when the move had to add a number to its name
+    return isMovedNote && samePath(target, oldName) && !samePath(oldName, newName) ? newName : null;
+  });
 
-  // 1. If this is another note linking to the moved note via path-style wikilink:
-  if (!isMovedNote) {
-    const wikiRegex = /(^|[^!])\[\[([^\]\n]+)\]\]/g;
-    currentText = mapOutsideCode(currentText, (part) => part.replace(wikiRegex, (fullMatch, prefix, inner) => {
-      if (isUnknownWikilink(inner)) return fullMatch;
-      const parsed = parseWikilinkContent(inner);
-      if (!parsed) return fullMatch;
-
-      const normTarget = normalizeSlashes(parsed.target);
-      if (normTarget.toLowerCase() === oldPathWithoutMd.toLowerCase()) {
-        changed = true;
-        const formatted = formatWikilink(newPathWithoutMd, {
-          heading: parsed.heading,
-          alias: parsed.alias,
-          escapedPipe: parsed.escapedPipe
-        });
-        return `${prefix}${formatted}`;
-      }
-      return fullMatch;
-    }));
-  }
-
-  // 2. If this is the moved note itself, rebase its relative image paths:
-  if (isMovedNote && oldDir !== newDir) {
-    const imgRes = rewriteImageHrefsInText(currentText, (rawHref) => {
-      return rebaseRelativeImagePath(oldDir, newDir, rawHref);
+  const from = isMovedNote ? oldPath : holderPath;
+  if (from !== undefined) {
+    newText = rewriteMarkdownLinks(newText, {
+      from,
+      to: isMovedNote ? newPath : from,
+      moved: (target) => (samePath(target, oldPath) ? newPath : target),
+      exists
     });
-    if (imgRes.changed) {
-      changed = true;
-      currentText = imgRes.newText;
-    }
   }
 
-  return { changed, newText: currentText };
+  return { changed: newText !== text, newText };
 }
 
 /**

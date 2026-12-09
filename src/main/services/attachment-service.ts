@@ -6,7 +6,7 @@ import { Transform } from 'stream';
 import { pipeline } from 'stream/promises';
 import { Result, ok, err } from '../../shared/result';
 import { SafeWriter } from './safe-writer';
-import { resolveInsideVault } from './vault-reader';
+import { resolveInsideVault, isVaultReachable } from './vault-reader';
 import { claimNewFile, decodeImportedText, vaultContentTest } from './import-files';
 import {
   computeAttachmentRelativePath,
@@ -151,6 +151,7 @@ export class AttachmentService {
    */
   /** Makes sure the vault's attachments folder exists, and hides it on disk once per vault */
   private async ensureAttachmentsDir(vaultRoot: string): Promise<Result<string>> {
+    if (!(await isVaultReachable(vaultRoot))) return err({ kind: 'vaultUnavailable' });
     const attachmentsDir = path.join(vaultRoot, 'attachments');
     try {
       await fs.promises.mkdir(attachmentsDir, { recursive: true });
@@ -585,6 +586,7 @@ export class AttachmentService {
     // The note name this call has taken but not yet written, to give back if something fails
     let claimedPath: string | null = null;
     try {
+      if (!(await isVaultReachable(vaultRoot))) return err({ kind: 'vaultUnavailable' });
       const stat = await fs.promises.stat(sourcePath);
       if (stat.isDirectory()) {
         return err({ kind: 'validation', field: 'sourcePath', reason: 'Directories handled via importFolder' });
@@ -651,6 +653,7 @@ export class AttachmentService {
     sourcePath: string
   ): Promise<Result<AttachmentImportDroppedPathResult>> {
     try {
+      if (!(await isVaultReachable(vaultRoot))) return err({ kind: 'vaultUnavailable' });
       const stat = await fs.promises.stat(sourcePath);
       const rootBaseName = path.basename(sourcePath);
 

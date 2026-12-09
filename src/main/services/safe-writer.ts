@@ -2,12 +2,16 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { Result, ok, err, AppError } from '../../shared/result';
 import { IdGenerator, SystemIdGenerator } from '../../shared/id-generator';
-import { resolveInsideVault } from './vault-reader';
+import { resolveInsideVault, isVaultReachable } from './vault-reader';
 
 export interface WriteOutcome {
   written: boolean;
   bytesWritten: number;
   modified?: number | undefined;
+  /** What the file holds after the write (set by NoteService) */
+  text?: string | undefined;
+  /** Nothing was written: the file held this, which is not what the caller expected */
+  outsideText?: string | undefined;
 }
 
 export interface SafeWriteOptions {
@@ -59,6 +63,8 @@ export class SafeWriter {
    * 5. Flushes file descriptor to disk (handle.sync()).
    * 6. Renames over the target atomically, with retry backoff for locked files.
    * 7. Registers the target in recentWrites so the file watcher ignores it.
+   * Folders are made below vaultRoot only: when vaultRoot itself is gone, nothing is written and
+   * the result is vaultUnavailable. A caller writing elsewhere (app data) makes its folder first.
    */
   async write(
     vaultRoot: string,
@@ -106,7 +112,8 @@ export class SafeWriter {
       // File does not exist yet; continue to write
     }
 
-    // Ensure target directory exists
+    // Ensure target directory exists, never the root itself
+    if (!(await isVaultReachable(vaultRoot))) return err({ kind: 'vaultUnavailable' });
     await fs.promises.mkdir(targetDir, { recursive: true });
 
     // 3. Dot-prefixed temp file in the SAME directory

@@ -50,6 +50,10 @@ export const FirstRunScreen: React.FC<FirstRunScreenProps> = ({ onVaultOpened })
   const handleCreateVault = async (customPath?: string) => {
     setErrorMessage(null);
     try {
+      if (!window.wrriter) {
+        setErrorMessage('IPC vault service is not ready.');
+        return;
+      }
       setLoading(true);
       let targetPath = customPath;
 
@@ -89,6 +93,10 @@ export const FirstRunScreen: React.FC<FirstRunScreenProps> = ({ onVaultOpened })
   const handlePickCustomLocationAndCreate = async () => {
     setErrorMessage(null);
     try {
+      if (!window.wrriter) {
+        setErrorMessage('IPC vault service is not ready.');
+        return;
+      }
       const selectRes = await window.wrriter.vault.selectFolderDialog({});
       if (!selectRes.ok || !selectRes.value) {
         return;

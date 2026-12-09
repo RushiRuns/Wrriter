@@ -40,7 +40,8 @@ describe('IndexClient tells listeners when the index changed', () => {
   it.each([
     ['noteChanged', (c: IndexClient) => c.noteChanged('a.md')],
     ['notesBatchChanged', (c: IndexClient) => c.notesBatchChanged(['a.md', 'b.md'])],
-    ['noteDeleted', (c: IndexClient) => c.noteDeleted('a.md')]
+    ['noteDeleted', (c: IndexClient) => c.noteDeleted('a.md')],
+    ['foldersChanged', (c: IndexClient) => c.foldersChanged(['Work'])]
   ])('after %s has been done by the worker', async (_name, act) => {
     const { transport } = fakeTransport(() => ({ ok: true }));
     const client = new IndexClient({ transport });

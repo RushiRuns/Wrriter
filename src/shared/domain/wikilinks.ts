@@ -159,6 +159,22 @@ export function formatWikilink(
 }
 
 /**
+ * What to write between [[ ]] so that the link finds this note: its file name, with the folder
+ * when another note has the same name. Null when the name holds a character that a link reads as
+ * something else.
+ */
+export function wikilinkTargetFor(notePath: string, allNotePaths: readonly string[]): string | null {
+  const nameOf = (p: string) => p.replace(/\\/g, '/').split('/').pop()!.replace(/\.md$/i, '');
+  const path = notePath.replace(/\\/g, '/');
+  const name = nameOf(path);
+  const shared = allNotePaths.some(
+    (other) => other.replace(/\\/g, '/') !== path && nameOf(other).toLowerCase() === name.toLowerCase()
+  );
+  const target = shared ? path.replace(/\.md$/i, '') : name;
+  return /[#[\]]/.test(target) ? null : target;
+}
+
+/**
  * Rewrites a wikilink's target while preserving its heading and alias parts.
  * e.g. "[[OldNote#Heading|Display]]" with newTarget "NewNote" -> "[[NewNote#Heading|Display]]"
  */

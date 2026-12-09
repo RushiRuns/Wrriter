@@ -5,7 +5,7 @@ import { isUtf8 } from 'buffer';
 /** What Windows-1252 puts at 0x80 to 0x9F. Everywhere else it is the same as Latin-1. */
 const WINDOWS_1252_HIGH =
   '€\u0081‚ƒ„…†‡ˆ‰Š‹Œ\u008DŽ\u008F' +
-  '\u0090‘’“”•–—˜™š›œ\u009DžŸ';
+  '\u0090‘’“”•\u2013\u2014˜™š›œ\u009DžŸ';
 
 export type ImportedText =
   /** Already UTF-8: the text is the file as it is, a byte order mark included */

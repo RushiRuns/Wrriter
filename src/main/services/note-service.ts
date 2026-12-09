@@ -6,7 +6,7 @@ import { VaultReader, type NoteContent as VaultNoteContent } from './vault-reade
 import { OrderService } from './order-service';
 import { sendToRecycleBin } from '../platform/recycle-bin';
 import { resolveInsideVault } from './vault-reader';
-import { sortNotesWithManualOrder, generateKeyBetween } from '../../shared/domain/ordering';
+import { sortNotesWithManualOrder } from '../../shared/domain/ordering';
 import type { NoteListItem } from '../../shared/ipc/contracts';
 import { planSave } from '../../shared/markdown/save';
 import { getPathLengthError } from '../../shared/domain/names';
@@ -49,15 +49,25 @@ export class NoteService {
    * Atomically saves note bytes to disk via planSave and SafeWriter with fsync.
    * Only edited blocks are re-serialized, keeping line endings and BOM intact.
    * If unchanged, skips write without touching disk or modified time.
+   * `expected` is what the caller last saw in the file: when another program has changed it since,
+   * nothing is written and the file's text comes back as outsideText.
    */
-  async saveNote(vaultRoot: string, noteRelPath: string, text: string): Promise<Result<WriteOutcome>> {
+  async saveNote(vaultRoot: string, noteRelPath: string, text: string, expected?: string): Promise<Result<WriteOutcome>> {
     let writeRes: Result<WriteOutcome>;
+    let written = text;
     const currentRes = await this.vaultReader.read(vaultRoot, noteRelPath);
+    // A file that is there but cannot be read cannot be compared, so it is not written over
+    if (expected !== undefined && !currentRes.ok && currentRes.error.kind !== 'notFound') return currentRes;
     if (currentRes.ok) {
+      const current = currentRes.value.text;
       const plan = planSave(currentRes.value.bytes, text);
       if (plan.unchanged) {
-        return ok({ written: false, bytesWritten: 0 });
+        return ok({ written: false, bytesWritten: 0, text: current });
       }
+      if (expected !== undefined && current !== expected && current !== text) {
+        return ok({ written: false, bytesWritten: 0, outsideText: current });
+      }
+      written = plan.text;
       writeRes = await this.safeWriter.write(vaultRoot, noteRelPath, Buffer.from(plan.bytes));
     } else {
       // A new file: its path must fit in Windows (an existing note is never refused for its length)
@@ -66,10 +76,11 @@ export class NoteService {
       writeRes = await this.safeWriter.write(vaultRoot, noteRelPath, text);
     }
 
-    if (writeRes.ok && writeRes.value.written) {
+    if (!writeRes.ok) return writeRes;
+    if (writeRes.value.written) {
       void this.indexClient?.noteChanged(noteRelPath);
     }
-    return writeRes;
+    return ok({ ...writeRes.value, text: written });
   }
 
   /**
@@ -83,13 +94,11 @@ export class NoteService {
       return err({ kind: 'notFound' });
     }
 
-    // Remove pin if pinned
-    await this.orderService.setPin(vaultRoot, noteRelPath, false);
-
     // Attachments are never deleted with a note, even when no other note uses them (SYSTEM.md).
     // Only the note goes to the Recycle Bin.
     const res = await sendToRecycleBin(resolved.value);
     if (res.ok) {
+      await this.orderService.relocate(vaultRoot, { kind: 'note', from: noteRelPath, to: null });
       void this.indexClient?.noteDeleted(noteRelPath);
     }
     return res;
@@ -173,17 +182,15 @@ export class NoteService {
   }
 
   /**
-   * Updates a note's manual sort order in .wrriter/order.json.
+   * Updates the manual sort order of a view in .wrriter/order.json.
    */
   async setOrder(
     vaultRoot: string,
     folderRelPath: string,
     notePath: string,
-    beforeKey: string | null = null,
-    afterKey: string | null = null
+    ordered: readonly { readonly path: string; readonly modified: number }[]
   ): Promise<Result<void>> {
-    const newKey = generateKeyBetween(beforeKey, afterKey);
-    return this.orderService.setOrderKey(vaultRoot, folderRelPath, notePath, newKey);
+    return this.orderService.reorder(vaultRoot, folderRelPath, notePath, ordered);
   }
 
   /**
@@ -272,6 +279,9 @@ export class NoteService {
       this.orderService.getOrderFile(vaultRoot)
     ]);
 
+    // The keys of the view being listed: what is sorted by, and what each note reports
+    const viewOrder = orderFile.folders[folderFilter ?? ''] ?? {};
+
     // 1. Try reading from index worker if available
     if (this.indexClient) {
       const indexRes = await this.getAllIndexedNotes(folderFilter, tagFilter);
@@ -279,9 +289,7 @@ export class NoteService {
       if (indexRes.ok && indexRes.value.length > 0) {
         const items: NoteListItem[] = indexRes.value.map((n: any) => {
           const normalizedPath = n.path.replace(/\\/g, '/');
-          const folderKey = path.posix.dirname(normalizedPath);
-          const folderOrder = orderFile.folders[folderKey] ?? {};
-          const orderKey = folderOrder[normalizedPath];
+          const orderKey = viewOrder[normalizedPath];
           const isPinned = pins.includes(normalizedPath);
           const coverPath = n.cover_path || n.coverPath;
 
@@ -317,9 +325,7 @@ export class NoteService {
             });
           }
           // Manual sorting
-          const folderKey = folderFilter ?? '';
-          const orderMap = orderFile.folders[folderKey] ?? {};
-          return sortNotesWithManualOrder(group, orderMap);
+          return sortNotesWithManualOrder(group, viewOrder);
         };
 
         return ok([...sortGroup(pinnedItems), ...sortGroup(unpinnedItems)]);
@@ -349,9 +355,7 @@ export class NoteService {
 
     const items: NoteListItem[] = tagged.map((n) => {
       const normalizedPath = n.path.replace(/\\/g, '/');
-      const folderKey = path.posix.dirname(normalizedPath);
-      const folderOrder = orderFile.folders[folderKey] ?? {};
-      const orderKey = folderOrder[normalizedPath];
+      const orderKey = viewOrder[normalizedPath];
       const isPinned = pins.includes(normalizedPath);
 
       return {
@@ -377,9 +381,7 @@ export class NoteService {
         return group.slice().sort((a, b) => b.modified - a.modified);
       }
       // Manual sorting
-      const folderKey = folderFilter ?? '';
-      const orderMap = orderFile.folders[folderKey] ?? {};
-      return sortNotesWithManualOrder(group, orderMap);
+      return sortNotesWithManualOrder(group, viewOrder);
     };
 
     return ok([...sortGroup(pinnedItems), ...sortGroup(unpinnedItems)]);

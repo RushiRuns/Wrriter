@@ -147,7 +147,7 @@ The editor shows these formatted. On disk they are standard markdown. Only edite
 | Bullet, numbered and task lists | `-`, `1.`, `- [ ]`, `- [x]` | The note's own bullet character, numbering and indentation are kept |
 | Quote | `>` | Decided (decision 2): `>` is the blockquote, the pull quote is `> [!quote]` |
 | Callout | `> [!type] Title`, then quoted lines | `[!type]-` starts folded, `[!type]+` open and foldable. Folding while reading never changes the file. An unknown type is kept by name |
-| Table | GitHub-style table | |
+| Table | GitHub-style table | Column widths are written only after a column border is dragged: one comment line above the table, `<!-- wr-cols: 140 220 180 -->` (pixels, one number per column). It is an HTML comment, so other markdown apps do not show it. Widths that do not match the columns are ignored. Narrow table mode (Settings) shrinks the widths to fit the note without changing the file |
 | Code block | Fenced with three backticks and a language | `dataview` and `dataviewjs` blocks show a Not run label and are never run |
 | Horizontal rule | `---` | Drawn as the five-dot divider |
 | Image | `![alt|400|center](attachments/pic.png)` | Width in pixels only after a resize. Left alignment writes nothing extra. Path relative to the note: `../attachments/pic.png` from a subfolder. Moving a note rewrites its image paths |
@@ -200,7 +200,7 @@ The editor shows these formatted. On disk they are standard markdown. Only edite
 
 | File | Holds | Merge rule when two devices change it |
 |---|---|---|
-| `vault.json` | Vault id (UUID v4), format version | Never changes after it is made |
+| `vault.json` | Vault id (UUID v4), format version | Never changes after it is made, except in a copy of a vault folder: opened while the original is still there, the copy gets its own id |
 | `pins.json` | Pinned note paths | Newer file wins. Never opens the conflict screen |
 | `order.json` | Per folder: note path to fractional key. A drag writes one entry. A renamed note keeps its key. A note moved to another folder lands at the top of it. Notes with no key show at the top by modified time | Newer file wins. Never opens the conflict screen |
 | `views.json` (V2) | Per folder: list, table, gallery or wall | Newer file wins |
@@ -237,6 +237,7 @@ Key names are proposals. Values and defaults come from the docs named.
 | `accent` | `yellow` | `sky`, `yellow`, `coral`, `mint`, `lilac` | UI hand-off |
 | `motion` | `follow-windows` | `follow-windows`, `reduced`, `full` | Features 8 |
 | `noteMargin` | `24` | 16 to 96, steps of 4 | UI hand-off |
+| `tableOverflow` | `scroll` | `scroll`, `narrow` | A table wider than the note either scrolls sideways on its own, or is squeezed to fit |
 | `keepRunningInBackground` | `true` | | Features 3 |
 | `startWithWindows` | `false` | Offered only while the one above is on | Features 3 |
 | `captureHotkey` | `Ctrl+Alt+N` | Any free combination | Features 3 |
@@ -266,6 +267,8 @@ Also per vault, the Back and Forward history of each open tab (`tabHistories`): 
 
 - One file per vault, written the safe way.
 - Holds the job type, the change (for example the old and new note name), the list of files, and the ticks saved in batches of about 100.
+- A link update is saved without its list of files, which it fills in when its turn comes.
+- Before the first write, also holds a fingerprint of what each file will hold afterwards, so that a resumed job does not make a change twice. A job that could not update every file keeps just those and is tried again at the next three starts.
 - Holds file paths and names only, never the text of a note.
 - In Version 2, a name of an encrypted note is stored encrypted with the vault key, and the job is finished at the next unlock.
 

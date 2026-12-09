@@ -278,10 +278,12 @@ End of note ${i}.
 
     // Execute rename job: OriginalTarget.md -> RenamedTarget.md
     const res = await linkService.renameNoteWithLinks('vault-1', vaultDir, 'OriginalTarget.md', 'RenamedTarget.md');
+    await jobService.whenIdle();
     expect(res.ok).toBe(true);
     if (!res.ok) return;
 
-    expect(res.value.affectedCount).toBe(200);
+    const [job] = await jobsStore.loadJobs('vault-1');
+    expect(job?.files).toHaveLength(200);
 
     // Verify all 200 notes: links updated, and NOTHING else changed
     for (let i = 0; i < 200; i++) {

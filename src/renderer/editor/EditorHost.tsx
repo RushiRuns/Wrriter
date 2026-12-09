@@ -24,11 +24,12 @@ import { BoldMark, ItalicMark, StrikeMark, CodeMark, HighlightMark, TextColorMar
 import { PlaceholderExtension } from './extensions/placeholder';
 import { CalloutNode } from './extensions/callout';
 import { TableNode, TableRowNode, TableHeaderNode, TableCellNode } from './extensions/table';
-import { ImageNode } from './extensions/image';
+import { ImageNode, setPictureNote, showNoteState } from './extensions/image';
 import { FileChipNode, fileChipAtSelection, fileChipFromElement, type FileChipTarget } from './extensions/file-chip';
 import { WikilinkMark, WebLinkMark } from './extensions/links';
 import { MarkdownShortcutsExtension } from './extensions/markdown-shortcuts';
 import { PasteHandlerExtension } from './extensions/paste-handler';
+import { CaretSyncExtension } from './extensions/caret-sync';
 import { DropHandlerExtension } from './extensions/drop-handler';
 import { attachmentNotePath } from './quick-capture';
 import { createNoteDropTarget, type DropTargetHost } from './drop-target';
@@ -43,7 +44,14 @@ import {
   remapMovedPath,
   isInsideDeletedFolder,
   type PathMovedDetail,
-  type FolderDeletedDetail
+  type FolderDeletedDetail,
+  LEAVE_VAULT_EVENT,
+  STAY_IN_VAULT_EVENT,
+  NOTE_DELETING_EVENT,
+  NOTE_DELETE_FAILED_EVENT,
+  type NoteDeleteDetail,
+  type NoteDeletingDetail,
+  CARET_BELOW_TITLE_EVENT
 } from './path-events';
 import { SlashMenuExtension, type SlashMenuState } from './extensions/slash-menu';
 import { SLASH_MENU_ITEMS } from './extensions/slash-menu-items';
@@ -57,17 +65,20 @@ import { BacklinksList } from '../components/BacklinksList';
 import {
   EXTERNAL_CHECK_SAFETY_MS,
   externalCopyNotice,
-  saveExternalCopy
+  saveExternalCopy,
+  type ConflictCopy
 } from './external-conflict';
+import { mergeOutsideProperties, readNoteFields } from './note-fields';
 import { backlinkLookup } from './backlinks';
 import { ContextMenu } from '../components/menu/ContextMenu';
 import { TabStrip } from '../components/TabStrip';
 import { PopOutIcon } from '../components/icons';
 import { markdownToTipTapDoc, tipTapDocToMarkdown } from './markdown-converter';
-import { planEditorSave } from './note-save';
+import { buildEditorMarkdown, planEditorSave } from './note-save';
 import {
   SaveRetryScheduler,
   closeBlockedNotice,
+  vaultChangeBlockedNotice,
   describeSaveError,
   flushTabs,
   hasUnsavedText,
@@ -77,17 +88,16 @@ import {
 } from './save-coordinator';
 import type { AppError } from '../../shared/result';
 import { encodeUtf8 } from '../../shared/markdown/save';
-import { parseFrontmatter, formatCreatedDate } from '../../shared/domain/frontmatter';
-import { parseTagsInput } from '../../shared/domain/tags';
+import { formatCreatedDate } from '../../shared/domain/frontmatter';
+import { parseTagsInput, tagEquals } from '../../shared/domain/tags';
 import { createMissingLinkDecorator } from './link-targets';
 import { planTabOpen, moveToIndex } from './tab-navigation';
-import { WikilinkSuggestExtension, type WikilinkSuggestState } from './extensions/wikilink-suggest';
+import { WikilinkSuggestExtension, closeWikilinkSuggest, type WikilinkSuggestState } from './extensions/wikilink-suggest';
 import { extractTitleFromDoc } from './note-title';
 import { PropertiesLineExtension, propertiesLinePluginKey } from './extensions/properties-line';
 import { Dialog } from '../components/Dialog';
 import type { BacklinkRecord } from '../../shared/ipc/contracts';
 import {
-  extractTitleFromBody,
   shouldRenameFileOnLeave,
   deriveFileNameFromTitle,
   extractNotePreviewAndImage
@@ -234,6 +244,10 @@ export interface TabSession {
   isManualRenamed?: boolean;
   /** Set when the note's file went away with its folder: a save still pending for it must not bring the file back */
   isRemoved?: boolean;
+  /** Its note is being deleted: it is not renamed or checked against the disk meanwhile */
+  isBeingDeleted?: boolean;
+  /** Resolves when that delete has worked or failed; no save writes before it has */
+  deletion?: Promise<void> | undefined;
   findBarState?: FindBarState;
   dateLine?: string;
   tags?: readonly string[];
@@ -259,6 +273,8 @@ export interface EditorHostProps {
   onTabsUpdate?: (tabs: readonly TabSession[], activePath: string | null) => void;
   onNoteSummaryChange?: (summary: { path: string; title: string; preview: string; hasImage: boolean; imageSrc?: string | undefined }) => void;
   onFollowLink?: (target: string, isNewTab: boolean) => void;
+  /** Opens a note by its path in the vault (a backlink), which is not a link to be looked up */
+  onOpenNote?: ((path: string) => void) | undefined;
   /**
    * Asked when a note that has no tab is opened: true means it takes the place of the current
    * tab (a plain click), false means it gets a new tab (Ctrl+click, middle-click).
@@ -284,6 +300,7 @@ export const EditorHost: React.FC<EditorHostProps> = ({
   onTabsUpdate,
   onNoteSummaryChange,
   onFollowLink,
+  onOpenNote,
   shouldReplaceCurrentTab,
   restoredTabs,
   hideTabStrip = false,
@@ -411,7 +428,7 @@ export const EditorHost: React.FC<EditorHostProps> = ({
 
   useEffect(() => {
     if (window.wrriter?.app?.getSettings) {
-      void window.wrriter.app.getSettings().then((res: any) => {
+      void window.wrriter.app.getSettings().then((res) => {
         if (res && res.ok && res.value) {
           setDragHintShown(Boolean(res.value.dragHintShown));
           dragHintShownRef.current = Boolean(res.value.dragHintShown);
@@ -432,7 +449,7 @@ export const EditorHost: React.FC<EditorHostProps> = ({
     let timer: ReturnType<typeof setTimeout> | null = null;
 
     const load = () => {
-      void index.getBacklinks(backlinkLookup(activeTabPath)).then((res: any) => {
+      void index.getBacklinks(backlinkLookup(activeTabPath)).then((res) => {
         if (!cancelled && res?.ok) setBacklinks(res.value);
       });
     };
@@ -535,50 +552,119 @@ export const EditorHost: React.FC<EditorHostProps> = ({
     [refreshSaveIndicator]
   );
 
+  // Puts the properties of the note on screen on its properties line
+  const showProperties = useCallback((tab: TabSession) => {
+    const editor = editorRef.current;
+    if (!editor || tabsRef.current.get(shownPathRef.current ?? '') !== tab) return;
+    editor.view.dispatch(
+      editor.state.tr.setMeta(propertiesLinePluginKey, { tags: tab.tags || [], status: tab.status || null })
+    );
+    tab.editorState = editor.state;
+    setActiveTags(tab.tags || []);
+    setActiveStatus(tab.status || null);
+  }, []);
+
+  /**
+   * A note with unsaved text was changed on disk. Changed properties are taken into the tab when
+   * that loses nothing; otherwise the version on disk is kept as a copy next to the note. After it
+   * the tab may be saved over the file. The notice says what really happened.
+   */
+  const settleOutsideChange = useCallback(
+    async (tab: TabSession, outsideText: string): Promise<ConflictCopy | { readonly kind: 'merged' }> => {
+      const properties = mergeOutsideProperties(tab, outsideText);
+      let settled: ConflictCopy | { readonly kind: 'merged' } = { kind: 'merged' };
+      if (properties) {
+        Object.assign(tab, properties);
+        showProperties(tab);
+      } else {
+        settled = await saveExternalCopy(tab.path, outsideText, {
+          read: (path) => window.wrriter!.note.read({ path }),
+          save: (path, text) => window.wrriter!.note.save({ path, text })
+        });
+        if (settled.kind === 'failed') {
+          // Left as it is, so the next check tries again; the user is told once per version
+          if ((tab as any)._conflictFailedFor !== outsideText) {
+            (tab as any)._conflictFailedFor = outsideText;
+            onNoticeRef.current?.(externalCopyNotice(tab.title, settled));
+          }
+          return settled;
+        }
+        onNoticeRef.current?.(externalCopyNotice(tab.title, settled));
+      }
+      (tab as any)._conflictFailedFor = undefined;
+      tab.originalBytes = encodeUtf8(outsideText);
+      tab.lastSavedText = outsideText;
+      return settled;
+    },
+    [showProperties]
+  );
+
   const performSave = useCallback(
     async (tab: TabSession): Promise<boolean> => {
+      // Nothing is written while the note is being deleted: a save now would bring the file back
+      if (tab.deletion) await tab.deletion;
       if (!tab.editorState || tab.isRemoved) return true;
       const versionSaved = tab.editVersion ?? 0;
 
       // Quick capture mode: write to Inbox/ on first content; skip write if empty
       if (isQuickCapture) {
-        const docJson = tab.editorState.doc.toJSON();
-        const currentMarkdown = tipTapDocToMarkdown(docJson as any);
-        if (!currentMarkdown.trim() && !tab.path) {
+        const bodyMarkdown = tipTapDocToMarkdown(tab.editorState.doc.toJSON() as any);
+        if (!bodyMarkdown.trim() && !tab.path) {
           markSaved(tab, versionSaved);
           return true;
         }
 
         if (window.wrriter?.capture?.saveQuickNote) {
           setIsSaving(true);
-          const res = await window.wrriter.capture.saveQuickNote({
-            text: currentMarkdown,
-            path: tab.path || undefined
-          });
+          // Built each time: the properties may have been taken from the file meanwhile
+          const build = () =>
+            buildEditorMarkdown({
+              original: tab.originalBytes,
+              lastSavedText: tab.lastSavedText || '',
+              doc: tab.editorState!.doc.toJSON() as any,
+              tags: tab.tags,
+              status: tab.status,
+              created: tab.created,
+              frontmatterRaw: tab.frontmatterRaw,
+              hasBrokenFrontmatter: tab.isBrokenFrontmatter
+            });
+          const send = (text: string) =>
+            window.wrriter!.capture!.saveQuickNote({
+              text,
+              path: tab.path || undefined,
+              expected: tab.path ? tab.lastSavedText : undefined
+            });
+          let currentMarkdown = build();
+          let res = await send(currentMarkdown);
+          if (res.ok && res.value.outsideText !== undefined) {
+            const settled = await settleOutsideChange(tab, res.value.outsideText);
+            if (settled.kind !== 'failed') {
+              currentMarkdown = build();
+              res = await send(currentMarkdown);
+            }
+          }
           if (res.ok && res.value.written) {
             const oldPath = tab.path;
             const newPath = res.value.path;
-            const updatedTab: TabSession = {
-              ...tab,
-              path: newPath,
-              title: res.value.title,
-              originalBytes: encodeUtf8(currentMarkdown),
-              lastSavedText: currentMarkdown,
-              isDirty: (tab.editVersion ?? 0) !== versionSaved,
-              saveFailure: null
-            };
+            // The tab stays the same object: an autosave set while this was writing holds it, and
+            // a copy of it still without a path would be saved as a second note
+            tab.path = newPath;
+            tab.title = res.value.title;
+            tab.originalBytes = encodeUtf8(currentMarkdown);
+            tab.lastSavedText = currentMarkdown;
+            tab.isDirty = (tab.editVersion ?? 0) !== versionSaved;
+            tab.saveFailure = null;
             retrySchedulerRef.current?.succeeded(tab);
 
             if (oldPath !== newPath) {
               tabsRef.current.delete(oldPath);
-              tabsRef.current.set(newPath, updatedTab);
+              tabsRef.current.set(newPath, tab);
               activePathRef.current = newPath;
               shownPathRef.current = newPath;
+              if (editorRef.current) setPictureNote(editorRef.current.view, newPath);
               setActiveTabPath(newPath);
               onPathChangeRef.current?.(oldPath, newPath);
               onTitleChangeRef.current?.(res.value.title);
-            } else {
-              tabsRef.current.set(newPath, updatedTab);
             }
             refreshSaveIndicator();
             return true;
@@ -597,57 +683,72 @@ export const EditorHost: React.FC<EditorHostProps> = ({
       }
 
       setIsSaving(true);
-      const plan = planEditorSave({
-        original: tab.originalBytes,
-        lastSavedText: tab.lastSavedText || '',
-        doc: tab.editorState.doc.toJSON() as any,
-        tags: tab.tags,
-        status: tab.status,
-        created: tab.created,
-        frontmatterRaw: tab.frontmatterRaw,
-        hasBrokenFrontmatter: tab.isBrokenFrontmatter
-      });
-
-      if (plan.unchanged) {
-        markSaved(tab, versionSaved);
-        return true;
-      }
-
-      if (window.wrriter?.note?.save) {
-        const res = await window.wrriter.note.save({
-          path: tab.path,
-          text: plan.text
+      // A second and third try follow a change another program made to the file meanwhile
+      for (let attempt = 1; ; attempt++) {
+        const plan = planEditorSave({
+          original: tab.originalBytes,
+          lastSavedText: tab.lastSavedText || '',
+          doc: tab.editorState.doc.toJSON() as any,
+          tags: tab.tags,
+          status: tab.status,
+          created: tab.created,
+          frontmatterRaw: tab.frontmatterRaw,
+          hasBrokenFrontmatter: tab.isBrokenFrontmatter
         });
 
-        if (res.ok) {
-          tab.originalBytes = plan.bytes;
-          tab.lastSavedText = plan.text;
-          if (res.value.modified) {
-            tab.dateLine = formatNoteDate(res.value.modified);
-            // The date on screen belongs to the note on screen, which may be another one
-            if (tabsRef.current.get(shownPathRef.current ?? '') === tab) setActiveDateLine(tab.dateLine);
-          }
+        if (plan.unchanged) {
           markSaved(tab, versionSaved);
-          const summary = extractNotePreviewAndImage(plan.text);
-          onNoteSummaryChangeRef.current?.({
-            path: tab.path,
-            title: tab.title,
-            preview: summary.preview,
-            hasImage: summary.hasImage,
-            imageSrc: summary.imageSrc
-          });
           return true;
         }
+        if (!window.wrriter?.note?.save) break;
 
-        // The text stays in the tab; say why it failed and keep retrying
-        markSaveFailed(tab, res.error);
-        return false;
+        const res = await window.wrriter.note.save({
+          path: tab.path,
+          text: plan.text,
+          // The file is written only if it still holds this, or what is to be written
+          expected: tab.lastSavedText
+        });
+
+        if (!res.ok) {
+          // The text stays in the tab; say why it failed and keep retrying
+          markSaveFailed(tab, res.error);
+          return false;
+        }
+
+        if (res.value.outsideText !== undefined) {
+          const settled = await settleOutsideChange(tab, res.value.outsideText);
+          if (settled.kind !== 'failed' && attempt < 3) continue;
+          markSaveFailed(tab, {
+            kind: 'ruleViolation',
+            rule: settled.kind === 'failed' ? settled.reason : 'another program keeps changing the file'
+          });
+          return false;
+        }
+
+        // What is really in the file now, which the next save is checked against
+        tab.lastSavedText = res.value.text ?? plan.text;
+        tab.originalBytes = encodeUtf8(tab.lastSavedText);
+        if (res.value.modified) {
+          tab.dateLine = formatNoteDate(res.value.modified);
+          // The date on screen belongs to the note on screen, which may be another one
+          if (tabsRef.current.get(shownPathRef.current ?? '') === tab) setActiveDateLine(tab.dateLine);
+        }
+        markSaved(tab, versionSaved);
+        const summary = extractNotePreviewAndImage(plan.text);
+        onNoteSummaryChangeRef.current?.({
+          path: tab.path,
+          title: tab.title,
+          preview: summary.preview,
+          hasImage: summary.hasImage,
+          imageSrc: summary.imageSrc
+        });
+        return true;
       }
 
       markSaved(tab, versionSaved);
       return true;
     },
-    [isQuickCapture, markSaved, markSaveFailed, refreshSaveIndicator]
+    [isQuickCapture, markSaved, markSaveFailed, refreshSaveIndicator, settleOutsideChange]
   );
 
   // Saves one tab. Saves of the same tab run one after another, so a retry, an autosave and
@@ -697,7 +798,7 @@ export const EditorHost: React.FC<EditorHostProps> = ({
       // The file itself goes on the clipboard, so it can be pasted into File Explorer
       void window.wrriter?.attachment
         ?.copyToClipboard?.({ notePath, path: chip.path })
-        .then((res: any) => {
+        .then((res) => {
           if (res && !res.ok) {
             onNoticeRef.current?.(`Could not copy "${chip.name}". Use Show in File Explorer to copy it from there.`);
           }
@@ -788,11 +889,28 @@ export const EditorHost: React.FC<EditorHostProps> = ({
     return () => scheduler?.cancelAll();
   }, []);
 
+  // The note whose next load puts the cursor below its title (just made by the quick switcher)
+  const caretBelowTitleRef = useRef<string | null>(null);
+  useEffect(() => {
+    const remember = (e: Event) => {
+      caretBelowTitleRef.current = (e as CustomEvent<{ path: string }>).detail.path;
+    };
+    window.addEventListener(CARET_BELOW_TITLE_EVENT, remember);
+    return () => window.removeEventListener(CARET_BELOW_TITLE_EVENT, remember);
+  }, []);
+
+  // The tabs whose note is being deleted right now, by path
+  const heldForDeleteRef = useRef(new Map<string, { tab: TabSession; release: () => void }>());
+
+  // Set while the vault is being changed: the notes are saved, and nothing else is read or typed
+  const leavingVaultRef = useRef(false);
+  const checkRenameOnLeaveRef = useRef<((tab: TabSession) => Promise<string>) | null>(null);
+
   // Checks and executes title-based file rename on leaving note
   const checkRenameOnLeave = useCallback(
     // Resolves with the path the tab has afterwards (it changes when the note is renamed)
     async (tab: TabSession): Promise<string> => {
-      if (!tab.editorState) return tab.path;
+      if (!tab.editorState || tab.isBeingDeleted) return tab.path;
       // The top of a note with broken frontmatter is the frontmatter, not a title
       if (tab.isBrokenFrontmatter) return tab.path;
 
@@ -818,20 +936,24 @@ export const EditorHost: React.FC<EditorHostProps> = ({
 
           if (res.ok) {
             const oldPath = tab.path;
+            // The name asked for may have been taken, so the note got a number
+            const finalPath = res.value?.path ?? newPath;
             // The same tab object keeps going under its new path, in the same place in the strip:
             // a save timer that still holds it must write to the new path, not bring the old file back.
-            tab.path = newPath;
+            tab.path = finalPath;
             tab.title = newTitle;
-            tab.initialFileName = newFileName;
+            tab.initialFileName = finalPath.slice(finalPath.lastIndexOf('/') + 1);
             tab.initialTitle = newTitle;
-            tabsRef.current = rekeyTabMap(tabsRef.current, new Map([[oldPath, newPath]]));
-            if (shownPathRef.current === oldPath) shownPathRef.current = newPath;
-            onPathChangeRef.current?.(oldPath, newPath);
+            if (finalPath !== oldPath) {
+              tabsRef.current = rekeyTabMap(tabsRef.current, new Map([[oldPath, finalPath]]));
+              if (shownPathRef.current === oldPath) shownPathRef.current = finalPath;
+              onPathChangeRef.current?.(oldPath, finalPath);
+            }
             // The title belongs to the note on screen; the user may already have clicked another one
             if (activePathRef.current === oldPath) onTitleChangeRef.current?.(newTitle);
             notifyTabs();
             void checkExternalChanges();
-            return newPath;
+            return finalPath;
           }
         }
       }
@@ -839,6 +961,7 @@ export const EditorHost: React.FC<EditorHostProps> = ({
     },
     [notifyTabs]
   );
+  checkRenameOnLeaveRef.current = checkRenameOnLeave;
 
   // Properties Line actions (Add tag, Set status)
   const handleOpenAddTag = useCallback(() => {
@@ -880,7 +1003,7 @@ export const EditorHost: React.FC<EditorHostProps> = ({
 
     for (const tag of parts) {
       // Tags are case-insensitive with the first spelling shown (M3 Tags specification)
-      if (!currentTags.some((existing) => existing.toLowerCase() === tag.toLowerCase())) {
+      if (!currentTags.some((existing) => tagEquals(existing, tag))) {
         currentTags.push(tag);
         changed = true;
       }
@@ -958,7 +1081,8 @@ export const EditorHost: React.FC<EditorHostProps> = ({
   }, [handleOpenAddTag, handleOpenSetStatus]);
 
   const refreshFileChips = useCallback((editorInstance: Editor, noteRelPath: string | null) => {
-    if (!window.wrriter?.attachment?.getInfo) return;
+    const attachment = window.wrriter?.attachment;
+    if (!attachment?.getInfo) return;
     const doc = editorInstance.state.doc;
     const chips: Array<{ pos: number; path: string; name: string }> = [];
 
@@ -976,7 +1100,7 @@ export const EditorHost: React.FC<EditorHostProps> = ({
 
     void Promise.all(
       chips.map(async (chip) => {
-        const infoRes = await window.wrriter.attachment.getInfo({
+        const infoRes = await attachment.getInfo({
           notePath: noteRelPath || '',
           path: chip.path
         });
@@ -1057,6 +1181,7 @@ export const EditorHost: React.FC<EditorHostProps> = ({
         TextColorMark,
         WikilinkMark,
         WebLinkMark,
+        CaretSyncExtension,
         MarkdownShortcutsExtension,
         PlaceholderExtension,
         PasteHandlerExtension.configure({
@@ -1402,6 +1527,8 @@ export const EditorHost: React.FC<EditorHostProps> = ({
         if (failed.length === 0) {
           void window.wrriter?.window?.close?.();
         } else {
+          // A Quit that asked for this close is off
+          void window.wrriter?.window?.closeBlocked?.();
           onNoticeRef.current?.(
             closeBlockedNotice(
               failed.map((tab) => tab.title),
@@ -1419,7 +1546,7 @@ export const EditorHost: React.FC<EditorHostProps> = ({
       // A caller that must wait (Open in main window) hands over a list; the save is added to it
       const pending = customEvent.detail?.pending;
       if (Array.isArray(pending)) {
-        // The waiting autosave holds the tab as it was before this save; it must not save the note a second time
+        // This save writes everything; the waiting autosave would only write it again
         if (autosaveTimeoutRef.current) {
           clearTimeout(autosaveTimeoutRef.current);
           autosaveTimeoutRef.current = null;
@@ -1436,7 +1563,42 @@ export const EditorHost: React.FC<EditorHostProps> = ({
     };
     window.addEventListener('wrriter:flush-note', handleFlushNote);
 
+    // Another vault is about to be shown. Every note is saved into this one and no more typing is
+    // taken: the editor is then either replaced, or told to stay.
+    const saveBeforeLeaving = async (): Promise<boolean> => {
+      const { failed } = await flushOpenTabsRef.current();
+      if (failed.length > 0) {
+        onNoticeRef.current?.(
+          vaultChangeBlockedNotice(
+            failed.map((tab) => tab.title),
+            failed[0]?.saveFailure ?? 'unknown error'
+          )
+        );
+        return false;
+      }
+      const shown = tabsRef.current.get(shownPathRef.current ?? '');
+      if (shown) await checkRenameOnLeaveRef.current?.(shown);
+      return true;
+    };
+    const handleLeaveVault = (e: Event) => {
+      leavingVaultRef.current = true;
+      editor.setEditable(false, false);
+      if (autosaveTimeoutRef.current) {
+        clearTimeout(autosaveTimeoutRef.current);
+        autosaveTimeoutRef.current = null;
+      }
+      (e as CustomEvent<{ pending: Promise<boolean>[] }>).detail.pending.push(saveBeforeLeaving());
+    };
+    const handleStayInVault = () => {
+      leavingVaultRef.current = false;
+      editor.setEditable(true, false);
+    };
+    window.addEventListener(LEAVE_VAULT_EVENT, handleLeaveVault);
+    window.addEventListener(STAY_IN_VAULT_EVENT, handleStayInVault);
+
     return () => {
+      window.removeEventListener(LEAVE_VAULT_EVENT, handleLeaveVault);
+      window.removeEventListener(STAY_IN_VAULT_EVENT, handleStayInVault);
       window.removeEventListener('beforeunload', handleBeforeUnload);
       window.removeEventListener('wrriter:flush-note', handleFlushNote);
       if (autosaveTimeoutRef.current) {
@@ -1590,30 +1752,24 @@ export const EditorHost: React.FC<EditorHostProps> = ({
           if (res.ok) {
             rawText = res.value.text;
             originalBytes = encodeUtf8(rawText);
-            // The title is the first line of the note itself, not of the properties block above it
-            const fm = parseFrontmatter(rawText);
-            // (an opening --- that is never closed is not a properties block: all of it is text)
-            title = extractTitleFromBody(fm.isUnclosed ? rawText : fm.body) || initialBase;
-
             const mtime = res.value.modified || Date.now();
             dateLine = formatNoteDate(mtime);
 
-            if (fm.isBroken) {
-              isBrokenFrontmatter = true;
+            ({ title, tags, status, created, isBrokenFrontmatter, frontmatterRaw } = readNoteFields(rawText, initialBase));
+            if (isBrokenFrontmatter) {
               onNoticeRef.current?.('Broken frontmatter: shown as text and kept as it is unless you edit it');
-              tags = [];
-              status = null;
-              created = null;
-            } else {
-              tags = fm.tags;
-              status = fm.status;
-              created = fm.created;
-              frontmatterRaw = fm.hasFrontmatter ? fm.raw : '';
             }
           }
         }
 
         const docJson = markdownToTipTapDoc(rawText);
+        // A note just made from its title: a line to type on below the heading. Nothing is written
+        // for it until something is typed.
+        const belowTitle = caretBelowTitleRef.current === activeNotePath;
+        caretBelowTitleRef.current = null;
+        if (belowTitle && docJson.content?.[docJson.content.length - 1]?.type === 'heading') {
+          docJson.content.push({ type: 'paragraph' });
+        }
         targetTab = {
           path: activeNotePath,
           title,
@@ -1647,11 +1803,12 @@ export const EditorHost: React.FC<EditorHostProps> = ({
         }
 
         // Load the note into a fresh state so this tab starts with an empty undo history
-        editor.view.updateState(createFreshNoteState(editor.state, docJson as any));
+        showNoteState(editor.view, createFreshNoteState(editor.state, docJson as any), targetTab.path);
         refreshFileChipsRef.current(editor, targetTab.path);
         editor.view.dispatch(
           editor.state.tr.setMeta(propertiesLinePluginKey, { tags, status })
         );
+        if (belowTitle) editor.commands.focus('end');
         targetTab.editorState = editor.state;
         onTitleChangeRef.current?.(title);
         setActiveTags(tags);
@@ -1659,7 +1816,7 @@ export const EditorHost: React.FC<EditorHostProps> = ({
         setActiveDateLine(dateLine);
       } else if (targetTab.editorState) {
         // Swap EditorState in O(1) time without re-mounting editor DOM
-        editor.view.updateState(targetTab.editorState);
+        showNoteState(editor.view, targetTab.editorState, targetTab.path);
         refreshFileChipsRef.current(editor, targetTab.path);
         if (targetTab.savedSelection) {
           try {
@@ -1683,7 +1840,7 @@ export const EditorHost: React.FC<EditorHostProps> = ({
         // Target tab in memory but editorState cleared (e.g. quietly reloaded in place while in background)
         const rawText = targetTab.lastSavedText ?? (targetTab.originalBytes.length > 0 ? new TextDecoder().decode(targetTab.originalBytes) : '');
         const docJson = markdownToTipTapDoc(rawText);
-        editor.view.updateState(createFreshNoteState(editor.state, docJson as any));
+        showNoteState(editor.view, createFreshNoteState(editor.state, docJson as any), targetTab.path);
         refreshFileChipsRef.current(editor, targetTab.path);
         editor.view.dispatch(
           editor.state.tr.setMeta(propertiesLinePluginKey, {
@@ -1763,10 +1920,19 @@ export const EditorHost: React.FC<EditorHostProps> = ({
   // Outside changes handler (quiet reload if clean; save (External).md if dirty; notify if deleted)
   const checkExternalChanges = useCallback(async () => {
     for (const tab of tabsRef.current.values()) {
+      // During a change of vault a read could answer from the other vault
+      if (leavingVaultRef.current) return;
       if (!window.wrriter?.note?.read) continue;
       // A restored tab that was never opened has nothing here to compare
       if (tab.isStub) continue;
+      // A note being saved is left to the save, which looks at the file itself
+      if (saveInFlightRef.current.has(tab) || tab.isBeingDeleted) continue;
+      const seen = tab.lastSavedText;
       const res = await window.wrriter.note.read({ path: tab.path });
+      // Saved while it was being read: what was read may be the older text
+      if (saveInFlightRef.current.has(tab) || tab.lastSavedText !== seen) continue;
+      // Deleted while it was being read: that is not news to the user
+      if (tab.isBeingDeleted || tab.isRemoved) continue;
       if (!res.ok) {
         if (tab.originalBytes.length > 0 && !(tab as any)._deletedNotified) {
           (tab as any)._deletedNotified = true;
@@ -1784,6 +1950,21 @@ export const EditorHost: React.FC<EditorHostProps> = ({
         if (!tab.isDirty) {
           tab.originalBytes = diskBytes;
           tab.lastSavedText = diskText;
+          // Title, tags, status and the rest follow the file, so a later save keeps them
+          const fields = readNoteFields(diskText, tab.path.slice(tab.path.lastIndexOf('/') + 1).replace(/\.md$/i, ''));
+          if (fields.isBrokenFrontmatter && !tab.isBrokenFrontmatter) {
+            onNoticeRef.current?.('Broken frontmatter: shown as text and kept as it is unless you edit it');
+          }
+          const retitled = fields.title !== tab.title;
+          Object.assign(tab, fields);
+          if (retitled) {
+            // As if the note had just been opened: the new title is not a reason to rename the file
+            tab.initialTitle = fields.title;
+            if (tab.path === shownPathRef.current) onTitleChangeRef.current?.(fields.title);
+            notifyTabs();
+          }
+          tab.dateLine = formatNoteDate(res.value.modified || Date.now());
+          if (tab.path === shownPathRef.current) setActiveDateLine(tab.dateLine);
           const newText = diskText;
           const docJson = markdownToTipTapDoc(newText);
           if (editorRef.current && tab.path === shownPathRef.current) {
@@ -1795,6 +1976,7 @@ export const EditorHost: React.FC<EditorHostProps> = ({
               const to = Math.min(currentSelection.to, maxPos);
               editorRef.current.commands.setTextSelection({ from, to });
             } catch {}
+            showProperties(tab);
           } else {
             // Note open in another tab updated in place; preserve its cursor
             if (tab.editorState) {
@@ -1807,29 +1989,11 @@ export const EditorHost: React.FC<EditorHostProps> = ({
           }
         } else {
           if (!window.wrriter?.note?.save) continue;
-
-          // The outside version is kept as a copy next to the note. The notice says what really
-          // happened, and the outside version counts as handled only when a copy was kept.
-          const copy = await saveExternalCopy(tab.path, diskText, {
-            read: (path) => window.wrriter!.note.read({ path }),
-            save: (path, text) => window.wrriter!.note.save({ path, text })
-          });
-          if (copy.kind === 'failed') {
-            // Left as it is, so the next check tries again; the user is told once per version
-            if ((tab as any)._conflictFailedFor !== diskText) {
-              (tab as any)._conflictFailedFor = diskText;
-              onNoticeRef.current?.(externalCopyNotice(tab.title, copy));
-            }
-            continue;
-          }
-          (tab as any)._conflictFailedFor = undefined;
-          onNoticeRef.current?.(externalCopyNotice(tab.title, copy));
-          tab.originalBytes = diskBytes;
-          tab.lastSavedText = diskText;
+          await settleOutsideChange(tab, diskText);
         }
       }
     }
-  }, []);
+  }, [notifyTabs, showProperties, settleOutsideChange]);
 
   useEffect(() => {
     let lastCheckTime = 0;
@@ -2393,12 +2557,56 @@ export const EditorHost: React.FC<EditorHostProps> = ({
         if (prevPath) handleSelectTab(prevPath);
       }
     };
+    // A note is about to be deleted. What was typed is saved first, so it goes to the Recycle Bin
+    // with the note, and from then on no save runs until the delete has worked or failed.
+    const handleNoteDeleting = (e: Event) => {
+      const { path, pending } = (e as CustomEvent<NoteDeletingDetail>).detail;
+      const tab = tabsRef.current.get(path);
+      if (!tab || tab.isStub || tab.isBeingDeleted) return;
+      tab.isBeingDeleted = true;
+      // No more typing into a note that is going
+      if (shownPathRef.current === path) editorRef.current?.setEditable(false, false);
+      pending.push(
+        (async () => {
+          let saved = true;
+          if (hasUnsavedText(tab)) saved = await saveTabSessionRef.current(tab);
+          else await saveInFlightRef.current.get(tab);
+          tab.deletion = new Promise<void>((release) => heldForDeleteRef.current.set(path, { tab, release }));
+          return saved;
+        })()
+      );
+    };
+
+    // The delete is over, one way or the other: the saves that waited carry on
+    const releaseAfterDelete = (path: string): TabSession | undefined => {
+      const held = heldForDeleteRef.current.get(path);
+      if (!held) return undefined;
+      heldForDeleteRef.current.delete(path);
+      held.tab.isBeingDeleted = false;
+      held.tab.deletion = undefined;
+      held.release();
+      if (!leavingVaultRef.current) editorRef.current?.setEditable(true, false);
+      return held.tab;
+    };
+
+    const handleNoteDeleteFailed = (e: Event) => {
+      const tab = releaseAfterDelete((e as CustomEvent<NoteDeleteDetail>).detail.path);
+      if (tab && hasUnsavedText(tab)) void saveTabSessionRef.current(tab);
+    };
+
     const handleNoteDeleted = (e: Event) => {
       const customEvent = e as CustomEvent<{ path: string }>;
       const deletedPath = customEvent.detail?.path;
       if (!deletedPath) return;
 
       const tab = tabsRef.current.get(deletedPath);
+      // Marked before the waiting saves are let go, so that none of them writes the file again
+      for (const gone of [tab, heldForDeleteRef.current.get(deletedPath)?.tab]) {
+        if (!gone) continue;
+        gone.isRemoved = true;
+        retrySchedulerRef.current?.cancel(gone);
+      }
+      releaseAfterDelete(deletedPath);
       if (tab) {
         tabsRef.current.delete(deletedPath);
         if (activePathRef.current === deletedPath) {
@@ -2431,6 +2639,7 @@ export const EditorHost: React.FC<EditorHostProps> = ({
       const shown = shownPathRef.current;
       if (shown !== null && renames.has(shown)) {
         shownPathRef.current = renames.get(shown)!;
+        if (editorRef.current) setPictureNote(editorRef.current.view, renames.get(shown)!);
         setActiveTabPath(renames.get(shown)!);
       }
       notifyTabs();
@@ -2476,6 +2685,8 @@ export const EditorHost: React.FC<EditorHostProps> = ({
     window.addEventListener('wrriter:next-tab', handleNextTabCmd);
     window.addEventListener('wrriter:prev-tab', handlePrevTabCmd);
     window.addEventListener('wrriter:note-deleted', handleNoteDeleted);
+    window.addEventListener(NOTE_DELETING_EVENT, handleNoteDeleting);
+    window.addEventListener(NOTE_DELETE_FAILED_EVENT, handleNoteDeleteFailed);
     slashListeners.forEach(([event, handler]) => window.addEventListener(event, handler));
     formatListeners.forEach(([event, handler]) => window.addEventListener(event, handler));
 
@@ -2493,6 +2704,8 @@ export const EditorHost: React.FC<EditorHostProps> = ({
       window.removeEventListener('wrriter:next-tab', handleNextTabCmd);
       window.removeEventListener('wrriter:prev-tab', handlePrevTabCmd);
       window.removeEventListener('wrriter:note-deleted', handleNoteDeleted);
+      window.removeEventListener(NOTE_DELETING_EVENT, handleNoteDeleting);
+      window.removeEventListener(NOTE_DELETE_FAILED_EVENT, handleNoteDeleteFailed);
       window.removeEventListener(PATH_MOVED_EVENT, handlePathMoved);
       window.removeEventListener(FOLDER_DELETED_EVENT, handleFolderDeleted);
       slashListeners.forEach(([event, handler]) => window.removeEventListener(event, handler));
@@ -2576,7 +2789,7 @@ export const EditorHost: React.FC<EditorHostProps> = ({
               {backlinksExpanded && (
                 <BacklinksList
                   items={backlinks}
-                  onOpen={(sourcePath) => onFollowLinkRef.current?.(sourcePath, false)}
+                  onOpen={(sourcePath) => onOpenNote?.(sourcePath)}
                 />
               )}
             </div>
@@ -2595,7 +2808,11 @@ export const EditorHost: React.FC<EditorHostProps> = ({
         editor={editorRef.current}
         suggestState={wikilinkSuggestState}
         availableNotes={availableNotesRef.current}
-        onClose={() => setWikilinkSuggestState(null)}
+        onClose={() => {
+          setWikilinkSuggestState(null);
+          const view = editorRef.current?.view;
+          if (view) closeWikilinkSuggest(view);
+        }}
         onSelectCurrentRef={onSelectWikilinkSuggestRef}
       />
 

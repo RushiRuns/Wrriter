@@ -126,6 +126,13 @@ export const SettingsWindow: React.FC<SettingsWindowProps> = ({
     handleMarginChange(24);
   };
 
+  // Handle wide-table behaviour: scroll that table, or squeeze it to fit
+  const handleTableOverflowChange = (next: AppSettingsContract['tableOverflow']) => {
+    document.documentElement.setAttribute('data-table-mode', next);
+    void onSaveSettings({ tableOverflow: next });
+  };
+  const tableOverflow = currentSettings.tableOverflow === 'narrow' ? 'narrow' : 'scroll';
+
   // Handle System Toggles
   const handleToggleKeepRunning = (checked: boolean) => {
     setKeepRunning(checked);
@@ -194,7 +201,7 @@ export const SettingsWindow: React.FC<SettingsWindowProps> = ({
             title="Close (Escape)"
             aria-label="Close settings"
           >
-            <CloseIcon />
+            <CloseIcon className="ic sm" />
           </button>
         </div>
 
@@ -367,6 +374,32 @@ export const SettingsWindow: React.FC<SettingsWindowProps> = ({
                     title="Reset to 24 px default"
                   >
                     Reset
+                  </button>
+                </div>
+              </div>
+
+              {/* Wide tables */}
+              <div className="wr-settings-section">
+                <div className="wr-settings-label">Wide tables</div>
+                <div className="wr-settings-desc">
+                  What a table does when it has more columns than fit in the note
+                </div>
+                <div className="wr-settings-pills">
+                  <button
+                    type="button"
+                    className={`wr-settings-pill ${tableOverflow === 'scroll' ? 'on' : ''}`}
+                    onClick={() => handleTableOverflowChange('scroll')}
+                    title="Keep columns readable and scroll that table sideways"
+                  >
+                    Scroll table
+                  </button>
+                  <button
+                    type="button"
+                    className={`wr-settings-pill ${tableOverflow === 'narrow' ? 'on' : ''}`}
+                    onClick={() => handleTableOverflowChange('narrow')}
+                    title="Squeeze the columns so the table fits the note"
+                  >
+                    Narrow table
                   </button>
                 </div>
               </div>

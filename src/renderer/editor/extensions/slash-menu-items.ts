@@ -33,7 +33,7 @@ async function insertPickedImage(
   const { getActiveNotePath, onNotice } = slashMenuStorage(editor);
   try {
     const bytes = new Uint8Array(await file.arrayBuffer());
-    const res = await (window as any).wrriter?.attachment?.save?.({
+    const res = await window.wrriter?.attachment?.save?.({
       notePath: getActiveNotePath?.() ?? '',
       fileName: file.name,
       bytes

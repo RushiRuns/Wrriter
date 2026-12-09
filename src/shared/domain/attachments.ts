@@ -175,6 +175,12 @@ export function encodeAttachmentPath(relativePath: string): string {
 }
 
 /**
+ * What goes where a wrriter-vault address has its host name. A path cannot start there: a host name
+ * cannot hold "Dépenses", and turns a folder called "2024" into an IP address.
+ */
+export const VAULT_ASSET_HOST = 'vault-files';
+
+/**
  * The path inside the vault of a reference written in a note, ready for a wrriter-vault URL.
  * The reference may be percent-encoded or, in older notes, the file name as it is.
  */
@@ -266,7 +272,7 @@ export function canonicalizeAttachmentPath(noteRelPath: string, rawRef: string):
   }
 
   // Strip wrriter-vault protocol if present
-  let cleanRef = trimmed.replace(/^wrriter-vault:\/\/\/?/i, '');
+  let cleanRef = trimmed.replace(/^wrriter-vault:\/\/(vault-files\/|\/)?/i, '');
 
   // Strip query string and hashes, unless the # is part of a file name written as it is
   const withoutQuery = cleanRef.split('?')[0]?.split('#')[0] || cleanRef;

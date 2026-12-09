@@ -3,12 +3,18 @@ import { Plugin, PluginKey, type EditorState, type Transaction } from '@tiptap/p
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view';
 import type { Node as PMNode, Schema } from '@tiptap/pm/model';
 import { markdownToTipTapDoc } from '../markdown-converter';
-import { htmlToCleanMarkdown } from './paste-handler';
+import { shouldReadAsHtml } from './clipboard-html';
+import { extractPlainTextFromHtml } from './paste-handler';
 import { parseBrowserImageDrop, parseBrowserLinkDrop } from '../../../shared/domain/drag-drop';
 import { encodeAttachmentPath, isInlineImageExtension } from '../../../shared/domain/attachments';
 import { insertWikilink } from './wikilink-suggest';
 import { fileChipAttrsFor } from './file-chip';
-import { toMessage } from '../../../shared/result';
+import { toMessage, type Result } from '../../../shared/result';
+import type {
+  AttachmentDownloadImageResult,
+  AttachmentInspectPathResult,
+  AttachmentSaveResult
+} from '../../../shared/ipc';
 import type { DropTarget } from '../drop-target';
 
 export interface DropHandlerOptions {
@@ -350,7 +356,7 @@ export const DropHandlerExtension = Extension.create<DropHandlerOptions>({
             }
           },
 
-          handleDrop(view, event, _slice, moved) {
+          handleDrop(view, event, slice, moved) {
             removeDropIndicator();
 
             if (moved) {
@@ -405,7 +411,7 @@ export const DropHandlerExtension = Extension.create<DropHandlerOptions>({
             const isBrowserFile = Boolean(
               files.length === 1 &&
               firstFile &&
-              !(window as any).wrriter?.getPathForFile?.(firstFile) &&
+              !window.wrriter?.getPathForFile?.(firstFile) &&
               !(firstFile as any).path
             );
 
@@ -425,12 +431,12 @@ export const DropHandlerExtension = Extension.create<DropHandlerOptions>({
               addDropMark(view, dropId, dropPos, 'Saving image');
 
               void (async () => {
-                let dlRes: any = null;
+                let dlRes: Result<AttachmentDownloadImageResult> | undefined;
                 try {
                   if (isBrowserFile && firstFile && firstFile.size > 0) {
                     // Real file payload present in dataTransfer
                     const bytes = new Uint8Array(await firstFile.arrayBuffer());
-                    const saveRes = await (window as any).wrriter?.attachment?.save?.({
+                    const saveRes = await window.wrriter?.attachment?.save?.({
                       notePath,
                       fileName: firstFile.name || 'image.png',
                       bytes
@@ -440,7 +446,7 @@ export const DropHandlerExtension = Extension.create<DropHandlerOptions>({
                       : saveRes;
                   } else if (browserImg?.imageUrl) {
                     // Download in main process
-                    dlRes = await (window as any).wrriter?.attachment?.downloadImage?.({
+                    dlRes = await window.wrriter?.attachment?.downloadImage?.({
                       notePath,
                       url: browserImg.imageUrl,
                       altText: browserImg.altText
@@ -454,7 +460,7 @@ export const DropHandlerExtension = Extension.create<DropHandlerOptions>({
                 const blocks: PMNode[] = [];
                 let notice = '';
 
-                if (outcome?.downloaded) {
+                if (outcome?.downloaded && outcome.relativePath) {
                   blocks.push(
                     imageType.create({
                       src: encodeAttachmentPath(outcome.relativePath),
@@ -475,7 +481,7 @@ export const DropHandlerExtension = Extension.create<DropHandlerOptions>({
 
                 const placed = await target.apply((state) => insertAtDropMark(state, dropId, blocks));
                 if (!placed && blocks.length > 0) {
-                  notice = outcome?.downloaded
+                  notice = outcome?.downloaded && outcome.fileName
                     ? `Could not add ${quoted([outcome.fileName])} to its note, which was changed or removed. The picture is in the attachments folder.`
                     : 'Could not add the picture to its note, which was changed or removed.';
                 }
@@ -509,14 +515,14 @@ export const DropHandlerExtension = Extension.create<DropHandlerOptions>({
                 };
 
                 for (const file of files) {
-                  const sourcePath = (window as any).wrriter?.getPathForFile
-                    ? (window as any).wrriter.getPathForFile(file)
+                  const sourcePath = window.wrriter?.getPathForFile
+                    ? window.wrriter.getPathForFile(file)
                     : (file as any).path || '';
 
-                  if (sourcePath && (window as any).wrriter?.attachment?.inspectPath) {
-                    let infoRes: any = null;
+                  if (sourcePath && window.wrriter?.attachment?.inspectPath) {
+                    let infoRes: Result<AttachmentInspectPathResult> | undefined;
                     try {
-                      infoRes = await (window as any).wrriter.attachment.inspectPath({ path: sourcePath });
+                      infoRes = await window.wrriter.attachment.inspectPath({ path: sourcePath });
                     } catch {
                       // Reported below
                     }
@@ -564,7 +570,7 @@ export const DropHandlerExtension = Extension.create<DropHandlerOptions>({
                   let showProgress = false;
                   const total = itemsToSave.length;
 
-                  const api = (window as any).wrriter?.attachment;
+                  const api = window.wrriter?.attachment;
                   const percentFor = (done: number, of: number) => {
                     const fraction = of > 0 ? Math.min(1, done / of) : 0;
                     // 100% is shown only when the file is really in
@@ -609,8 +615,8 @@ export const DropHandlerExtension = Extension.create<DropHandlerOptions>({
                       }
 
                       try {
-                        let saved: any = null;
-                        let saveRes: any = null;
+                        let saved: AttachmentSaveResult | null = null;
+                        let saveRes: Result<AttachmentSaveResult> | undefined;
                         if (item.sourcePath && api?.saveDroppedFile) {
                           saveRes = await api.saveDroppedFile({
                             notePath,
@@ -728,18 +734,15 @@ export const DropHandlerExtension = Extension.create<DropHandlerOptions>({
 
             // 6. Selected text from a browser or another app -> markdown at drop point
             if (html || plain) {
+              // HTML the editor can read itself is left to it, as for a paste
+              const types = Array.from(dataTransfer.types ?? []);
+              if (slice && slice.content.size > 0 && shouldReadAsHtml(html, plain, types)) return false;
+
               event.preventDefault();
               const coords = view.posAtCoords({ left: event.clientX, top: event.clientY });
               const dropPos = coords ? coords.pos : view.state.selection.from;
 
-              let markdown = '';
-              if (html) {
-                markdown = htmlToCleanMarkdown(html);
-              }
-              if (!markdown.trim() && plain) {
-                markdown = plain;
-              }
-
+              const markdown = plain || extractPlainTextFromHtml(html);
               if (markdown.trim()) {
                 const docJson = markdownToTipTapDoc(markdown);
                 if (docJson && docJson.content && docJson.content.length > 0) {

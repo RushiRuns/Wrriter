@@ -1,3 +1,4 @@
+import { createHash } from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
 import { SafeWriter } from '../../main/services/safe-writer';
@@ -7,6 +8,8 @@ import { Result, ok } from '../../shared/result';
 
 export interface JobExecutionCallbacks {
   onProgress?: (completed: number, total: number) => Promise<void>;
+  /** Called before the first file is written, with a fingerprint of what each file will then hold */
+  onPlanned?: (results: Record<string, string>) => Promise<void>;
   fileHandler: (vaultRoot: string, relPath: string, params: Record<string, any>) => Promise<string | Buffer | null>; // returns null to skip
 }
 
@@ -38,6 +41,8 @@ async function fileExists(fullPath: string): Promise<boolean> {
   }
 }
 
+const fingerprint = (content: string | Buffer): string => createHash('sha1').update(content).digest('hex');
+
 export class JobRunner {
   private readonly safeWriter: SafeWriter;
   private readonly vaultReader: VaultReader;
@@ -58,9 +63,9 @@ export class JobRunner {
    *
    * Files finish out of order, so progress is tracked as the length of the unbroken run of
    * finished files from the start of the list. That number is what gets saved, and a resume
-   * restarts there. Files finished beyond it are simply done again, which the job handlers
-   * allow (running one twice changes nothing). A file that fails stops the number at that file,
-   * so it is retried on resume instead of being skipped for good.
+   * restarts there. Files finished beyond it are recognised by the fingerprint saved before the
+   * first write and left alone, because some changes must not be made twice (tag work to
+   * work/old). A file that fails stops the number at that file, so it is not skipped for good.
    */
   async runJob(job: PersistentJob, callbacks: JobExecutionCallbacks): Promise<Result<JobRunSummary>> {
     const totalFiles = job.files.length;
@@ -70,6 +75,12 @@ export class JobRunner {
 
     // Remaining files from where interrupted
     const filesToProcess = job.files.slice(startAt);
+
+    // Fingerprints saved by an earlier run of this job, if there was one
+    const earlier = job.results;
+    if (!earlier && callbacks.onPlanned) {
+      await callbacks.onPlanned(await this.planResults(job, filesToProcess, callbacks.fileHandler));
+    }
     const finished: boolean[] = new Array(filesToProcess.length).fill(false);
     let prefix = 0; // files at the start of filesToProcess that are all finished
     let lastReported = 0;
@@ -107,6 +118,12 @@ export class JobRunner {
         }
 
         try {
+          const done = earlier?.[relPath];
+          if (done && fingerprint(await fs.promises.readFile(fullPath)) === done) {
+            await markFinished(currentIndex);
+            continue;
+          }
+
           // Transform file through handler
           const newContent = await callbacks.fileHandler(job.vaultRoot, relPath, job.params);
 
@@ -142,5 +159,29 @@ export class JobRunner {
     }
 
     return ok({ processed: startAt + prefix, skipped, failed });
+  }
+
+  /** Works out what each file will hold, without writing any */
+  private async planResults(
+    job: PersistentJob,
+    files: readonly string[],
+    handler: JobExecutionCallbacks['fileHandler']
+  ): Promise<Record<string, string>> {
+    const results: Record<string, string> = {};
+    let next = 0;
+    const worker = async (): Promise<void> => {
+      while (next < files.length) {
+        const relPath = files[next++]!;
+        try {
+          if (!(await fileExists(path.join(job.vaultRoot, relPath)))) continue;
+          const content = await handler(job.vaultRoot, relPath, job.params);
+          if (content !== null) results[relPath] = fingerprint(content);
+        } catch {
+          // The run itself reports a file it cannot handle
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: this.concurrency }, () => worker()));
+    return results;
   }
 }

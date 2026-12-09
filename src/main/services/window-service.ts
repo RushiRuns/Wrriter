@@ -563,9 +563,9 @@ export class WindowService {
     this.ipcRouter.register('note.save', async (args, event) => {
       const vault = this.vaultFor(event);
       if (!vault) return err({ kind: 'vaultUnavailable' });
-      const res = await this.noteService.saveNote(vault.path, args.path, args.text);
+      const res = await this.noteService.saveNote(vault.path, args.path, args.text, args.expected);
       // The other windows that show this note are told now
-      if (res.ok) this.broadcastNoteSaved(vault, args.path, event?.sender?.id);
+      if (res.ok && res.value.outsideText === undefined) this.broadcastNoteSaved(vault, args.path, event?.sender?.id);
       return res;
     });
     this.ipcRouter.register('note.setPinned', (args) =>
@@ -579,7 +579,7 @@ export class WindowService {
     );
     this.ipcRouter.register('note.setOrder', (args) =>
       this.activeVault
-        ? this.noteService.setOrder(this.activeVault.path, args.folder ?? '', args.path, args.beforeKey ?? null, args.afterKey ?? null)
+        ? this.noteService.setOrder(this.activeVault.path, args.folder ?? '', args.path, args.order)
         : err({ kind: 'vaultUnavailable' })
     );
     this.ipcRouter.register('note.rename', async (args) =>
@@ -658,6 +658,7 @@ export class WindowService {
       if (!this.activeVault) return err({ kind: 'vaultUnavailable' });
       const res = await this.folderService.deleteFolder(this.activeVault.path, args.path);
       if (!res.ok) return res;
+      void this.indexClient?.foldersChanged([args.path]);
       return ok(undefined);
     });
     this.ipcRouter.register('folder.list', () =>
@@ -955,12 +956,37 @@ export class WindowService {
     }
   }
 
+  private readyWaiters: (() => void)[] = [];
+
+  /**
+   * Resolves once the main window has drawn its notes and listens for messages. Not waited for
+   * longer than `timeoutMs`: a window with no vault never gets that far.
+   */
+  whenMainWindowReady(timeoutMs = 15_000): Promise<void> {
+    if (this.isIdleWorkStarted) return Promise.resolve();
+    return new Promise((resolve) => {
+      const timer = setTimeout(resolve, timeoutMs);
+      this.readyWaiters.push(() => {
+        clearTimeout(timer);
+        resolve();
+      });
+    });
+  }
+
+  /** Shows a short message in the main window, once it can hear it */
+  async showNoticeInMain(message: string): Promise<void> {
+    await this.whenMainWindowReady();
+    const win = this.mainWindow;
+    if (win && !win.isDestroyed()) win.webContents.send('app:notice', { message });
+  }
+
   /**
    * After the first paint, when idle: start the watcher and index worker, then interrupted jobs.
    */
   triggerIdleWork(): void {
     if (this.isIdleWorkStarted) return;
     this.isIdleWorkStarted = true;
+    for (const ready of this.readyWaiters.splice(0)) ready();
     const pausesAtStart = this.trayPauseCount;
     const pausedSinceStart = (): boolean => this.trayPauseCount !== pausesAtStart;
 
@@ -1039,7 +1065,12 @@ export class WindowService {
       // 4. Resume any interrupted jobs
       if (this.jobService) {
         try {
-          await this.jobService.resumePendingJobs(this.activeVault.id);
+          const rewritten = (await this.jobService.resumePendingJobs(this.activeVault.id)) ?? [];
+          // The file watcher ignores Wrriter's own writes, so these two are told directly
+          if (rewritten.length > 0) {
+            void this.indexClient?.notesBatchChanged(rewritten);
+            this.broadcastNotesChanged(rewritten);
+          }
         } catch {
           // Safe skip
         }

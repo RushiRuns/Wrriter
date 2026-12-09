@@ -31,7 +31,28 @@ import { VirtualList } from '../../components/VirtualList';
 import { NotesPaneMenu } from '../../components/NotesPaneMenu';
 import { Notice } from '../../components/Notice';
 import { EditorHost } from '../../editor/EditorHost';
-import { announceNoteMoved } from '../../editor/path-events';
+import {
+  announceNoteMoved,
+  numberedNameNotice,
+  LEAVE_VAULT_EVENT,
+  STAY_IN_VAULT_EVENT,
+  CARET_BELOW_TITLE_EVENT
+} from '../../editor/path-events';
+import { freeNotePath } from './new-note';
+import { deleteOpenNote, deleteFailedNotice, deletedWithoutLastTextNotice } from './delete-note';
+import { describeSaveError } from '../../editor/save-coordinator';
+import {
+  createNoteForLink,
+  missingNoteFor,
+  openOrCreateLinkedFile,
+  type LinkNoteFiles,
+  type LinkedNote
+} from './follow-link';
+import { wikilinkTargetFor } from '../../../shared/domain/wikilinks';
+import type { Result } from '../../../shared/result';
+import { runVaultChange } from './vault-change';
+import { openFromCapture } from './open-from-capture';
+import { setAssetVault } from '../../editor/asset-vault';
 import { EditorMenu } from '../../components/menu/EditorMenu';
 import { ContextMenu, type ContextMenuItem } from '../../components/menu/ContextMenu';
 import { CommandPalette } from '../../components/CommandPalette';
@@ -46,7 +67,7 @@ import { sanitizeTabHistories, serializeTabHistories } from '../../../shared/dom
 import type { IndexProgressEvent, JobNoticeEvent } from '../../../shared/ipc/contracts';
 import { BackgroundProgress } from '../../components/BackgroundProgress';
 import { afterIndexProgress, afterJobNotice, type BackgroundWork } from './background-progress';
-import { applyFolderCounts, totalNoteCount } from './folder-counts';
+import { applyFolderCounts, totalNoteCount } from '../../../shared/domain/folder-counts';
 import { hotkeyStartupNotice } from './hotkey-notice';
 import {
   buildRestoredTabs,
@@ -57,13 +78,14 @@ import {
   type TabHistory
 } from '../../editor/tab-navigation';
 import { matchesShortcut } from '../../../shared/shortcuts';
-import { formatDefaultTitle, deriveFileNameFromTitle } from '../../../shared';
+import { deriveFileNameFromTitle } from '../../../shared';
 import { mergeLinkTargets, createLinkLookup, type LinkTarget } from '../../editor/link-targets';
 import {
   crossFadeTransition,
   subscribeThemeSync,
   applyMotionSetting,
   collapseElement,
+  restoreElement,
   fadeInElement,
   flipGlide
 } from '../../motion';
@@ -84,6 +106,12 @@ const getNotePathKey = (note: NoteListItem): string => note.path;
 const shortcutOf = (commandId: string): { shortcut?: string } => {
   const shortcut = shortcutTextFor(commandId);
   return shortcut ? { shortcut } : {};
+};
+
+// Reading and creating notes, for the ways that make a note by its title
+const noteFiles: LinkNoteFiles = {
+  read: (path) => window.wrriter!.note.read({ path }),
+  save: (path, text, expected) => window.wrriter!.note.save({ path, text, expected })
 };
 
 function getNoteFolderRelPath(filePath: string): string {
@@ -148,8 +176,14 @@ export const MainWindow: React.FC = () => {
 
   // Vault state
   const [activeVault, setActiveVault] = useState<VaultInfo | null>(null);
+  // Set while rendering, so it is in place before the editor and the list draw their pictures
+  setAssetVault(activeVault?.vaultId);
   const [vaultMenuOpen, setVaultMenuOpen] = useState(false);
   const [showFirstRun, setShowFirstRun] = useState(false);
+  // A new number replaces the editor, with none of the notes of the vault before
+  const [editorKey, setEditorKey] = useState(0);
+  // Set while the vault changes: the tabs on screen are then of no vault that could save them
+  const changingVaultRef = useRef(false);
 
   // Tile navigation state
   const [activeTile, setActiveTile] = useState<SidebarTileId>('notes');
@@ -173,6 +207,8 @@ export const MainWindow: React.FC = () => {
   noteTitleRef.current = noteTitle;
   const selectedTagRef = useRef<string | null>(selectedTag);
   selectedTagRef.current = selectedTag;
+  // The new note made while a tag's notes were listed
+  const newInTagRef = useRef<{ path: string; tag: string } | null>(null);
   const prevSelectedNotePathRef = useRef<string | null>(null);
 
   // Notes pane 3-dot menu, editor menu, and context menu state
@@ -216,6 +252,7 @@ export const MainWindow: React.FC = () => {
     accent: 'yellow',
     motion: 'follow-windows',
     noteMargin: 24,
+    tableOverflow: 'scroll',
     keepRunningInBackground: true,
     startWithWindows: false,
     captureHotkey: 'Ctrl+Alt+N',
@@ -300,8 +337,8 @@ export const MainWindow: React.FC = () => {
   ) => {
     if (window.wrriter?.note?.list) {
       const res = await window.wrriter.note.list({
-        folder: folderPath ?? undefined,
-        tag: tagFilter ?? undefined,
+        ...(folderPath !== null && { folder: folderPath }),
+        ...(tagFilter !== null && { tag: tagFilter }),
         sortBy: currentSort
       });
       if (res.ok) {
@@ -313,19 +350,20 @@ export const MainWindow: React.FC = () => {
           const currentTitle = noteTitleRef.current;
 
           let updated: NoteListItem[] = res.value.map((diskNote: NoteListItem): NoteListItem => {
-            const prev = prevNotes.find((p) => p.path === diskNote.path);
+            // The open note may have a title that is typed and not saved yet
             if (diskNote.path === currentSelected && currentTitle) {
               return { ...diskNote, title: currentTitle };
-            }
-            if (prev && prev.title && prev.title !== diskNote.title && diskNote.title.startsWith('Untitled')) {
-              return { ...diskNote, title: prev.title };
             }
             return diskNote;
           });
 
-          // Preserve unsaved active note that is not yet on disk only if it belongs to current folder view
+          // Preserve unsaved active note that is not yet on disk only if it belongs to current folder view.
+          // A tag's list holds the notes that have the tag, and the new note being written there
+          const isNewInTag =
+            newInTagRef.current?.path === currentSelected && newInTagRef.current?.tag === tagFilter;
           if (
             currentSelected &&
+            (tagFilter === null || isNewInTag) &&
             noteBelongsToFolder(currentSelected, folderPath) &&
             !updated.some((n: NoteListItem) => n.path === currentSelected)
           ) {
@@ -410,6 +448,28 @@ export const MainWindow: React.FC = () => {
     };
   }, []);
 
+  // Puts back the tabs a vault had open, every one of them and not only the active one
+  const restoreTabs = useCallback((state: StartupState): readonly RestoredTab[] => {
+    const restored = buildRestoredTabs({
+      openTabs: state.openTabs,
+      activeTabPath: state.activeTabPath,
+      knownTitles: state.firstPaintNotes
+    });
+    setRestoredTabs(restored);
+    // Each restored tab gets back its Back and Forward history; one with none saved starts
+    // at its own note
+    const restoredPaths = restored.map((t) => t.path);
+    const savedHistories = sanitizeTabHistories(state.tabHistories, restoredPaths);
+    for (const path of restoredPaths) {
+      tabHistoriesRef.current.set(path, savedHistories.get(path) ?? { stack: [path], index: 0 });
+    }
+    openTabPathsRef.current = restoredPaths;
+    if (state.activeTabPath) {
+      setSelectedNotePath(state.activeTabPath);
+    }
+    return restored;
+  }, []);
+
   // Startup initialization: load window state, active vault, settings, and first paint notes
   useEffect(() => {
     let isMounted = true;
@@ -435,24 +495,11 @@ export const MainWindow: React.FC = () => {
           if (state.activeVault) {
             setActiveVault(state.activeVault);
             setShowFirstRun(false);
-            // Every tab that was open comes back, not only the active one
-            const restored = buildRestoredTabs({
-              openTabs: state.openTabs,
-              activeTabPath: state.activeTabPath,
-              knownTitles: state.firstPaintNotes
-            });
-            setRestoredTabs(restored);
-            // Each restored tab gets back its Back and Forward history; one with none saved starts
-            // at its own note
-            const restoredPaths = restored.map((t) => t.path);
-            const savedHistories = sanitizeTabHistories(state.tabHistories, restoredPaths);
-            for (const path of restoredPaths) {
-              tabHistoriesRef.current.set(path, savedHistories.get(path) ?? { stack: [path], index: 0 });
-            }
-            openTabPathsRef.current = restoredPaths;
-            if (state.activeTabPath) {
-              setSelectedNotePath(state.activeTabPath);
-            }
+            // A vault whose folder is missing opens no notes: they would show as empty and be
+            // dropped from the saved tabs. Locating the folder brings them back.
+            const found = await window.wrriter.vault?.getActive?.();
+            const folderMissing = found?.ok === true && found.value === null;
+            if (isMounted && !folderMissing) restoreTabs(state);
           } else {
             setActiveVault(null);
             setShowFirstRun(true);
@@ -475,6 +522,7 @@ export const MainWindow: React.FC = () => {
             setShowImages(s.noteList.showImages ?? true);
           }
           if (s.noteMargin) setNoteMargin(s.noteMargin);
+          document.documentElement.setAttribute('data-table-mode', s.tableOverflow === 'narrow' ? 'narrow' : 'scroll');
           if (s.motion) {
             applyMotionSetting(s.motion);
           }
@@ -641,7 +689,7 @@ export const MainWindow: React.FC = () => {
   useEffect(() => {
     if (!window.wrriter?.import) return;
 
-    const unsubProgress = window.wrriter.import.onProgress?.((data: any) => {
+    const unsubProgress = window.wrriter.import.onProgress?.((data) => {
       setImportProgress(data);
     });
 
@@ -870,19 +918,36 @@ export const MainWindow: React.FC = () => {
   };
 
   // Delete note action (sends to Recycle Bin)
+  const notesRef = useRef(notes);
+  notesRef.current = notes;
+  const deletingRef = useRef(new Set<string>());
   const handleDeleteNote = async (note: NoteListItem) => {
     setNoteContextMenu(null);
-
-    // The row collapses first, then it leaves the list
-    await collapseElement(
-      document.querySelector<HTMLElement>(`[data-note-path="${CSS.escape(note.path)}"]`)
-    );
+    const remove = window.wrriter?.note?.delete;
+    // Asked twice (menu, then command palette): the one already running does it
+    if (!remove || deletingRef.current.has(note.path)) return;
+    deletingRef.current.add(note.path);
 
     const noteIdx = notes.findIndex((n) => n.path === note.path);
-    const remaining = notes.filter((n) => n.path !== note.path);
+    // The row collapses first, then it leaves the list
+    const row = document.querySelector<HTMLElement>(`[data-note-path="${CSS.escape(note.path)}"]`);
+    const collapsed = collapseElement(row);
+
+    const outcome = await deleteOpenNote(note.path, (path) => remove({ path }));
+    await collapsed;
+    deletingRef.current.delete(note.path);
+
+    // The row, the tab and the pin all stay
+    if (!outcome.deleted) {
+      restoreElement(row);
+      setNoticeMessage(deleteFailedNotice(note.title, describeSaveError(outcome.error)));
+      return;
+    }
+
+    const remaining = notesRef.current.filter((n) => n.path !== note.path);
     setNotes(remaining);
 
-    if (selectedNotePath === note.path) {
+    if (selectedNotePathRef.current === note.path) {
       const nextNote = remaining[noteIdx] ?? remaining[noteIdx - 1] ?? null;
       setSelectedNotePath(nextNote?.path ?? null);
       selectedNotePathRef.current = nextNote?.path ?? null;
@@ -898,20 +963,22 @@ export const MainWindow: React.FC = () => {
     );
 
     setTotalVaultNotesCount((prev) => Math.max(0, prev - 1));
+    if (!outcome.textSaved) setNoticeMessage(deletedWithoutLastTextNotice(note.title));
 
-    if (window.wrriter?.note?.delete) {
-      const res = await window.wrriter.note.delete({ path: note.path });
-      if (res.ok) {
-        await refreshNotes();
-        await refreshFolders();
-      }
-    }
+    await refreshNotes();
+    await refreshFolders();
   };
 
   // Copy wikilink action
   const handleCopyWikilink = (note: NoteListItem) => {
     setNoteContextMenu(null);
-    const wikilink = `[[${note.title}]]`;
+    // The file name, not the title: that is what a link is looked up by
+    const target = wikilinkTargetFor(note.path, linkTargets.map((t) => t.path));
+    if (target === null) {
+      setNoticeMessage(`A [[link]] cannot point at "${note.title}" because of # or [ ] in its name. Rename it to link to it.`);
+      return;
+    }
+    const wikilink = `[[${target}]]`;
     if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
       void navigator.clipboard.writeText(wikilink)
         .then(() => setNoticeMessage('Wikilink copied'))
@@ -947,21 +1014,24 @@ export const MainWindow: React.FC = () => {
         newPath
       });
       if (res.ok) {
-        announceNoteMoved(note.path, newPath);
+        // A note with the same name may already be there: this one then got a number
+        const finalPath: string = (res.value as { path?: string } | undefined)?.path ?? newPath;
+        announceNoteMoved(note.path, finalPath);
         if (selectedNotePath === note.path) {
-          setSelectedNotePath(newPath);
+          setSelectedNotePath(finalPath);
         }
         if (tabHistoriesRef.current.has(note.path)) {
           const hist = tabHistoriesRef.current.get(note.path)!;
           tabHistoriesRef.current.delete(note.path);
-          tabHistoriesRef.current.set(newPath, {
-            stack: hist.stack.map((p) => (p === note.path ? newPath : p)),
+          tabHistoriesRef.current.set(finalPath, {
+            stack: hist.stack.map((p) => (p === note.path ? finalPath : p)),
             index: hist.index
           });
         }
         await refreshNotes();
         await refreshFolders();
-        setNoticeMessage(`Moved to ${targetFolderRelPath || 'Notes'}`);
+        const numbered = numberedNameNotice(newPath, finalPath);
+        setNoticeMessage(`Moved to ${targetFolderRelPath || 'Notes'}${numbered ? `. ${numbered}` : ''}`);
       } else {
         setNoticeMessage((res.error as any)?.rule || 'Failed to move note');
       }
@@ -987,8 +1057,13 @@ export const MainWindow: React.FC = () => {
         newPath
       });
       if (res.ok) {
-        announceNoteMoved(selectedNotePath, newPath);
-        setSelectedNotePath(newPath);
+        const finalPath: string = (res.value as { path?: string } | undefined)?.path ?? newPath;
+        if (finalPath !== selectedNotePath) {
+          announceNoteMoved(selectedNotePath, finalPath);
+          setSelectedNotePath(finalPath);
+        }
+        const numbered = numberedNameNotice(newPath, finalPath);
+        if (numbered) setNoticeMessage(numbered);
         setNoteTitle(newName);
         await refreshNotes();
       }
@@ -1003,34 +1078,50 @@ export const MainWindow: React.FC = () => {
     }
   }, []);
 
-  // Create new note action (Ctrl+N, Compose button, tab plus)
+  // Create new note action (Ctrl+N, Compose button, tab plus). One at a time, so that two quick
+  // presses do not both take the same name.
+  const newNoteQueueRef = useRef<Promise<void>>(Promise.resolve());
   const handleCreateNewNote = useCallback(() => {
     const folder = selectedFolder;
-    const defaultTitle = formatDefaultTitle(notes.map((n) => n.title));
-    const newFileName = `${defaultTitle}.md`;
-    const newPath = folder ? `${folder}/${newFileName}` : newFileName;
+    newNoteQueueRef.current = newNoteQueueRef.current
+      .then(async () => {
+        const free = await freeNotePath(
+          folder ?? '',
+          'Untitled',
+          async (path) => (await window.wrriter?.note?.read?.({ path })) ?? { ok: false, error: { kind: 'notFound' } },
+          [...openTabPathsRef.current, selectedNotePathRef.current ?? '']
+        );
+        if (!free.ok) {
+          setNoticeMessage(`Could not make a new note: ${describeSaveError(free.error)}.`);
+          return;
+        }
 
-    const newNoteItem: NoteListItem = {
-      path: newPath,
-      title: defaultTitle,
-      preview: '',
-      modified: Date.now(),
-      pinned: false,
-      hasImage: false
-    };
+        const newNoteItem: NoteListItem = {
+          path: free.path,
+          title: free.title,
+          preview: '',
+          modified: Date.now(),
+          pinned: false,
+          hasImage: false
+        };
 
-    setNotes((prev) => [newNoteItem, ...prev]);
-    setTotalVaultNotesCount((prev) => prev + 1);
-    setSelectedNotePath(newPath);
-    setNoteTitle(defaultTitle);
-    tabHistoriesRef.current.set(newPath, { stack: [newPath], index: 0 });
+        const tag = selectedTagRef.current;
+        newInTagRef.current = tag ? { path: free.path, tag } : null;
+        setNotes((prev) => [newNoteItem, ...prev.filter((n) => n.path !== free.path)]);
+        setTotalVaultNotesCount((prev) => prev + 1);
+        setSelectedNotePath(free.path);
+        selectedNotePathRef.current = free.path;
+        setNoteTitle(free.title);
+        tabHistoriesRef.current.set(free.path, { stack: [free.path], index: 0 });
 
-    setTimeout(() => {
-      if (typeof document !== 'undefined') {
-        document.querySelector<HTMLElement>('.wrriter-prosemirror')?.focus();
-      }
-    }, 0);
-  }, [selectedFolder, notes]);
+        setTimeout(() => {
+          if (typeof document !== 'undefined') {
+            document.querySelector<HTMLElement>('.wrriter-prosemirror')?.focus();
+          }
+        }, 0);
+      })
+      .catch((error: unknown) => console.error('Could not make a new note:', error));
+  }, [selectedFolder]);
 
   // What each icon tile does when it is chosen
   const handleSelectTile = useCallback(
@@ -1059,6 +1150,26 @@ export const MainWindow: React.FC = () => {
     },
     [refreshNotes, refreshTags, sortBy, markListSwap]
   );
+
+  // A tag under a note's title shows the notes that have it, as choosing it in the tag list does.
+  // The note stays open, and a pane that was hidden is shown.
+  const showTagRef = useRef<(tag: string) => void>(() => {});
+  showTagRef.current = (tag) => {
+    markListSwap();
+    setSidebarOpen(true);
+    setListWidth((width) => (width > 0 ? width : 320));
+    setActiveTile('tags');
+    setSelectedFolder(null);
+    setSelectedTag(tag);
+    selectedTagRef.current = tag;
+    void refreshTags();
+    void refreshNotes(null, sortBy, tag);
+  };
+  useEffect(() => {
+    const onTagClicked = (e: Event) => showTagRef.current((e as CustomEvent<{ tag: string }>).detail.tag);
+    window.addEventListener('wrriter:tag-clicked', onTagClicked);
+    return () => window.removeEventListener('wrriter:tag-clicked', onTagClicked);
+  }, []);
 
   const handleToggleBothPanes = useCallback(() => {
     if (sidebarOpen || listWidth > 0) {
@@ -1121,6 +1232,76 @@ export const MainWindow: React.FC = () => {
     }
   }, []);
 
+  // Shows the vault that is open now from the start: its lists, and the tabs it had open
+  const showActiveVault = useCallback(async () => {
+    const found = await window.wrriter?.vault?.getActive?.();
+    const vault = found?.ok ? found.value : null;
+    const startup = vault ? await window.wrriter?.app?.getStartupState?.() : undefined;
+
+    markListSwap();
+    tabHistoriesRef.current.clear();
+    openTabPathsRef.current = [];
+    lastSavedTabsRef.current = '';
+    prevSelectedNotePathRef.current = null;
+    selectedTagRef.current = null;
+    setSelectedFolder(null);
+    setSelectedTag(null);
+    setActiveTile('notes');
+    setNotes([]);
+    setFolders([]);
+    setTagsWithCounts([]);
+    setTotalVaultNotesCount(0);
+    setVaultTitles([]);
+    setRestoredTabs([]);
+    setSelectedNotePath(null);
+
+    const restored = startup?.ok ? restoreTabs(startup.value) : [];
+    const activePath = (startup?.ok ? startup.value.activeTabPath : null) ?? null;
+    const title = restored.find((t) => t.path === activePath)?.title;
+    selectedNotePathRef.current = activePath;
+    noteTitleRef.current = title ?? '';
+    setNoteTitle(title ?? 'Welcome to Wrriter');
+    setActiveVault(vault);
+    setEditorKey((key) => key + 1);
+    changingVaultRef.current = false;
+
+    // Not waited for: the vault menu closes now and the lists fill as they arrive
+    void refreshFolders();
+    void refreshTags();
+    void refreshNotes(null, sortBy, null);
+  }, [markListSwap, restoreTabs, refreshFolders, refreshTags, refreshNotes, sortBy]);
+
+  // Every change of vault runs through here (see vault-change.ts)
+  const changeVault = useCallback(
+    <T,>(change: () => Promise<Result<T>>, sameVault = false) =>
+      runVaultChange(
+        {
+          leave: async () => {
+            const pending: Promise<boolean>[] = [];
+            window.dispatchEvent(new CustomEvent(LEAVE_VAULT_EVENT, { detail: { pending } }));
+            const saved = (await Promise.all(pending)).every(Boolean);
+            changingVaultRef.current = true;
+            return saved;
+          },
+          stay: () => {
+            changingVaultRef.current = false;
+            window.dispatchEvent(new CustomEvent(STAY_IN_VAULT_EVENT));
+          },
+          reload: showActiveVault,
+          keepEditing: async () => {
+            // The open notes are compared with the files in the folder that was found, so a
+            // waiting save keeps a copy of any file it is about to write over
+            window.dispatchEvent(new CustomEvent('wrriter:note-saved', { detail: { paths: [] } }));
+            await refreshFolders();
+            await refreshNotes();
+          }
+        },
+        change,
+        sameVault
+      ),
+    [showActiveVault, refreshFolders, refreshNotes]
+  );
+
   // Load when the vault or the number of notes changes, and now and then for moves and renames
   useEffect(() => {
     void refreshVaultTitles();
@@ -1176,23 +1357,42 @@ export const MainWindow: React.FC = () => {
   // Handle external open in main window & note saved cross-window sync
   useEffect(() => {
     const handleOpenedInMain = (e: Event) => {
-      const detail = (e as CustomEvent<{ path: string }>).detail;
-      if (detail?.path) {
-        handleSelectNote(undefined, detail.path);
-      }
+      const detail = (e as CustomEvent<{ path: string; vaultId?: string; newTab?: boolean }>).detail;
+      if (!detail?.path) return;
+      void openFromCapture(
+        { path: detail.path, vaultId: detail.vaultId },
+        {
+          activeVaultId: async () => {
+            const found = await window.wrriter?.vault?.getActive?.();
+            return found?.ok ? (found.value?.vaultId ?? null) : null;
+          },
+          // The tabs shown for the other vault include the note (CaptureService put it there)
+          switchVault: (vaultId) => changeVault(() => window.wrriter!.vault.switch({ vaultId })),
+          canRead: async (path) => (await window.wrriter?.note?.read?.({ path }))?.ok === true,
+          // A file opened from outside takes no open tab's place
+          open: (path) => handleSelectNote(detail.newTab ? ({ ctrlKey: true } as React.MouseEvent) : undefined, path),
+          onNotice: (message) => setNoticeMessage(message)
+        }
+      );
     };
     const handleNoteSaved = () => {
       void refreshNotes();
       void refreshVaultTitles();
     };
+    const handleMainNotice = (e: Event) => {
+      const message = (e as CustomEvent<{ message?: string }>).detail?.message;
+      if (message) setNoticeMessage(message);
+    };
 
     window.addEventListener('wrriter:note-opened-in-main', handleOpenedInMain);
     window.addEventListener('wrriter:note-saved', handleNoteSaved);
+    window.addEventListener('wrriter:notice', handleMainNotice);
     return () => {
+      window.removeEventListener('wrriter:notice', handleMainNotice);
       window.removeEventListener('wrriter:note-opened-in-main', handleOpenedInMain);
       window.removeEventListener('wrriter:note-saved', handleNoteSaved);
     };
-  }, [handleSelectNote, refreshNotes, refreshVaultTitles]);
+  }, [handleSelectNote, changeVault, refreshNotes, refreshVaultTitles]);
 
   // Duplicate note action
   const handleDuplicateNote = useCallback(
@@ -1211,6 +1411,22 @@ export const MainWindow: React.FC = () => {
     [refreshFolders, refreshNotes, handleSelectNote]
   );
 
+  // Quick switcher "Create X": the note starts with X as its heading, with the cursor below it
+  const handleCreateTitledNote = useCallback(
+    async (title: string, isNewTab: boolean) => {
+      const made = await createNoteForLink(selectedFolder ?? '', title, noteFiles);
+      if (!made.ok) {
+        setNoticeMessage(`Could not create "${title}": ${describeSaveError(made.error)}.`);
+        return;
+      }
+      await refreshFolders();
+      await refreshNotes();
+      window.dispatchEvent(new CustomEvent(CARET_BELOW_TITLE_EVENT, { detail: { path: made.path } }));
+      handleSelectNote(isNewTab ? ({ ctrlKey: true } as any) : undefined, made.path);
+    },
+    [selectedFolder, handleSelectNote, refreshFolders, refreshNotes]
+  );
+
   const handleFollowLink = useCallback(
     async (targetOrHref: string, isNewTab: boolean) => {
       const activePath = selectedNotePath ?? '';
@@ -1226,28 +1442,29 @@ export const MainWindow: React.FC = () => {
         return false;
       };
 
+      const open = (path: string) =>
+        handleSelectNote(isNewTab ? ({ ctrlKey: true } as any) : undefined, path);
+      const openMade = async (made: LinkedNote) => {
+        if (!made.ok) {
+          setNoticeMessage(`Could not open that link: ${describeSaveError(made.error)}.`);
+          return;
+        }
+        await refreshFolders();
+        await refreshNotes();
+        open(made.path);
+      };
+
       // 1. Check if it's a vault markdown link [text](path.md), against every note in the vault
       const mdResolved = linkLookup.resolveMarkdownLink(targetOrHref, activePath);
       if (mdResolved) {
         if (mdResolved.resolved && mdResolved.path) {
-          handleSelectNote(isNewTab ? ({ ctrlKey: true } as any) : undefined, mdResolved.path);
+          open(mdResolved.path);
           return;
         }
         if (mdResolved.isMissing && mdResolved.path) {
           if (await indexIsStillBuilding()) return;
-          const targetRelPath = mdResolved.path.endsWith('.md') ? mdResolved.path : `${mdResolved.path}.md`;
-          const defaultContent = `# ${mdResolved.targetName}\n\n`;
-          if (window.wrriter?.note?.save) {
-            const saveRes = await window.wrriter.note.save({
-              path: targetRelPath,
-              text: defaultContent
-            });
-            if (saveRes.ok) {
-              await refreshFolders();
-              await refreshNotes();
-              handleSelectNote(isNewTab ? ({ ctrlKey: true } as any) : undefined, targetRelPath);
-            }
-          }
+          const path = mdResolved.path.endsWith('.md') ? mdResolved.path : `${mdResolved.path}.md`;
+          await openMade(await openOrCreateLinkedFile(path, mdResolved.targetName, noteFiles));
           return;
         }
       }
@@ -1255,120 +1472,52 @@ export const MainWindow: React.FC = () => {
       // 2. Resolve as wikilink [[target]]
       const resolved = linkLookup.resolveLink(targetOrHref, activePath);
       if (resolved.resolved && resolved.path) {
-        handleSelectNote(isNewTab ? ({ ctrlKey: true } as any) : undefined, resolved.path);
+        open(resolved.path);
         return;
       }
 
-      // 3. Link to missing note: create note in current folder
+      // 3. Link to a missing note: make it
       if (resolved.isMissing) {
         if (await indexIsStillBuilding()) return;
-        const sourceFolder = getNoteFolderRelPath(activePath);
-        const fileNameBase = deriveFileNameFromTitle(resolved.targetName);
-        const fileName = fileNameBase.endsWith('.md') ? fileNameBase : `${fileNameBase}.md`;
-        const newPath = sourceFolder ? `${sourceFolder}/${fileName}` : fileName;
-
-        const defaultContent = `# ${resolved.targetName}\n\n`;
-        if (window.wrriter?.note?.save) {
-          const saveRes = await window.wrriter.note.save({
-            path: newPath,
-            text: defaultContent
-          });
-          if (saveRes.ok) {
-            await refreshFolders();
-            await refreshNotes();
-            handleSelectNote(isNewTab ? ({ ctrlKey: true } as any) : undefined, newPath);
-          }
-        }
+        const { folder, title } = missingNoteFor(resolved.targetName, activePath);
+        await openMade(await createNoteForLink(folder, title, noteFiles));
       }
     },
     [selectedNotePath, linkLookup, handleSelectNote, refreshFolders, refreshNotes]
   );
 
-  // Manual reorder notes without dragging (Alt+Shift+Up / Move note up)
-  const handleMoveNoteUp = useCallback(async (noteToMove?: NoteListItem) => {
+  // Saves a pinned or unpinned list as it should now show, and switches the sort to manual
+  const saveNoteOrder = useCallback(async (movedPath: string, order: readonly NoteListItem[]) => {
+    if (!window.wrriter?.note?.setOrder) return;
+    await window.wrriter.note.setOrder({
+      path: movedPath,
+      ...(selectedFolder !== null && { folder: selectedFolder }),
+      order: order.map((n) => ({ path: n.path, modified: n.modified }))
+    });
+    setSortBy('manual');
+    void updateSettings({ noteList: { sortBy: 'manual', showSortIcon, showPreviews, showDates, showImages } });
+    await refreshNotes(selectedFolder, 'manual');
+  }, [selectedFolder, showSortIcon, showPreviews, showDates, showImages, updateSettings, refreshNotes]);
+
+  // Moves a note one place up or down within its own list (pinned or not)
+  const stepNote = useCallback(async (step: -1 | 1, noteToMove?: NoteListItem) => {
     const target = noteToMove ?? notes.find((n) => n.path === selectedNotePath);
     if (!target) return;
 
-    const group = target.pinned ? notes.filter((n) => n.pinned) : notes.filter((n) => !n.pinned);
+    const group = notes.filter((n) => n.pinned === target.pinned);
     const idx = group.findIndex((n) => n.path === target.path);
-    if (idx <= 0) return; // Cannot move up if already at top of group
+    if (idx === -1 || idx + step < 0 || idx + step >= group.length) return; // Already at the end
 
-    const targetNote = group[idx - 1]!;
-    let targetKey = targetNote.orderKey;
+    const order = [...group];
+    [order[idx], order[idx + step]] = [order[idx + step]!, order[idx]!];
+    await saveNoteOrder(target.path, order);
+  }, [notes, selectedNotePath, saveNoteOrder]);
 
-    if (!targetKey && window.wrriter?.note?.setOrder) {
-      await window.wrriter.note.setOrder({
-        path: targetNote.path,
-        folder: selectedFolder ?? undefined,
-        beforeKey: undefined,
-        afterKey: undefined
-      });
-      targetKey = 'a0';
-    }
-
-    const prevNote = idx - 2 >= 0 ? group[idx - 2] : undefined;
-    let beforeKey = prevNote?.orderKey;
-    let afterKey = targetKey;
-
-    if (beforeKey && afterKey && beforeKey >= afterKey) {
-      beforeKey = undefined;
-    }
-
-    if (window.wrriter?.note?.setOrder) {
-      await window.wrriter.note.setOrder({
-        path: target.path,
-        folder: selectedFolder ?? undefined,
-        beforeKey,
-        afterKey
-      });
-      setSortBy('manual');
-      void updateSettings({ noteList: { sortBy: 'manual', showSortIcon, showPreviews, showDates, showImages } });
-      await refreshNotes(selectedFolder, 'manual');
-    }
-  }, [notes, selectedNotePath, selectedFolder, showSortIcon, showPreviews, showDates, showImages, updateSettings, refreshNotes]);
+  // Manual reorder notes without dragging (Alt+Shift+Up / Move note up)
+  const handleMoveNoteUp = useCallback((noteToMove?: NoteListItem) => stepNote(-1, noteToMove), [stepNote]);
 
   // Manual reorder notes without dragging (Alt+Shift+Down / Move note down)
-  const handleMoveNoteDown = useCallback(async (noteToMove?: NoteListItem) => {
-    const target = noteToMove ?? notes.find((n) => n.path === selectedNotePath);
-    if (!target) return;
-
-    const group = target.pinned ? notes.filter((n) => n.pinned) : notes.filter((n) => !n.pinned);
-    const idx = group.findIndex((n) => n.path === target.path);
-    if (idx === -1 || idx >= group.length - 1) return; // Cannot move down if already at bottom of group
-
-    const targetNote = group[idx + 1]!;
-    let targetKey = targetNote.orderKey;
-
-    if (!targetKey && window.wrriter?.note?.setOrder) {
-      await window.wrriter.note.setOrder({
-        path: targetNote.path,
-        folder: selectedFolder ?? undefined,
-        beforeKey: undefined,
-        afterKey: undefined
-      });
-      targetKey = 'a0';
-    }
-
-    const nextNote = idx + 2 < group.length ? group[idx + 2] : undefined;
-    let beforeKey = targetKey;
-    let afterKey = nextNote?.orderKey;
-
-    if (beforeKey && afterKey && beforeKey >= afterKey) {
-      afterKey = undefined;
-    }
-
-    if (window.wrriter?.note?.setOrder) {
-      await window.wrriter.note.setOrder({
-        path: target.path,
-        folder: selectedFolder ?? undefined,
-        beforeKey,
-        afterKey
-      });
-      setSortBy('manual');
-      void updateSettings({ noteList: { sortBy: 'manual', showSortIcon, showPreviews, showDates, showImages } });
-      await refreshNotes(selectedFolder, 'manual');
-    }
-  }, [notes, selectedNotePath, selectedFolder, showSortIcon, showPreviews, showDates, showImages, updateSettings, refreshNotes]);
+  const handleMoveNoteDown = useCallback((noteToMove?: NoteListItem) => stepNote(1, noteToMove), [stepNote]);
 
   // Global Keyboard Shortcuts handler
   useEffect(() => {
@@ -1876,36 +2025,15 @@ export const MainWindow: React.FC = () => {
     targetPath: string,
     position: 'before' | 'after'
   ) => {
-    const allCurrentNotes = [...pinnedNotes, ...unpinnedNotes];
-    const targetIdx = allCurrentNotes.findIndex((n) => n.path === targetPath);
-    if (targetIdx === -1) return;
+    const dragged = notes.find((n) => n.path === draggedPath);
+    if (!dragged || draggedPath === targetPath || !notes.some((n) => n.path === targetPath)) return;
 
-    let beforeKey: string | undefined = undefined;
-    let afterKey: string | undefined = undefined;
-
-    if (position === 'before') {
-      const prevNote = allCurrentNotes[targetIdx - 1];
-      const targetNote = allCurrentNotes[targetIdx]!;
-      beforeKey = prevNote?.orderKey;
-      afterKey = targetNote.orderKey;
-    } else {
-      const targetNote = allCurrentNotes[targetIdx]!;
-      const nextNote = allCurrentNotes[targetIdx + 1];
-      beforeKey = targetNote.orderKey;
-      afterKey = nextNote?.orderKey;
-    }
-
-    if (window.wrriter?.note?.setOrder) {
-      await window.wrriter.note.setOrder({
-        path: draggedPath,
-        folder: selectedFolder ?? undefined,
-        beforeKey,
-        afterKey
-      });
-      setSortBy('manual');
-      void updateSettings({ noteList: { sortBy: 'manual', showSortIcon, showPreviews, showDates, showImages } });
-      await refreshNotes(selectedFolder, 'manual');
-    }
+    const order = notes.filter((n) => n.pinned === dragged.pinned && n.path !== draggedPath);
+    const targetIdx = order.findIndex((n) => n.path === targetPath);
+    // Dropped in the other list: as near to it as the note's own list goes
+    const at = targetIdx !== -1 ? targetIdx + (position === 'after' ? 1 : 0) : dragged.pinned ? order.length : 0;
+    order.splice(at, 0, dragged);
+    await saveNoteOrder(draggedPath, order);
   };
 
   // Drag and drop: external files dropped on note list pane (ImportService)
@@ -1970,11 +2098,9 @@ export const MainWindow: React.FC = () => {
         noteName="Wrriter"
       >
         <FirstRunScreen
-          onVaultOpened={async (vault) => {
-            setActiveVault(vault);
+          onVaultOpened={async () => {
             setShowFirstRun(false);
-            await refreshFolders();
-            await refreshNotes();
+            await showActiveVault();
           }}
         />
       </WindowShell>
@@ -2027,6 +2153,7 @@ export const MainWindow: React.FC = () => {
             />
           ) : (
             <FolderTree
+              onNotice={(msg) => setNoticeMessage(msg)}
               folders={folders}
               selectedFolder={selectedFolder}
               onSelectFolder={(path) => {
@@ -2076,12 +2203,7 @@ export const MainWindow: React.FC = () => {
               isOpen={vaultMenuOpen}
               onClose={() => setVaultMenuOpen(false)}
               activeVaultId={activeVault?.vaultId ?? null}
-              onVaultSwitched={async (newVault) => {
-                markListSwap();
-                setActiveVault(newVault);
-                await refreshFolders();
-                await refreshNotes();
-              }}
+              onChangeVault={changeVault}
               onVaultListChanged={async () => {
                 if (window.wrriter?.vault?.getActive) {
                   const res = await window.wrriter.vault.getActive();
@@ -2257,7 +2379,17 @@ export const MainWindow: React.FC = () => {
             }}
           />
         ) : (
-          <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+          // Files dropped anywhere here are imported, in an empty list as in a full one
+          <div
+            className="notes-pane"
+            style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}
+            onDragOver={(e) => {
+              if (e.dataTransfer.types.includes('Files')) {
+                e.preventDefault();
+              }
+            }}
+            onDrop={handleNotesPaneDrop}
+          >
             {notes.length === 0 ? (
               <div style={{ padding: '32px 16px', textAlign: 'center', color: 'var(--tx3)', fontSize: 'var(--fs-small)' }}>
                 No notes yet. Click new note to begin writing.
@@ -2266,12 +2398,6 @@ export const MainWindow: React.FC = () => {
               <div
                 className="notes-scroll"
                 style={{ flex: 1, overflowY: 'auto' }}
-                onDragOver={(e) => {
-                  if (e.dataTransfer.types.includes('Files')) {
-                    e.preventDefault();
-                  }
-                }}
-                onDrop={handleNotesPaneDrop}
               >
                 {/* Pinned Group */}
                 {pinnedNotes.length > 0 && (
@@ -2531,10 +2657,12 @@ export const MainWindow: React.FC = () => {
 
         {/* Live TipTap Editor Host */}
         <EditorHost
+          key={editorKey}
           activeNotePath={selectedNotePath}
           noteMargin={noteMargin}
           availableNotes={linkTargets}
           onFollowLink={handleFollowLink}
+          onOpenNote={(path) => handleSelectNote(undefined, path)}
           shouldReplaceCurrentTab={shouldReplaceCurrentTab}
           restoredTabs={restoredTabs}
           onTitleChange={(title) => {
@@ -2560,6 +2688,7 @@ export const MainWindow: React.FC = () => {
             }
           }}
           onTabsUpdate={(tabsList, activePath) => {
+            if (changingVaultRef.current) return;
             const paths = tabsList.map((t) => t.path);
             openTabPathsRef.current = paths;
             // Every move in a tab's history moves the tab to another note, so it comes through
@@ -2579,6 +2708,11 @@ export const MainWindow: React.FC = () => {
           onPathChange={(_oldPath, newPath) => {
             // Only the selected note follows its file: the renamed note may be one the user already left
             if (selectedNotePath === _oldPath) setSelectedNotePath(newPath);
+            // A tag's list has no other way to find the new note again under its new name
+            if (newInTagRef.current?.path === _oldPath) {
+              newInTagRef.current = { ...newInTagRef.current, path: newPath };
+              setNotes((prev) => prev.map((n) => (n.path === _oldPath ? { ...n, path: newPath } : n)));
+            }
             for (const [key, hist] of tabHistoriesRef.current.entries()) {
               hist.stack = hist.stack.map((p) => (p === _oldPath ? newPath : p));
               if (key === _oldPath) {
@@ -2854,31 +2988,7 @@ export const MainWindow: React.FC = () => {
         onOpenNote={(path, isNewTab) => {
           handleSelectNote(isNewTab ? ({ ctrlKey: true } as any) : undefined, path);
         }}
-        onCreateNote={(title, isNewTab) => {
-          const folder = selectedFolder;
-          const fileName = deriveFileNameFromTitle(title);
-          const newPath = folder ? `${folder}/${fileName}` : fileName;
-
-          const newNoteItem: NoteListItem = {
-            path: newPath,
-            title,
-            preview: '',
-            modified: Date.now(),
-            pinned: false,
-            hasImage: false
-          };
-
-          setNotes((prev) => [newNoteItem, ...prev]);
-          setTotalVaultNotesCount((prev) => prev + 1);
-
-          handleSelectNote(isNewTab ? ({ ctrlKey: true } as any) : undefined, newPath);
-
-          setTimeout(() => {
-            if (typeof document !== 'undefined') {
-              document.querySelector<HTMLElement>('.wrriter-prosemirror')?.focus();
-            }
-          }, 0);
-        }}
+        onCreateNote={(title, isNewTab) => void handleCreateTitledNote(title, Boolean(isNewTab))}
       />
 
       {/* Settings Window Overlay (Loaded on first use) */}

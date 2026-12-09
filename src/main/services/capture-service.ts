@@ -3,7 +3,9 @@ import * as path from 'path';
 import * as fs from 'fs';
 import { AppDataStore, type CaptureWindowState, type KnownVault, DEFAULT_CAPTURE_WINDOW_STATE } from '../store/app-data-store';
 import { SafeWriter } from './safe-writer';
+import { isVaultReachable } from './vault-reader';
 import { VaultReader } from './vault-reader';
+import { parseFrontmatter } from '../../shared/domain/frontmatter';
 import { VaultService } from './vault-service';
 import { WindowService } from './window-service';
 import { IpcRouter } from '../ipc/router';
@@ -47,6 +49,7 @@ export interface CaptureServiceOptions {
 export class CaptureService {
   private readonly appDataStore: AppDataStore;
   private readonly safeWriter: SafeWriter;
+  private readonly vaultReader: VaultReader;
   private readonly vaultService: VaultService;
   private readonly windowService: WindowService;
   private readonly ipcRouter: IpcRouter;
@@ -54,9 +57,17 @@ export class CaptureService {
   private onOpenNoteInMain?: ((notePath: string) => void) | undefined;
   /** Makes or shows the main window the way the rest of the app does (set by the app) */
   private mainWindowOpener?: (() => Promise<BrowserWindow>) | undefined;
+  /** Whether Wrriter stays running with no window open, and whether it is quitting (set by the app) */
+  private appState = { staysRunning: () => true, isQuitting: () => false };
 
   private quickCaptureWindow: BrowserWindow | null = null;
-  private popOutWindows = new Map<string, BrowserWindow>(); // notePath -> window
+  private popOutWindows = new Map<string, BrowserWindow>(); // vault id and note path -> window
+  /**
+   * The vault each window was opened for. Its note and its attachments stay in that vault, whatever
+   * the main window shows later or Settings is changed to.
+   */
+  private windowVaultIds = new Map<number, string>(); // webContents id -> vault id
+  private builtForVault = new WeakMap<BrowserWindow, string>();
   private currentCaptureState: CaptureWindowState = { ...DEFAULT_CAPTURE_WINDOW_STATE };
   private captureMode: 'on-demand' | 'ready' = 'on-demand';
   private prewarmedCaptureWindow: BrowserWindow | null = null;
@@ -68,6 +79,7 @@ export class CaptureService {
   constructor(options: CaptureServiceOptions) {
     this.appDataStore = options.appDataStore;
     this.safeWriter = options.safeWriter;
+    this.vaultReader = options.vaultReader ?? new VaultReader();
     this.vaultService = options.vaultService;
     this.windowService = options.windowService;
     this.ipcRouter = options.ipcRouter;
@@ -91,17 +103,49 @@ export class CaptureService {
     this.mainWindowOpener = opener;
   }
 
+  setAppState(state: { staysRunning: () => boolean; isQuitting: () => boolean }): void {
+    this.appState = state;
+  }
+
   setCaptureMode(mode: 'on-demand' | 'ready'): void {
     this.captureMode = mode;
     if (mode === 'ready') {
-      if (!this.quickCaptureWindow && !this.prewarmedCaptureWindow) {
-        void this.prewarmReadyWindow();
-      }
-    } else if (this.prewarmedCaptureWindow) {
+      this.prepareReadyWindow();
+    } else {
       // Nothing is kept ready in this mode
-      this.prewarmedCaptureWindow.destroy();
-      this.prewarmedCaptureWindow = null;
+      this.dropReadyWindow();
     }
+  }
+
+  /** Prepares the hidden window when one is due and none is there */
+  prepareReadyWindow(): void {
+    if (this.captureMode !== 'ready' || !this.mayKeepReady()) return;
+    if (!this.quickCaptureWindow && !this.prewarmedCaptureWindow) {
+      void this.prewarmReadyWindow();
+    }
+  }
+
+  /** Called when a window closes: lets the hidden one go if it would now keep Wrriter running */
+  releaseReadyWindow(): void {
+    if (!this.mayKeepReady()) this.dropReadyWindow();
+  }
+
+  private dropReadyWindow(): void {
+    const win = this.prewarmedCaptureWindow;
+    if (!win) return;
+    this.prewarmedCaptureWindow = null;
+    win.destroy();
+  }
+
+  /**
+   * A hidden window counts as open to Electron. With "keep running in the background" off, closing
+   * the last window you can see has to end Wrriter, so one is only kept beside another window.
+   */
+  private mayKeepReady(): boolean {
+    if (this.appState.isQuitting()) return false;
+    if (this.appState.staysRunning()) return true;
+    const windows = [this.windowService.getMainWindow(), this.quickCaptureWindow, ...this.popOutWindows.values()];
+    return windows.some((w) => w !== null && !w.isDestroyed());
   }
 
   getCaptureMode(): 'on-demand' | 'ready' {
@@ -125,7 +169,7 @@ export class CaptureService {
     const startedAt = performance.now();
     this.prewarmPromise = (async () => {
       const win = await this.buildCaptureWindow({ mode: 'quick-capture', hidden: true });
-      if (this.captureMode !== 'ready') {
+      if (this.captureMode !== 'ready' || !this.mayKeepReady()) {
         win.destroy();
         return win;
       }
@@ -150,9 +194,7 @@ export class CaptureService {
     this.quickCaptureWindow = win;
     win.on('closed', () => {
       if (this.quickCaptureWindow === win) this.quickCaptureWindow = null;
-      if (this.captureMode === 'ready') {
-        void this.prewarmReadyWindow();
-      }
+      this.prepareReadyWindow();
     });
   }
 
@@ -165,6 +207,17 @@ export class CaptureService {
     );
   }
 
+  /** Shows the quick capture window that is open already; null when there is none */
+  private bringQuickCaptureForward(): BrowserWindow | null {
+    const win = this.quickCaptureWindow;
+    if (!win || win.isDestroyed()) return null;
+    if (win.isMinimized()) win.restore();
+    win.show();
+    win.focus();
+    win.webContents.send('capture:re-enter');
+    return win;
+  }
+
   /**
    * Opens or focuses the single Quick Capture window.
    */
@@ -174,32 +227,32 @@ export class CaptureService {
     await this.windowService.ensureActiveVault();
 
     // If capture window already exists, bring it forward
-    if (this.quickCaptureWindow && !this.quickCaptureWindow.isDestroyed()) {
-      if (this.quickCaptureWindow.isMinimized()) {
-        this.quickCaptureWindow.restore();
-      }
-      this.quickCaptureWindow.show();
-      this.quickCaptureWindow.focus();
-      this.quickCaptureWindow.webContents.send('capture:re-enter');
-      return this.quickCaptureWindow;
-    }
+    const open = this.bringQuickCaptureForward();
+    if (open) return open;
 
     // A hidden window is being prepared: use it instead of making a second one
     if (this.captureMode === 'ready' && this.prewarmPromise) {
       await this.prewarmPromise.catch(() => undefined);
     }
 
-    if (this.captureMode === 'ready' && this.prewarmedCaptureWindow && !this.prewarmedCaptureWindow.isDestroyed()) {
-      const win = this.prewarmedCaptureWindow;
-      this.prewarmedCaptureWindow = null;
-      this.adoptQuickCaptureWindow(win);
-      // The window was built earlier; the vault chosen in Settings may have changed since
+    if (this.captureMode === 'ready' && this.prewarmedCaptureWindow) {
       const vault = await this.resolveTargetVault();
-      if (vault) this.windowService.registerWindowVault(win.webContents.id, vault);
-      win.show();
-      win.focus();
-      this.recordCaptureVisible(startedAt, 'ready');
-      return win;
+      // The shortcut may have been pressed again meanwhile, and that press took the window
+      const taken = this.bringQuickCaptureForward();
+      if (taken) return taken;
+      const ready = this.prewarmedCaptureWindow;
+      this.prewarmedCaptureWindow = null;
+      if (ready && !ready.isDestroyed()) {
+        // The window was built earlier. If notes now go to another vault, it is not used.
+        if (this.builtForVault.get(ready) === vault?.id) {
+          this.adoptQuickCaptureWindow(ready);
+          ready.show();
+          ready.focus();
+          this.recordCaptureVisible(startedAt, 'ready');
+          return ready;
+        }
+        ready.destroy();
+      }
     }
 
     const win = await this.buildCaptureWindow({ mode: 'quick-capture' });
@@ -220,7 +273,12 @@ export class CaptureService {
   async openPopOut(notePath: string): Promise<BrowserWindow> {
     await this.windowService.ensureActiveVault();
 
-    const existing = this.popOutWindows.get(notePath);
+    // A pop-out shows a note that already exists, so it belongs to the vault the app is using,
+    // whatever the capture vault is. Two vaults can hold a note at the same path.
+    const vault = (await this.resolveActiveVault()) ?? (await this.resolveTargetVault());
+    const key = `${vault?.id ?? ''}|${notePath}`;
+
+    const existing = this.popOutWindows.get(key);
     if (existing && !existing.isDestroyed()) {
       if (existing.isMinimized()) existing.restore();
       existing.show();
@@ -230,10 +288,11 @@ export class CaptureService {
 
     const win = await this.buildCaptureWindow({
       mode: 'pop-out',
-      notePath
+      notePath,
+      vault
     });
 
-    this.popOutWindows.set(notePath, win);
+    this.popOutWindows.set(key, win);
 
     win.once('ready-to-show', () => {
       win.show();
@@ -241,7 +300,7 @@ export class CaptureService {
     });
 
     win.on('closed', () => {
-      this.popOutWindows.delete(notePath);
+      this.popOutWindows.delete(key);
     });
 
     return win;
@@ -279,12 +338,34 @@ export class CaptureService {
     return vaults.find((v) => v.id === activeId) ?? null;
   }
 
+  /** The vault the window making a call was opened for, or the capture vault when no window is known */
+  private async vaultOfWindow(senderId?: number): Promise<KnownVault | null> {
+    const vaultId = senderId === undefined ? undefined : this.windowVaultIds.get(senderId);
+    if (!vaultId) return this.resolveTargetVault();
+    // No other vault stands in for one that was removed from the list
+    const vaults = await this.appDataStore.getVaults();
+    return vaults.find((v) => v.id === vaultId) ?? null;
+  }
+
+  /** Makes the hidden window again when new notes now go to another vault than it was built for */
+  async refreshReadyWindow(): Promise<void> {
+    const ready = this.prewarmedCaptureWindow;
+    if (!ready) return;
+    const vault = await this.resolveTargetVault();
+    if (this.prewarmedCaptureWindow !== ready || this.builtForVault.get(ready) === vault?.id) return;
+    this.prewarmedCaptureWindow = null;
+    ready.destroy();
+    await this.prewarmReadyWindow();
+  }
+
   /**
    * Builds a secure small window adhering to the unified capture/pop-out specification.
    */
   private async buildCaptureWindow(params: {
     mode: 'quick-capture' | 'pop-out';
     notePath?: string;
+    /** The vault of the note a pop-out shows */
+    vault?: KnownVault | null;
     /** Keep the window hidden when it is ready (a window prepared in advance) */
     hidden?: boolean;
   }): Promise<BrowserWindow> {
@@ -293,9 +374,8 @@ export class CaptureService {
       this.appDataStore.getCaptureWindowState(),
       this.resolveTargetVault()
     ]);
-    // A new quick note goes to the vault chosen for capture. A pop-out shows a note that already
-    // exists, so it belongs to the vault the app is using, whatever the capture vault is.
-    const targetVault = params.mode === 'pop-out' ? ((await this.resolveActiveVault()) ?? captureTarget) : captureTarget;
+    // A new quick note goes to the vault chosen for capture
+    const targetVault = params.vault ?? captureTarget;
 
     this.currentCaptureState = savedCaptureState;
 
@@ -330,9 +410,14 @@ export class CaptureService {
 
     // Its editor calls (notes, attachments) go to this vault, and the window is forgotten when it closes
     const webContentsId = win.webContents.id;
+    if (targetVault) this.builtForVault.set(win, targetVault.id);
     if (targetVault && typeof webContentsId === 'number') {
+      this.windowVaultIds.set(webContentsId, targetVault.id);
       this.windowService.registerWindowVault(webContentsId, targetVault);
-      win.on('closed', () => this.windowService.unregisterWindowVault(webContentsId));
+      win.on('closed', () => {
+        this.windowVaultIds.delete(webContentsId);
+        this.windowService.unregisterWindowVault(webContentsId);
+      });
     }
 
     // Save window size and position changes
@@ -366,13 +451,15 @@ export class CaptureService {
   }
 
   /**
-   * Saves a quick capture note to the Inbox/ folder of the target vault.
+   * Saves a quick capture note to the Inbox/ folder of the vault its window was opened for.
    */
   async saveQuickNote(
     text: string,
-    existingPath?: string
+    existingPath?: string,
+    senderId?: number,
+    expected?: string
   ): Promise<Result<SaveQuickNoteResult>> {
-    const targetVault = await this.resolveTargetVault();
+    const targetVault = await this.vaultOfWindow(senderId);
     if (!targetVault) {
       return err({ kind: 'vaultUnavailable' });
     }
@@ -384,18 +471,27 @@ export class CaptureService {
 
     // 1. If updating an already-saved note in Inbox
     if (existingPath) {
+      const title = path.basename(existingPath, '.md');
+      // A file another program changed since the window last saw it is not written over
+      if (expected !== undefined) {
+        const current = await this.vaultReader.read(targetVault.path, existingPath);
+        if (!current.ok && current.error.kind !== 'notFound') return current;
+        if (current.ok && current.value.text !== expected && current.value.text !== text) {
+          return ok({ path: existingPath, title, written: false, outsideText: current.value.text });
+        }
+      }
       const writeRes = await this.safeWriter.write(targetVault.path, existingPath, text);
       if (!writeRes.ok) return writeRes;
-      const title = path.basename(existingPath, '.md');
       return ok({ path: existingPath, title, written: true });
     }
 
     // 2. Fresh note creation in Inbox/
+    if (!(await isVaultReachable(targetVault.path))) return err({ kind: 'vaultUnavailable' });
     const inboxDir = path.join(targetVault.path, 'Inbox');
     await fs.promises.mkdir(inboxDir, { recursive: true });
 
     // Derive title from first line or default to "Quick note YYYY-MM-DD HH.mm"
-    const firstLine = text.split('\n')[0]?.replace(/^#+\s*/, '').trim() || '';
+    const firstLine = parseFrontmatter(text).body.split('\n')[0]?.replace(/^#+\s*/, '').trim() || '';
     const rawTitle = firstLine ? sanitizeFileName(firstLine) : formatQuickNoteTitle();
     const title = rawTitle || formatQuickNoteTitle();
 
@@ -421,9 +517,28 @@ export class CaptureService {
   /**
    * Moves a captured note from the quick capture window into a tab in the main window.
    */
-  async openInMainWindow(notePath: string): Promise<Result<void>> {
-    const targetVault = await this.resolveTargetVault();
+  async openInMainWindow(notePath: string, senderId?: number): Promise<Result<void>> {
+    const targetVault = await this.vaultOfWindow(senderId);
     if (!targetVault) return err({ kind: 'vaultUnavailable' });
+
+    const shown = await this.showNoteInMain(targetVault, notePath);
+    if (!shown.ok) return shown;
+
+    // Close quick capture window
+    if (this.quickCaptureWindow && !this.quickCaptureWindow.isDestroyed()) {
+      this.quickCaptureWindow.close();
+      this.quickCaptureWindow = null;
+    }
+
+    return ok(undefined);
+  }
+
+  /**
+   * Shows a note of a known vault in a tab of the main window, opening the window if needed.
+   * `inNewTab` is for a file opened from outside: it takes no open tab's place, and waits until
+   * the window can hear of it.
+   */
+  async showNoteInMain(targetVault: { id: string }, notePath: string, inNewTab = false): Promise<Result<void>> {
 
     // 1. Update first paint state so when main window opens or focuses, note is in tabs.
     // A capture that was never saved (empty) has no note to open, so no tab is added for it.
@@ -441,7 +556,12 @@ export class CaptureService {
       });
     }
 
-    // 2. Open / focus main window
+    // 2. Open / focus main window. An open one changes vault itself, after saving its notes. A new
+    // one starts with the vault in use, so the note's vault is made the one in use first.
+    if (notePath && !this.windowService.getMainWindow() && this.vaultService.getActiveVaultId() !== targetVault.id) {
+      const switched = await this.vaultService.switchVault({ vaultId: targetVault.id });
+      if (!switched.ok) return switched;
+    }
     let mainWin: BrowserWindow;
     if (this.mainWindowOpener) {
       // Shows the window itself, when it is ready
@@ -452,18 +572,21 @@ export class CaptureService {
       mainWin.focus();
     }
     if (notePath) {
-      mainWin.webContents.send('note:opened-in-main', { path: notePath });
+      if (inNewTab) {
+        await this.windowService.whenMainWindowReady();
+        // Closed again while it was waited for
+        if (mainWin.isDestroyed()) return ok(undefined);
+      }
+      mainWin.webContents.send('note:opened-in-main', {
+        path: notePath,
+        vaultId: targetVault.id,
+        ...(inNewTab ? { newTab: true } : {})
+      });
 
       // Notify custom handler or renderer
       if (this.onOpenNoteInMain) {
         this.onOpenNoteInMain(notePath);
       }
-    }
-
-    // 3. Close quick capture window
-    if (this.quickCaptureWindow && !this.quickCaptureWindow.isDestroyed()) {
-      this.quickCaptureWindow.close();
-      this.quickCaptureWindow = null;
     }
 
     return ok(undefined);
@@ -501,22 +624,22 @@ export class CaptureService {
       return ok(undefined);
     });
 
-    this.ipcRouter.register('capture.openInMainWindow', async (args) => {
-      return this.openInMainWindow(args.path);
+    this.ipcRouter.register('capture.openInMainWindow', async (args, event) => {
+      return this.openInMainWindow(args.path, event?.sender?.id);
     });
 
     this.ipcRouter.register('capture.setAlwaysOnTop', async (args, event) => {
       return this.setAlwaysOnTop(args.alwaysOnTop, event.sender);
     });
 
-    this.ipcRouter.register('capture.saveQuickNote', async (args) => {
-      return this.saveQuickNote(args.text, args.path);
+    this.ipcRouter.register('capture.saveQuickNote', async (args, event) => {
+      return this.saveQuickNote(args.text, args.path, event?.sender?.id, args.expected);
     });
 
     this.ipcRouter.register('capture.getCaptureState', async (_args, event) => {
       const win = BrowserWindow.fromWebContents(event.sender);
       const isTop = win?.isAlwaysOnTop() ?? this.currentCaptureState.isAlwaysOnTop;
-      const targetVault = await this.resolveTargetVault();
+      const targetVault = await this.vaultOfWindow(event.sender?.id);
 
       const result: CaptureStateResult = {
         mode: win === this.quickCaptureWindow ? 'quick-capture' : 'pop-out',

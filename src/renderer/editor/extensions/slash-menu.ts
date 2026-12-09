@@ -1,5 +1,7 @@
 import { Extension } from '@tiptap/core';
 import { Plugin, PluginKey, type EditorState, type Transaction } from '@tiptap/pm/state';
+import { ReplaceStep } from '@tiptap/pm/transform';
+import { isHistoryTransaction } from '@tiptap/pm/history';
 import {
   SLASH_MENU_ITEMS,
   filterSlashItems,
@@ -66,6 +68,56 @@ export function setSlashMenuSelection(
   view.dispatch(view.state.tr.setMeta(slashMenuPluginKey, { selectedIndex: index }));
 }
 
+/** Closes the menu and leaves the text as it is */
+export function closeSlashMenu(view: { state: EditorState; dispatch: (tr: Transaction) => void }): void {
+  if (!slashMenuPluginKey.getState(view.state)?.isOpen) return;
+  view.dispatch(view.state.tr.setMeta(slashMenuPluginKey, { isOpen: false }));
+}
+
+/**
+ * Removes the command (the "/" and what was typed after it, up to the caret) before an item is run.
+ * Text after the caret is not part of the command and stays. False when the menu is not open.
+ */
+export function removeSlashCommand(view: { state: EditorState; dispatch: (tr: Transaction) => void }): boolean {
+  const menu = slashMenuPluginKey.getState(view.state);
+  if (!menu || !menu.isOpen) return false;
+  view.dispatch(view.state.tr.delete(menu.linePos, view.state.selection.from));
+  return true;
+}
+
+function closedState(): SlashMenuState {
+  return {
+    isOpen: false,
+    query: '',
+    filterResult: filterSlashItems(SLASH_MENU_ITEMS, ''),
+    selectedIndex: 0,
+    linePos: 0,
+    coords: null
+  };
+}
+
+/** The command the caret is in: a paragraph that starts with "/", and what is between it and the caret */
+function commandAt(selection: EditorState['selection']): { query: string; linePos: number } | null {
+  if (!selection.empty) return null;
+  const { $from } = selection;
+  if ($from.parent.type.name !== 'paragraph' || $from.parentOffset < 1) return null;
+  const typed = $from.parent.textBetween(0, $from.parentOffset);
+  // "/ " is a slash in a sentence, not a command
+  if (!typed.startsWith('/') || /^\/\s/.test(typed)) return null;
+  return { query: typed.slice(1), linePos: $from.start() };
+}
+
+/** Whether this change is the user typing the "/" that starts a command (not a paste, drop or undo) */
+function isTypedSlash(tr: Transaction, linePos: number): boolean {
+  if (!tr.docChanged || tr.getMeta('uiEvent') || isHistoryTransaction(tr)) return false;
+  const step = tr.steps[tr.steps.length - 1];
+  return (
+    step instanceof ReplaceStep &&
+    step.from === linePos &&
+    step.slice.content.textBetween(0, step.slice.content.size) === '/'
+  );
+}
+
 export interface SlashMenuOptions {
   onStateChange?: ((state: SlashMenuState | null) => void) | undefined;
   /** The path of the note being edited, for items that save a file next to it (Image) */
@@ -104,75 +156,39 @@ export const SlashMenuExtension = Extension.create<SlashMenuOptions>({
 
         state: {
           init(): SlashMenuState {
-            return {
-              isOpen: false,
-              query: '',
-              filterResult: filterSlashItems(SLASH_MENU_ITEMS, ''),
-              selectedIndex: 0,
-              linePos: 0,
-              coords: null
-            };
+            return closedState();
           },
 
-          apply(tr, prevState): SlashMenuState {
+          apply(tr, prevState, oldState): SlashMenuState {
             const meta = tr.getMeta(slashMenuPluginKey);
             if (meta) {
               return { ...prevState, ...meta };
             }
 
-            // If document or selection changed, check if caret is on a slash line
-            const { selection } = tr;
-            if (!selection.empty) {
-              return {
-                isOpen: false,
-                query: '',
-                filterResult: filterSlashItems(SLASH_MENU_ITEMS, ''),
-                selectedIndex: 0,
-                linePos: 0,
-                coords: null
-              };
+            // The menu opens when "/" is typed at the start of a paragraph, and never because the
+            // caret arrives on a line that happens to start with one
+            const command = commandAt(tr.selection);
+            if (!command) return closedState();
+            if (!prevState.isOpen) {
+              if (!isTypedSlash(tr, command.linePos)) return closedState();
+            } else {
+              // Open: it stays only while the caret is in that same command
+              const movedAway = !tr.docChanged && tr.selection.from !== oldState.selection.from;
+              if (movedAway || command.linePos !== tr.mapping.map(prevState.linePos, -1)) return closedState();
             }
 
-            const $from = selection.$from;
-            const parent = $from.parent;
-
-            // Only trigger in paragraphs
-            if (parent.type.name !== 'paragraph') {
-              return {
-                isOpen: false,
-                query: '',
-                filterResult: filterSlashItems(SLASH_MENU_ITEMS, ''),
-                selectedIndex: 0,
-                linePos: 0,
-                coords: null
-              };
-            }
-
-            const text = parent.textContent;
-            // Check if paragraph starts with '/'
-            if (text.startsWith('/')) {
-              const query = text.slice(1);
-              const filterResult = filterSlashItems(SLASH_MENU_ITEMS, query);
-              const itemsCount = filterResult.items.length;
-              const newIndex = itemsCount === 0 ? 0 : Math.min(prevState.selectedIndex, itemsCount - 1);
-
-              return {
-                isOpen: true,
-                query,
-                filterResult,
-                selectedIndex: newIndex,
-                linePos: $from.start(),
-                coords: prevState.coords
-              };
-            }
+            const filterResult = filterSlashItems(SLASH_MENU_ITEMS, command.query);
+            const itemsCount = filterResult.items.length;
+            // Nothing matches and the user is writing on: it was not a command
+            if (itemsCount === 0 && /\s/.test(command.query)) return closedState();
 
             return {
-              isOpen: false,
-              query: '',
-              filterResult: filterSlashItems(SLASH_MENU_ITEMS, ''),
-              selectedIndex: 0,
-              linePos: 0,
-              coords: null
+              isOpen: true,
+              query: command.query,
+              filterResult,
+              selectedIndex: itemsCount === 0 ? 0 : Math.min(prevState.selectedIndex, itemsCount - 1),
+              linePos: command.linePos,
+              coords: prevState.coords
             };
           }
         },
@@ -187,9 +203,20 @@ export const SlashMenuExtension = Extension.create<SlashMenuOptions>({
             const items = pluginState.filterResult.items;
             const itemsCount = items.length;
 
+            if (event.key === 'Escape') {
+              event.preventDefault();
+              closeSlashMenu(view);
+              return true;
+            }
+
+            // "Nothing matches that": there is nothing to choose, so the key does what it always does
+            if (itemsCount === 0) {
+              if (event.key === 'Enter' || event.key === 'Tab') closeSlashMenu(view);
+              return false;
+            }
+
             if (event.key === 'ArrowDown') {
               event.preventDefault();
-              if (itemsCount === 0) return true;
               selectedIndex = (pluginState.selectedIndex + 1) % itemsCount;
               view.dispatch(view.state.tr.setMeta(slashMenuPluginKey, { selectedIndex }));
               return true;
@@ -197,7 +224,6 @@ export const SlashMenuExtension = Extension.create<SlashMenuOptions>({
 
             if (event.key === 'ArrowUp') {
               event.preventDefault();
-              if (itemsCount === 0) return true;
               selectedIndex = (pluginState.selectedIndex - 1 + itemsCount) % itemsCount;
               view.dispatch(view.state.tr.setMeta(slashMenuPluginKey, { selectedIndex }));
               return true;
@@ -206,31 +232,8 @@ export const SlashMenuExtension = Extension.create<SlashMenuOptions>({
             if (event.key === 'Enter' || event.key === 'Tab') {
               event.preventDefault();
 
-              if (itemsCount === 0) {
-                // "Nothing matching that": Enter makes a normal new line
-                const { state } = view;
-                const $from = state.selection.$from;
-                const start = $from.start();
-                const end = $from.end();
-                const pNode = state.schema.nodes['paragraph'];
-                if (pNode) {
-                  const tr = state.tr.delete(start, end).insert(start, pNode.create());
-                  view.dispatch(tr);
-                }
-                return true;
-              }
-
               const chosen = items[pluginState.selectedIndex];
-              if (chosen) {
-                // Remove the slash and query text
-                const { state } = view;
-                const $from = state.selection.$from;
-                const start = $from.start();
-                const end = $from.end();
-                const tr = state.tr.delete(start, end);
-                view.dispatch(tr);
-
-                // Execute block insertion
+              if (chosen && removeSlashCommand(view)) {
                 const editorInstance = editor ?? (view as any).editor;
                 if (editorInstance) {
                   chosen.action(editorInstance);
@@ -239,15 +242,9 @@ export const SlashMenuExtension = Extension.create<SlashMenuOptions>({
               return true;
             }
 
-            if (event.key === 'Escape') {
-              event.preventDefault();
-              view.dispatch(view.state.tr.setMeta(slashMenuPluginKey, { isOpen: false }));
-              return true;
-            }
-
             if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) {
               // Close menu on cursor navigation keys
-              view.dispatch(view.state.tr.setMeta(slashMenuPluginKey, { isOpen: false }));
+              closeSlashMenu(view);
               return false;
             }
 

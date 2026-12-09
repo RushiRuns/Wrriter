@@ -2,100 +2,7 @@ import { Extension } from '@tiptap/core';
 import { Plugin, PluginKey } from '@tiptap/pm/state';
 import { markdownToTipTapDoc } from '../markdown-converter';
 import { encodeAttachmentPath } from '../../../shared/domain/attachments';
-
-/**
- * Converts basic HTML elements into clean Markdown syntax without raw HTML injection.
- */
-export function htmlToCleanMarkdown(html: string): string {
-  if (typeof DOMParser === 'undefined') {
-    return html.replace(/<[^>]+>/g, '').trim();
-  }
-
-  const parser = new DOMParser();
-  const doc = parser.parseFromString(html, 'text/html');
-
-  // Remove scripts, styles, iframes, objects
-  const dangerous = doc.querySelectorAll('script, style, iframe, object, embed');
-  dangerous.forEach((el) => el.remove());
-
-  function processNode(node: Node): string {
-    if (node.nodeType === Node.TEXT_NODE) {
-      return node.textContent ?? '';
-    }
-
-    if (node.nodeType !== Node.ELEMENT_NODE) {
-      return '';
-    }
-
-    const el = node as HTMLElement;
-    const tag = el.tagName.toLowerCase();
-    const childrenText = Array.from(el.childNodes).map(processNode).join('');
-
-    switch (tag) {
-      case 'h1':
-        return `\n# ${childrenText.trim()}\n\n`;
-      case 'h2':
-        return `\n## ${childrenText.trim()}\n\n`;
-      case 'h3':
-        return `\n### ${childrenText.trim()}\n\n`;
-      case 'h4':
-        return `\n#### ${childrenText.trim()}\n\n`;
-      case 'h5':
-        return `\n##### ${childrenText.trim()}\n\n`;
-      case 'h6':
-        return `\n###### ${childrenText.trim()}\n\n`;
-      case 'p':
-        return `\n${childrenText.trim()}\n\n`;
-      case 'strong':
-      case 'b':
-        return `**${childrenText}**`;
-      case 'em':
-      case 'i':
-        return `*${childrenText}*`;
-      case 's':
-      case 'del':
-        return `~~${childrenText}~~`;
-      case 'code':
-        if (el.parentElement?.tagName.toLowerCase() === 'pre') {
-          return childrenText;
-        }
-        return `\`${childrenText}\``;
-      case 'pre': {
-        const lang = el.querySelector('code')?.className.match(/language-(\w+)/)?.[1] ?? '';
-        return `\n\`\`\`${lang}\n${childrenText.trim()}\n\`\`\`\n\n`;
-      }
-      case 'blockquote':
-        return `\n> ${childrenText.trim().replace(/\n/g, '\n> ')}\n\n`;
-      case 'li': {
-        const parentTag = el.parentElement?.tagName.toLowerCase();
-        if (parentTag === 'ol') {
-          const index = Array.from(el.parentElement?.children ?? []).indexOf(el) + 1;
-          return `${index}. ${childrenText.trim()}\n`;
-        }
-        return `- ${childrenText.trim()}\n`;
-      }
-      case 'ul':
-      case 'ol':
-        return `\n${childrenText}\n`;
-      case 'a': {
-        const href = el.getAttribute('href') ?? '';
-        return href ? `[${childrenText}](${href})` : childrenText;
-      }
-      case 'img': {
-        const src = el.getAttribute('src') ?? '';
-        const alt = el.getAttribute('alt') ?? '';
-        return src ? `![${alt}](${src})` : '';
-      }
-      case 'br':
-        return '\n';
-      default:
-        return childrenText;
-    }
-  }
-
-  const rawMd = Array.from(doc.body.childNodes).map(processNode).join('');
-  return rawMd.replace(/\n{3,}/g, '\n\n').trim();
-}
+import { isEditorHtml, keepBlocksWhole, shouldReadAsHtml } from './clipboard-html';
 
 /**
  * Extracts plain text from an HTML string without applying any Markdown syntax conversions.
@@ -153,27 +60,43 @@ export const PasteHandlerExtension = Extension.create<PasteHandlerOptions>({
 
   addProseMirrorPlugins() {
     let shiftHeld = false;
+    let fromOtherApp = false;
     const options = this.options;
 
     return [
       new Plugin({
         key: new PluginKey('pasteHandler'),
         props: {
+          // Both run for a paste and for a drop, before the handlers see the slice
+          transformPastedHTML(html) {
+            fromOtherApp = !isEditorHtml(html);
+            return html;
+          },
+          transformPasted(slice) {
+            if (!fromOtherApp) return slice;
+            fromOtherApp = false;
+            return keepBlocksWhole(slice);
+          },
           handleKeyDown(_view, event) {
             shiftHeld = event.shiftKey;
             return false;
           },
-          handlePaste(view, event) {
+          handlePaste(view, event, slice) {
             const clipboardData = event.clipboardData;
             if (!clipboardData) return false;
 
             const isShift = shiftHeld;
             shiftHeld = false;
 
-            // Check for clipboard images/screenshots first
+            const plainText = clipboardData.getData('text/plain');
+            const htmlText = clipboardData.getData('text/html');
+
+            // A picture or screenshot. Word and Excel put a picture of the selection beside its
+            // text, so it is taken only when no text came with it
+            const hasText = Boolean(plainText.trim()) && (!htmlText || Boolean(extractPlainTextFromHtml(htmlText)));
             const items = Array.from(clipboardData.items || []);
             const imageItem = items.find((item) => item.type.startsWith('image/'));
-            if (imageItem) {
+            if (imageItem && !hasText) {
               const file = imageItem.getAsFile();
               if (file) {
                 event.preventDefault();
@@ -181,7 +104,7 @@ export const PasteHandlerExtension = Extension.create<PasteHandlerOptions>({
                   try {
                     const bytes = new Uint8Array(buf);
                     const notePath = options.getActiveNotePath?.() || '';
-                    const saveRes = await (window as any).wrriter?.attachment?.savePastedImage?.({
+                    const saveRes = await window.wrriter?.attachment?.savePastedImage?.({
                       notePath,
                       bytes
                     });
@@ -206,13 +129,10 @@ export const PasteHandlerExtension = Extension.create<PasteHandlerOptions>({
               }
             }
 
-            const plainText = clipboardData.getData('text/plain');
-            const htmlText = clipboardData.getData('text/html');
-
             // 1. Shift+Ctrl+V: Paste as unformatted plain text
             if (isShift) {
               if (plainText) {
-                view.dispatch(view.state.tr.replaceSelectionWith(view.state.schema.text(plainText)));
+                view.dispatch(view.state.tr.replaceSelectionWith(view.state.schema.text(plainText)).setMeta('paste', true));
                 return true;
               }
               return false;
@@ -228,7 +148,7 @@ export const PasteHandlerExtension = Extension.create<PasteHandlerOptions>({
               const codeText = plainText || (htmlText ? extractPlainTextFromHtml(htmlText) : '');
               if (codeText) {
                 if (isInsideCodeBlock) {
-                  view.dispatch(view.state.tr.replaceSelectionWith(view.state.schema.text(codeText)));
+                  view.dispatch(view.state.tr.replaceSelectionWith(view.state.schema.text(codeText)).setMeta('paste', true));
                 } else if (isCodeBlockNodeSelected) {
                   const node = (selection as any).node;
                   const codeBlockType = view.state.schema.nodes['codeBlock'];
@@ -245,18 +165,18 @@ export const PasteHandlerExtension = Extension.create<PasteHandlerOptions>({
               return false;
             }
 
-            // 3. Determine markdown content to parse
-            let markdown = '';
-            if (htmlText) {
-              markdown = htmlToCleanMarkdown(htmlText);
-            }
-            if (!markdown.trim() && plainText) {
-              markdown = plainText;
+            // 3. HTML: the editor reads it with its own parse rules, so what was copied from a note
+            // comes back as it was, and formatting from other apps is kept. False hands it over.
+            const types = Array.from(clipboardData.types ?? []);
+            if (slice && slice.content.size > 0 && shouldReadAsHtml(htmlText, plainText, types)) {
+              return false;
             }
 
+            // Otherwise the text, read as markdown
+            const markdown = plainText || (htmlText ? extractPlainTextFromHtml(htmlText) : '');
             if (!markdown.trim()) {
               if (plainText) {
-                view.dispatch(view.state.tr.replaceSelectionWith(view.state.schema.text(plainText)));
+                view.dispatch(view.state.tr.replaceSelectionWith(view.state.schema.text(plainText)).setMeta('paste', true));
                 return true;
               }
               return false;
@@ -277,7 +197,7 @@ export const PasteHandlerExtension = Extension.create<PasteHandlerOptions>({
                   if (inlineJson.length > 0) {
                     const inlineNodes = inlineJson.map((n) => view.state.schema.nodeFromJSON(n));
                     const { from, to } = view.state.selection;
-                    const tr = view.state.tr.replaceWith(from, to, inlineNodes);
+                    const tr = view.state.tr.replaceWith(from, to, inlineNodes).setMeta('paste', true);
                     tr.scrollIntoView();
                     view.dispatch(tr);
                     return true;
@@ -306,7 +226,7 @@ export const PasteHandlerExtension = Extension.create<PasteHandlerOptions>({
               // Fallback to literal text if parsing fails
             }
 
-            view.dispatch(view.state.tr.replaceSelectionWith(view.state.schema.text(plainText || markdown)));
+            view.dispatch(view.state.tr.replaceSelectionWith(view.state.schema.text(plainText || markdown)).setMeta('paste', true));
             return true;
           }
         }

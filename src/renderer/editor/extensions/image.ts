@@ -1,8 +1,10 @@
 import { Node, mergeAttributes } from '@tiptap/core';
 import type { Node as PMNode } from '@tiptap/pm/model';
+import type { EditorState } from '@tiptap/pm/state';
 import type { EditorView, NodeView } from '@tiptap/pm/view';
 import { flipGlide } from '../../motion';
 import { vaultAssetPath } from '../../../shared/domain/attachments';
+import { pictureSources, vaultAddress } from '../asset-vault';
 
 export interface ImageAttributes {
   src: string;
@@ -34,7 +36,33 @@ function toDisplaySrc(src: string): string {
   ) {
     return src;
   }
-  return `wrriter-vault:///${vaultAssetPath(src)}`;
+  return vaultAddress(vaultAssetPath(src));
+}
+
+/** The note each editor shows: a picture's path is written from that note's folder */
+const noteOfView = new WeakMap<EditorView, string>();
+/** The pictures drawn in each editor, to draw again when its note changes */
+const picturesOfView = new WeakMap<EditorView, Set<() => void>>();
+
+/** The note was moved or renamed, or got its name, while the editor shows it */
+export function setPictureNote(view: EditorView, notePath: string): void {
+  noteOfView.set(view, notePath);
+  picturesOfView.get(view)?.forEach((draw) => draw());
+}
+
+/**
+ * Puts a note's state in the editor. The note's path is set first, for the pictures drawn from the
+ * state; one kept from the note before, being written the same way, is then drawn again.
+ */
+export function showNoteState(view: EditorView, state: EditorState, notePath: string): void {
+  noteOfView.set(view, notePath);
+  view.updateState(state);
+  setPictureNote(view, notePath);
+}
+
+/** The reference to write in the note for a picture element, which may show it from another address */
+function writtenSrc(img: Element): string | null {
+  return img.getAttribute('data-wr-src') ?? img.getAttribute('src');
 }
 
 /**
@@ -89,6 +117,7 @@ export function createImageNodeView(options: ImageNodeViewOptions): NodeView {
   let node = options.node;
   let selected = false;
   let renderedSrc: string | null = null;
+  let renderedAddress: string | null = null;
   let renderedAlt: string | null = null;
 
   const make = (tag: string, className?: string): any => {
@@ -195,7 +224,7 @@ export function createImageNodeView(options: ImageNodeViewOptions): NodeView {
   });
 
   /** Builds what is inside the frame: the picture, the saving stand-in, or the "can't open" notice */
-  const renderFrame = (): void => {
+  const renderFrame = (sources: string[]): void => {
     const src = (node.attrs['src'] as string) || '';
     const alt = (node.attrs['alt'] as string) || '';
     frame.textContent = '';
@@ -214,7 +243,8 @@ export function createImageNodeView(options: ImageNodeViewOptions): NodeView {
       box.appendChild(label);
       frame.appendChild(box);
     } else {
-      const displaySrc = toDisplaySrc(src);
+      const displaySrc = sources[0] ?? '';
+      let tried = 0;
       const img = make('img');
       img.setAttribute('src', displaySrc);
       img.setAttribute('alt', alt);
@@ -226,6 +256,11 @@ export function createImageNodeView(options: ImageNodeViewOptions): NodeView {
         }
       });
       img.addEventListener('error', () => {
+        const next = sources[++tried];
+        if (next) {
+          img.setAttribute('src', next);
+          return;
+        }
         img.style.display = 'none';
         errorBox.style.display = 'flex';
       });
@@ -252,10 +287,13 @@ export function createImageNodeView(options: ImageNodeViewOptions): NodeView {
       alignButtons[key].setAttribute('aria-pressed', key === alignment ? 'true' : 'false');
     });
 
-    if (src !== renderedSrc || alt !== renderedAlt) {
+    const sources = pictureSources(src, noteOfView.get(view) ?? '');
+    const address = sources[0] ?? '';
+    if (src !== renderedSrc || address !== renderedAddress || alt !== renderedAlt) {
       renderedSrc = src;
+      renderedAddress = address;
       renderedAlt = alt;
-      renderFrame();
+      renderFrame(sources);
     }
     const img = frame.children?.find?.((child: any) => child.tagName === 'IMG');
     if (img) {
@@ -266,8 +304,14 @@ export function createImageNodeView(options: ImageNodeViewOptions): NodeView {
 
   render();
 
+  const pictures = picturesOfView.get(view) ?? new Set<() => void>();
+  picturesOfView.set(view, pictures.add(render));
+
   return {
     dom,
+    destroy(): void {
+      pictures.delete(render);
+    },
     update(updated: PMNode): boolean {
       if (updated.type !== node.type) return false;
       // Left, centre or right: the picture glides from where it was to where it is now
@@ -309,23 +353,31 @@ export const ImageNode = Node.create({
 
   addAttributes() {
     return {
+      // These are read by the parse rules below. Reading the element's own attributes instead would
+      // take a picture's display address for its path, and an alt text of "2024" for a number
       src: {
-        default: null
+        default: null,
+        parseHTML: () => null
       },
       alt: {
-        default: ''
+        default: '',
+        parseHTML: () => null
       },
       width: {
-        default: null
+        default: null,
+        parseHTML: () => null
       },
       // The quoted title after the address, as it was written, so it is saved again
       title: {
         default: '',
-        rendered: false
+        parseHTML: (element: HTMLElement) => element.getAttribute('data-title'),
+        renderHTML: (attributes: Record<string, unknown>) =>
+          attributes['title'] ? { 'data-title': attributes['title'] } : {}
       },
       // SCHEMA.md: left is the plain form; centre and right are written as |center and |right
       alignment: {
-        default: 'left'
+        default: 'left',
+        parseHTML: () => null
       }
     };
   },
@@ -348,7 +400,7 @@ export const ImageNode = Node.create({
           const width = widthAttr ? parseInt(widthAttr, 10) : null;
 
           return {
-            src: img.getAttribute('src'),
+            src: writtenSrc(img),
             alt: img.getAttribute('alt') || '',
             width: isNaN(width as any) ? null : width,
             alignment
@@ -363,7 +415,7 @@ export const ImageNode = Node.create({
           const widthAttr = img.getAttribute('width');
           const width = widthAttr ? parseInt(widthAttr, 10) : null;
           return {
-            src: img.getAttribute('src'),
+            src: writtenSrc(img),
             alt: img.getAttribute('alt') || '',
             width: isNaN(width as any) ? null : width,
             alignment: 'center'
@@ -419,6 +471,8 @@ export const ImageNode = Node.create({
               'img',
               {
                 src: displaySrc,
+                // Copied with the picture, so pasting it writes this and not the address above
+                'data-wr-src': displaySrc === src ? undefined : src,
                 alt,
                 loading: 'lazy',
                 decoding: 'async',

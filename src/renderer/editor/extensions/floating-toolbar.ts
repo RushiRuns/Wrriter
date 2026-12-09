@@ -135,8 +135,11 @@ export const FloatingToolbarExtension = Extension.create<FloatingToolbarOptions>
               currentBlockType = `h${parent.attrs['level'] ?? 1}`;
             } else if (parent.type.name === 'codeBlock') {
               currentBlockType = 'codeBlock';
-            } else if (parent.type.name === 'blockquote') {
-              currentBlockType = 'blockquote';
+            } else {
+              // A quote holds paragraphs, so it is around the text, not the text's own block
+              for (let d = selection.$from.depth - 1; d > 0; d--) {
+                if (selection.$from.node(d).type.name === 'blockquote') currentBlockType = 'blockquote';
+              }
             }
 
             // List type

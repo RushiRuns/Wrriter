@@ -268,7 +268,7 @@ describe('NoteService', () => {
     }
 
     // 3. Manual order via fractional keys
-    await noteService.setOrder(tmpVault, '', 'Zeta.md', null, null); // sets key
+    await noteService.setOrder(tmpVault, '', 'Zeta.md', [{ path: 'Zeta.md', modified: 0 }]); // sets key
     const manualSortRes = await noteService.listNotes(tmpVault, { sortBy: 'manual' });
     expect(manualSortRes.ok).toBe(true);
     if (manualSortRes.ok) {

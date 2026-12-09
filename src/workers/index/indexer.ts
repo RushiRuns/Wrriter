@@ -359,6 +359,79 @@ export class Indexer {
   }
 
   /**
+   * Brings the index in line with the disk for folders that were renamed, moved, made or deleted:
+   * notes that are no longer there leave the index, and the notes that are there are indexed. The
+   * watcher names only the folder in these cases, not the notes in it.
+   */
+  async refreshFolders(folders: readonly string[]): Promise<void> {
+    // One listing per folder: a burst of paths in one folder must not list it once for each
+    const listings = new Map<string, Promise<fs.Dirent[]>>();
+    const list = (relDir: string): Promise<fs.Dirent[]> => {
+      let entries = listings.get(relDir);
+      if (!entries) {
+        entries = fs.promises
+          .readdir(path.join(this.vaultRoot, relDir), { withFileTypes: true })
+          .catch(() => []);
+        listings.set(relDir, entries);
+      }
+      return entries;
+    };
+
+    for (const given of folders) {
+      const folder = given.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+      if (!folder) continue;
+
+      const indexed = new Map(this.db.getFileStatsUnder(folder).map((s) => [s.path, s]));
+      const onDisk = await this.findNotesIn(folder, list);
+
+      const gone = [...indexed.keys()].filter((p) => !onDisk.has(p));
+      if (gone.length > 0) this.deleteFiles(gone);
+
+      const changed: string[] = [];
+      for (const notePath of onDisk) {
+        const before = indexed.get(notePath);
+        if (before) {
+          const stat = await fs.promises.stat(path.join(this.vaultRoot, notePath)).catch(() => null);
+          if (stat && stat.mtimeMs === before.mtime_ms && stat.size === before.size) continue;
+        }
+        changed.push(notePath);
+      }
+      await this.indexFiles(changed);
+    }
+  }
+
+  /**
+   * The notes under a folder, leaving out what the scan leaves out. None when no folder has exactly
+   * this path, capitals included: after "work" is renamed to "Work", "work" holds nothing.
+   */
+  private async findNotesIn(
+    folder: string,
+    list: (relDir: string) => Promise<fs.Dirent[]>
+  ): Promise<Set<string>> {
+    const found = new Set<string>();
+    const skipped = (name: string) => name.startsWith('.') || name.toLowerCase() === 'attachments';
+
+    let parent = '';
+    for (const name of folder.split('/')) {
+      if (skipped(name)) return found;
+      const entries = await list(parent);
+      if (!entries.some((e) => e.name === name && e.isDirectory())) return found;
+      parent = parent ? `${parent}/${name}` : name;
+    }
+
+    const walk = async (relDir: string): Promise<void> => {
+      for (const entry of await list(relDir)) {
+        if (skipped(entry.name)) continue;
+        const child = `${relDir}/${entry.name}`;
+        if (entry.isDirectory()) await walk(child);
+        else if (entry.isFile() && entry.name.endsWith('.md')) found.add(child);
+      }
+    };
+    await walk(folder);
+    return found;
+  }
+
+  /**
    * Batches external file changes (e.g. Syncthing delivering thousands of files at once)
    * to keep the window usable while updating in the background.
    */

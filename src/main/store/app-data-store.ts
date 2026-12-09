@@ -54,6 +54,8 @@ export interface AppSettings {
   accent: 'sky' | 'yellow' | 'coral' | 'mint' | 'lilac';
   motion: 'follow-windows' | 'reduced' | 'full';
   noteMargin: number; // 16 to 96, default 24
+  /** A table wider than the note: 'scroll' scrolls that table sideways; 'narrow' squeezes it to fit */
+  tableOverflow: 'scroll' | 'narrow';
   keepRunningInBackground: boolean;
   startWithWindows: boolean;
   captureHotkey: string;
@@ -77,6 +79,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   accent: 'yellow',
   motion: 'follow-windows',
   noteMargin: 24,
+  tableOverflow: 'scroll',
   keepRunningInBackground: true,
   startWithWindows: false,
   captureHotkey: 'Ctrl+Alt+N',

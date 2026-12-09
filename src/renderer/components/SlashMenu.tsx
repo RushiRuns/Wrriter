@@ -1,6 +1,11 @@
 import React, { useEffect, useRef } from 'react';
 import type { Editor } from '@tiptap/core';
-import { setSlashMenuSelection, type SlashMenuState } from '../editor/extensions/slash-menu';
+import {
+  closeSlashMenu,
+  removeSlashCommand,
+  setSlashMenuSelection,
+  type SlashMenuState
+} from '../editor/extensions/slash-menu';
 import type { SlashMenuItem } from '../editor/extensions/slash-menu-items';
 import {
   SlashHeadingIcon,
@@ -33,13 +38,15 @@ export const SlashMenu: React.FC<SlashMenuProps> = ({
   useEffect(() => {
     const handleOutsideClick = (e: MouseEvent) => {
       if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+        // The editor's menu is closed too, or Enter would still run the hidden item
+        if (editor) closeSlashMenu(editor.view);
         onClose();
       }
     };
 
     window.addEventListener('mousedown', handleOutsideClick);
     return () => window.removeEventListener('mousedown', handleOutsideClick);
-  }, [onClose]);
+  }, [editor, onClose]);
 
   // Keep the selected item in view when the arrow keys move it past the edge of the list
   const selectedIndex = menuState?.isOpen ? menuState.selectedIndex : -1;
@@ -64,15 +71,7 @@ export const SlashMenu: React.FC<SlashMenuProps> = ({
   const { items, activeGroups, hasMatches } = filterResult;
 
   const handleSelectItem = (item: SlashMenuItem) => {
-    // Delete slash and query text
-    const { state } = editor.view;
-    const $from = state.selection.$from;
-    const start = $from.start();
-    const end = $from.end();
-    editor.view.dispatch(state.tr.delete(start, end));
-
-    // Execute insertion
-    item.action(editor);
+    if (removeSlashCommand(editor.view)) item.action(editor);
     onClose();
   };
 

@@ -164,7 +164,8 @@ export const WikilinkSuggest: React.FC<WikilinkSuggestProps> = ({
     const title = item.title || getBaseName(item.path);
     // If two notes share a name, disambiguate as [[Folder/Note]]
     const isDuplicate = hasDuplicateTitle(item);
-    const target = isDuplicate && folder ? `${folder}/${title}` : title;
+    // With a folder, the link is looked up by the file's path, so it needs the file name
+    const target = isDuplicate && folder ? `${folder}/${getBaseName(item.path)}` : title;
 
     insertWikilink(editor.view, suggestState.fromPos, suggestState.toPos, target);
     onClose();

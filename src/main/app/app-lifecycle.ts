@@ -7,6 +7,7 @@ import { ElectronHotkeyAdapter, type HotkeyAdapter, type HotkeyRegistrationOutco
 import { ElectronLoginItemAdapter, type LoginItemAdapter } from '../platform/login-item';
 import { startMainLagMonitor, stopMainLagMonitor } from '../platform/lag-monitor';
 import { appendPerformanceLine, wrriterMemoryMb } from '../platform/performance-log';
+import { markdownFileIn } from './open-file';
 import { Result, ok, err } from '../../shared/result';
 import type { AppSettingsContract } from '../../shared/ipc/contracts';
 
@@ -19,6 +20,8 @@ export interface AppLifecycleOptions {
   loginItemAdapter?: LoginItemAdapter;
   shutdownIndexWorkerOnIdle?: boolean;
   onTriggerQuickNote?: () => void;
+  /** A .md file was opened with Wrriter while it was already running */
+  onOpenFile?: (filePath: string) => void;
 }
 
 /**
@@ -47,9 +50,11 @@ export class AppLifecycle {
   /** Whether the index worker was shut down when the main window was last closed to the tray */
   private indexWorkerShutDown = false;
   private onTriggerQuickNoteCustom?: (() => void) | undefined;
+  private readonly onOpenFile?: ((filePath: string) => void) | undefined;
 
   private currentSettings: AppSettings | null = null;
   private isQuitting = false;
+  private takesDownOnQuit = false;
   private lastRebuildDurationMs = 0;
   /** The window that is being made now, so a second request waits for it instead of making another */
   private opening: Promise<BrowserWindow> | null = null;
@@ -65,6 +70,7 @@ export class AppLifecycle {
     this.loginItem = options.loginItemAdapter ?? new ElectronLoginItemAdapter();
     this.shutdownOverride = options.shutdownIndexWorkerOnIdle;
     this.onTriggerQuickNoteCustom = options.onTriggerQuickNote;
+    this.onOpenFile = options.onOpenFile;
   }
 
   /**
@@ -80,9 +86,12 @@ export class AppLifecycle {
 
     // Register second instance handoff
     this.singleInstance.registerSecondInstance({
-      onSecondInstance: (argv) => {
+      onSecondInstance: (argv, workingDirectory) => {
+        const file = markdownFileIn(argv, workingDirectory ?? '');
         if (argv.includes('--quick-note')) {
           this.triggerQuickNote();
+        } else if (file && this.onOpenFile) {
+          this.onOpenFile(file);
         } else {
           void this.openMainWindow();
         }
@@ -180,15 +189,11 @@ export class AppLifecycle {
 
     const win = await this.windowService.createMainWindow();
 
-    // Wire close event on window to enforce destruction to tray
-    win.on('close', (event) => {
-      if (this.isQuitting) return;
-
-      if (this.shouldKeepRunningInBackground()) {
-        // Allow the window to be destroyed naturally, releasing the Chromium renderer process
-        // Immediately pause background tasks and monitors
-        void this.handleMainWindowClosedToTray();
-      }
+    // Closing to the tray destroys the window, releasing the Chromium renderer process, and pauses the
+    // background tasks and monitors. Only once the window has gone: a close is asked for before it is
+    // known to happen, and a window whose note cannot be saved stays open and keeps working.
+    win.on('closed', () => {
+      if (this.shouldKeepRunningInBackground()) void this.handleMainWindowClosedToTray();
     });
 
     win.once('ready-to-show', () => {
@@ -346,10 +351,32 @@ export class AppLifecycle {
     this.isQuitting = true;
     // Taken down only once the quit really happens: a window whose note cannot be saved holds the quit
     // back, and Wrriter then stays open with its tray icon and shortcut
-    app.once('will-quit', () => {
-      this.hotkey.unregister();
-      this.tray.destroyTray();
-    });
+    if (!this.takesDownOnQuit) {
+      this.takesDownOnQuit = true;
+      app.once('will-quit', () => {
+        this.hotkey.unregister();
+        this.tray.destroyTray();
+      });
+    }
     app.quit();
+  }
+
+  /** True from Quit until the app ends, or until a note that cannot be saved holds it back */
+  isQuitRequested(): boolean {
+    return this.isQuitting;
+  }
+
+  /**
+   * A window stayed open because its note could not be saved, so a Quit that was asked for is off:
+   * closing a window goes back to what Settings says.
+   */
+  cancelQuit(): void {
+    if (!this.isQuitting) return;
+    this.isQuitting = false;
+    // The main window may have closed as part of the Quit, with another window holding it back
+    const main = this.windowService.getMainWindow();
+    if ((!main || main.isDestroyed()) && this.shouldKeepRunningInBackground()) {
+      void this.handleMainWindowClosedToTray();
+    }
   }
 }

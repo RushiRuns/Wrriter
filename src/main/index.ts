@@ -1,11 +1,12 @@
 import { app } from 'electron';
 import { join } from 'path';
 import { APP_ID } from '../shared/app-identity';
+import { ok } from '../shared/result';
 import { IpcRouter } from './ipc/router';
 import { AppDataStore } from './store/app-data-store';
 import { WindowService } from './services/window-service';
 import { VaultReader } from './services/vault-reader';
-import { WatcherAdapter, affectsFolderTree } from './services/watcher-adapter';
+import { WatcherAdapter, affectsFolderTree, folderPathsIn } from './services/watcher-adapter';
 import { SafeWriter } from './services/safe-writer';
 import { JobsStore } from './store/jobs-store';
 import { JobService } from './services/job-service';
@@ -19,7 +20,12 @@ import { registerVaultProtocolPrivileges, setupVaultProtocolHandler } from './pl
 import { setupAppProtocolHandler } from './platform/app-protocol';
 import { SingleInstanceAdapter } from './platform/single-instance';
 import { AppLifecycle } from './app/app-lifecycle';
+import { markdownFileIn, openFileFromWindows } from './app/open-file';
 import { CaptureService } from './services/capture-service';
+import { ignoreBrokenConsole } from './platform/console-pipe';
+
+// Before anything is logged
+ignoreBrokenConsole();
 
 // 1. Single-instance lock taken first at startup (ARCHITECTURE.md rule 19)
 const singleInstance = new SingleInstanceAdapter();
@@ -47,7 +53,9 @@ const tagService = new TagService({
   jobService,
   indexClient,
   vaultReader,
-  safeWriter
+  safeWriter,
+  // As below: open windows show the new tags, instead of writing the old ones back at their next save
+  onNotesRewritten: (files) => windowService.broadcastNotesChanged(files)
 });
 const linkService = new LinkService({
   jobService,
@@ -65,7 +73,11 @@ const vaultService = new VaultService({
   // WindowService only wires this callback itself when it builds its own VaultService. This one
   // is passed in, so without the callback a vault opened or switched here never reached the main
   // process. WindowService is created below; the callback only runs later, once it exists.
-  onActiveVaultChanged: (vault) => windowService.handleActiveVaultChanged(vault)
+  onActiveVaultChanged: async (vault) => {
+    await windowService.handleActiveVaultChanged(vault);
+    // Not waited for: the hidden capture window is made again while the vault change finishes
+    void captureService.refreshReadyWindow();
+  }
 });
 const attachmentService = new AttachmentService({
   safeWriter
@@ -100,8 +112,10 @@ const windowService = new WindowService({
           windowService.broadcastNotesChanged(mdPaths.slice(0, 200));
         }
         // A folder made, removed or renamed outside Wrriter: the folder tree reads the folders
-        // again when it hears this, instead of on a timer
+        // again when it hears this, instead of on a timer. The watcher does not name the notes in
+        // it, so the index looks under the folder itself.
         if (affectsFolderTree(events)) {
+          void indexClient.foldersChanged(folderPathsIn(events));
           windowService.broadcastFoldersChanged();
         }
       },
@@ -121,13 +135,24 @@ const captureService = new CaptureService({
   ipcRouter
 });
 
+// "Open with Wrriter" on a .md file in File Explorer
+const openFile = (filePath: string): void => {
+  void openFileFromWindows(filePath, {
+    getVaults: () => appDataStore.getVaults(),
+    openMainWindow: () => appLifecycle.openMainWindow(),
+    showNote: (vault, relPath) => captureService.showNoteInMain(vault, relPath, true),
+    notice: (message) => windowService.showNoticeInMain(message)
+  });
+};
+
 const appLifecycle = new AppLifecycle({
   appDataStore,
   windowService,
   singleInstanceAdapter: singleInstance,
   onTriggerQuickNote: () => {
     void captureService.openQuickCapture();
-  }
+  },
+  onOpenFile: openFile
 });
 
 windowService.setOnSaveSettings(async (patch) => {
@@ -141,6 +166,21 @@ windowService.setOnSaveSettings(async (patch) => {
 // "Open in main window" in the capture window makes the main window the same way the tray does
 captureService.setMainWindowOpener(() => appLifecycle.openMainWindow());
 windowService.setGetHotkeyStatus((acc) => appLifecycle.getHotkeyStatus(acc));
+
+// The hidden quick capture window is not what keeps Wrriter running, and none is made while quitting
+captureService.setAppState({
+  staysRunning: () => appLifecycle.shouldKeepRunningInBackground(),
+  isQuitting: () => appLifecycle.isQuitRequested()
+});
+app.on('browser-window-created', (_event, win) => {
+  win.on('closed', () => captureService.releaseReadyWindow());
+});
+// A window could not save its note and stays open
+ipcRouter.register('window.closeBlocked', () => {
+  appLifecycle.cancelQuit();
+  captureService.prepareReadyWindow();
+  return ok(undefined);
+});
 
 app.whenReady().then(async () => {
   if (process.argv.includes('--benchmark-launch')) {
@@ -165,6 +205,9 @@ app.whenReady().then(async () => {
   if (isQuickNoteStartup) {
     await captureService.openQuickCapture();
   }
+
+  const startupFile = markdownFileIn(process.argv, process.cwd());
+  if (startupFile && !isHiddenStartup) openFile(startupFile);
 
   app.on('activate', async () => {
     await appLifecycle.openMainWindow();

@@ -21,74 +21,74 @@ Path shorthand: `EditorHost` = `src/renderer/editor/EditorHost.tsx`; `MainWindow
 | # | Bug | Severity | Where the user sees it | Confidence | Status | Resolved? | Group | Must follow |
 |---|---|---|---|---|---|---|---|---|
 | 1 | Clicking an open tab keeps the old note in the editor; typing overwrites the clicked note | data loss | tab strip, editor | CONFIRMED | Reproduced (harness) | ✅ Resolved | — | — |
-| 2 | Rename or move silently overwrites an existing note | data loss | rename, move, drag, leaving a new note | CONFIRMED | Reproduced | ❌ Unresolved | J | — |
-| 3 | After a vault switch, old tabs save into the new vault | data loss | vault menu, then typing | CONFIRMED | Reproduced (harness); needs app check | ❌ Unresolved | N | — |
-| 4 | Following a "missing" link overwrites an existing note | data loss | clicking a link | CONFIRMED | Reproduced (wikilink) | ❌ Unresolved | S | — |
-| 5 | An open tab writes old properties back after a tag rename or outside edit | data loss | tags, status, other properties | CONFIRMED | Reproduced (harness) | ❌ Unresolved | Q | — |
+| 2 | Rename or move silently overwrites an existing note | data loss | rename, move, drag, leaving a new note | CONFIRMED | Reproduced | ✅ Resolved | J | — |
+| 3 | After a vault switch, old tabs save into the new vault | data loss | vault menu, then typing | CONFIRMED | Reproduced (harness); needs app check | ✅ Resolved | N | — |
+| 4 | Following a "missing" link overwrites an existing note | data loss | clicking a link | CONFIRMED | Reproduced (wikilink) | ✅ Resolved | S | — |
+| 5 | An open tab writes old properties back after a tag rename or outside edit | data loss | tags, status, other properties | CONFIRMED | Reproduced (harness) | ✅ Resolved | Q | — |
 | 6 | Open tabs keep the old path after rename, move or folder delete | data loss | old file reappears | CONFIRMED | Reproduced (harness); needs app check | ✅ Resolved | A | — |
-| 7 | Copy, cut and paste (inside the app and from others) destroys content | data loss | pasted text | CONFIRMED | Reproduced (DOM shim); needs app check | ❌ Unresolved | — | — |
-| 8 | Enter or Tab on a line starting with `/` deletes the line | data loss | editor | CONFIRMED | Reproduced | ❌ Unresolved | — | — |
+| 7 | Copy, cut and paste (inside the app and from others) destroys content | data loss | pasted text | CONFIRMED | Reproduced (DOM shim); needs app check | ✅ Resolved | — | — |
+| 8 | Enter or Tab on a line starting with `/` deletes the line | data loss | editor | CONFIRMED | Reproduced | ✅ Resolved | — | — |
 | 9 | Code block containing a triple backtick is corrupted on save | data loss | rest of the note becomes code | CONFIRMED | Reproduced | ✅ Resolved | E | — |
 | 10 | Table cells are not escaped or parsed correctly | data loss | tables | CONFIRMED | Reproduced | ✅ Resolved | E | — |
 | 11 | List items with a second paragraph, code or quote are flattened | data loss | lists | CONFIRMED | Reproduced (old audit #3) | ✅ Resolved | E | — |
-| 12 | Deleting a note within about a second of typing brings it back | data loss | note list | CONFIRMED | Reproduced (harness) | ❌ Unresolved | R | — |
-| 13 | A failed delete silently drops the tab and unsaved text | data loss | note list | CONFIRMED | Traced | ❌ Unresolved | R | — |
+| 12 | Deleting a note within about a second of typing brings it back | data loss | note list | CONFIRMED | Reproduced (harness) | ✅ Resolved | R | — |
+| 13 | A failed delete silently drops the tab and unsaved text | data loss | note list | CONFIRMED | Traced | ✅ Resolved | R | — |
 | 14 | A keystroke during a note switch writes the old note into the new one | data loss | editor | CONFIRMED | Reproduced (harness); needs app check | ✅ Resolved | A | — |
 | 15 | Importing `x.md` with `x.txt` loses the markdown note | data loss | import | CONFIRMED | Reproduced | ✅ Resolved | D | — |
-| 16 | Quick capture follows a changed capture vault and can overwrite a note | data loss | quick capture | CONFIRMED | Traced | ❌ Unresolved | O | — |
+| 16 | Quick capture follows a changed capture vault and can overwrite a note | data loss | quick capture | CONFIRMED | Traced | ✅ Resolved | O | — |
 | 17 | A UTF-8 BOM gives title `---`, loses tags, and import destroys properties | data loss | cards, tags, imported file | CONFIRMED | Reproduced | ✅ Resolved | C | — |
 | 18 | Importing a non-UTF-8 note mangles its text and reports success | data loss | imported note | CONFIRMED | Reproduced | ✅ Resolved | D | — |
 | 19 | A dropped web image can stay as "Saving image..." for ever | data loss | note body | CONFIRMED | Traced; needs app check | ✅ Resolved | G | — |
 | 20 | A dropped file that finishes after a note switch lands in the other note | data loss | wrong note | CONFIRMED | Traced; needs app check | ✅ Resolved | G | — |
-| 21 | Enter after `[[` in a code block replaces code with a note title | data loss | code block | CONFIRMED | Reproduced | ❌ Unresolved | — | — |
-| 22 | A resumed background job applies rewrites twice | data loss | tags, image paths | CONFIRMED | Reproduced (double run) | ❌ Unresolved | L | — |
-| 23 | Renaming a parent tag corrupts a child tag written with `#` | data loss | tags | CONFIRMED | Reproduced | ❌ Unresolved | L | — |
-| 24 | An outside edit just after Wrriter's own save can be overwritten | data loss | externally synced file | LIKELY | Traced; needs app check | ❌ Unresolved | Q | — |
+| 21 | Enter after `[[` in a code block replaces code with a note title | data loss | code block | CONFIRMED | Reproduced | ✅ Resolved | — | — |
+| 22 | A resumed background job applies rewrites twice | data loss | tags, image paths | CONFIRMED | Reproduced (double run) | ✅ Resolved | L | — |
+| 23 | Renaming a parent tag corrupts a child tag written with `#` | data loss | tags | CONFIRMED | Reproduced | ✅ Resolved | L | — |
+| 24 | An outside edit just after Wrriter's own save can be overwritten | data loss | externally synced file | LIKELY | Traced; needs app check | ✅ Resolved | Q | — |
 | 25 | A note with a properties block shows `---` as title and its file name stops following the title | broken feature | tab, top bar, card | CONFIRMED | Reproduced (harness) | ✅ Resolved | B | — |
-| 26 | Clicking a backlink from a note in a folder creates a bogus note | broken feature | backlinks list | CONFIRMED | Reproduced | ❌ Unresolved | S | — |
-| 27 | Index keeps ghost notes after folder rename, move or delete | broken feature | All notes, search, counts | CONFIRMED | Reproduced | ❌ Unresolved | M | — |
-| 28 | Ctrl+N reopens an existing "Untitled" file | broken feature | new note | CONFIRMED | Traced | ❌ Unresolved | T | — |
+| 26 | Clicking a backlink from a note in a folder creates a bogus note | broken feature | backlinks list | CONFIRMED | Reproduced | ✅ Resolved | S | — |
+| 27 | Index keeps ghost notes after folder rename, move or delete | broken feature | All notes, search, counts | CONFIRMED | Reproduced | ✅ Resolved | M | — |
+| 28 | Ctrl+N reopens an existing "Untitled" file | broken feature | new note | CONFIRMED | Traced | ✅ Resolved | T | — |
 | 29 | After retitling, clicking another note jumps back to the retitled one | broken feature | note list | CONFIRMED | Reproduced (harness) | ✅ Resolved | A | — |
 | 30 | Closing a retitled note's tab does not close it | broken feature | tab strip | CONFIRMED | Reproduced (harness) | ✅ Resolved | A | — |
 | 31 | File name and title use the whole first block | broken feature | file names, cards | CONFIRMED | Reproduced (harness) | ✅ Resolved | B | — |
-| 32 | Editing a long note name field truncates the file name | broken feature | top bar | CONFIRMED | Traced | ❌ Unresolved | — | — |
-| 33 | Manual reorder puts notes in the wrong place | broken feature | note list | CONFIRMED | Reproduced | ❌ Unresolved | — | — |
-| 34 | Pins and manual order are lost on rename or move | broken feature | pinned notes | CONFIRMED | Reproduced (pins) | ❌ Unresolved | J | — |
-| 35 | Moving a folder or note breaks links and rewrites others wrongly | broken feature | images, chips, links | CONFIRMED | Reproduced | ❌ Unresolved | K | — |
-| 36 | Link rewriting after rename misses links | broken feature | links | CONFIRMED | Reproduced | ❌ Unresolved | K | — |
-| 37 | Failed link or tag jobs are never retried | broken feature | stale links and tags | CONFIRMED | Reproduced | ❌ Unresolved | L | — |
-| 38 | Rename waits behind any running job and stalls note switching | broken feature | note switch | CONFIRMED | Reproduced (wait); needs app check | ❌ Unresolved | L | — |
-| 39 | A failed folder move or note drag says nothing | broken feature | folder tree | CONFIRMED | Traced | ❌ Unresolved | — | — |
+| 32 | Editing a long note name field truncates the file name | broken feature | top bar | CONFIRMED | Traced | ✅ Resolved | — | — |
+| 33 | Manual reorder puts notes in the wrong place | broken feature | note list | CONFIRMED | Reproduced | ✅ Resolved | — | — |
+| 34 | Pins and manual order are lost on rename or move | broken feature | pinned notes | CONFIRMED | Reproduced (pins) | ✅ Resolved | J | — |
+| 35 | Moving a folder or note breaks links and rewrites others wrongly | broken feature | images, chips, links | CONFIRMED | Reproduced | ✅ Resolved | K | — |
+| 36 | Link rewriting after rename misses links | broken feature | links | CONFIRMED | Reproduced | ✅ Resolved | K | — |
+| 37 | Failed link or tag jobs are never retried | broken feature | stale links and tags | CONFIRMED | Reproduced | ✅ Resolved | L | — |
+| 38 | Rename waits behind any running job and stalls note switching | broken feature | note switch | CONFIRMED | Reproduced (wait); needs app check | ✅ Resolved | L | — |
+| 39 | A failed folder move or note drag says nothing | broken feature | folder tree | CONFIRMED | Traced | ✅ Resolved | — | — |
 | 40 | Attachments with ordinary file names break | broken feature | images, file chips | CONFIRMED | Reproduced | ✅ Resolved | F | — |
 | 41 | A dropped browser link becomes raw markdown | broken feature | editor | CONFIRMED | Reproduced (round trip) | ✅ Resolved | G | — |
 | 42 | A failed dropped-file save is silent | broken feature | drop | CONFIRMED | Traced | ✅ Resolved | G | — |
 | 43 | Only the first file over 500 MB is confirmed | broken feature | drop | CONFIRMED | Traced | ✅ Resolved | G | — |
-| 44 | Dropping files on an empty note list does nothing | broken feature | note list | CONFIRMED | Traced; needs app check | ❌ Unresolved | — | — |
+| 44 | Dropping files on an empty note list does nothing | broken feature | note list | CONFIRMED | Traced; needs app check | ✅ Resolved | — | — |
 | 45 | A URL containing parentheses opens the wrong page | broken feature | clicking a link | CONFIRMED | Reproduced | ✅ Resolved | F | — |
-| 46 | Find misses accented words; Replace skips ordinary text | broken feature | find bar | CONFIRMED | Reproduced | ❌ Unresolved | — | — |
-| 47 | Backspace, Delete and Enter beside a folded heading edit hidden text | broken feature | folded headings | CONFIRMED | Reproduced | ❌ Unresolved | H | — |
-| 48 | Alt+Up on a heading can move it inside the previous section | broken feature | headings | CONFIRMED | Reproduced | ❌ Unresolved | I | — |
-| 49 | Alt+Up/Down does nothing on a selected image, divider or file chip | broken feature | editor | CONFIRMED | Traced | ❌ Unresolved | I | — |
-| 50 | "Open with Wrriter" never opens the file | broken feature | File Explorer | CONFIRMED | Traced | ❌ Unresolved | — | — |
-| 51 | "Open in main window" fails from a non-active vault | broken feature | quick capture | CONFIRMED | Traced; needs app check | ❌ Unresolved | O | 3 |
-| 52 | Locating the active unavailable vault has no effect until restart | broken feature | vault menu | CONFIRMED | Traced; needs app check | ❌ Unresolved | N | — |
-| 53 | Opening a copy of a vault takes over the original's entry | broken feature | vault list | CONFIRMED | Traced | ❌ Unresolved | N | — |
+| 46 | Find misses accented words; Replace skips ordinary text | broken feature | find bar | CONFIRMED | Reproduced | ✅ Resolved | — | — |
+| 47 | Backspace, Delete and Enter beside a folded heading edit hidden text | broken feature | folded headings | CONFIRMED | Reproduced | ✅ Resolved | H | — |
+| 48 | Alt+Up on a heading can move it inside the previous section | broken feature | headings | CONFIRMED | Reproduced | ✅ Resolved | I | — |
+| 49 | Alt+Up/Down does nothing on a selected image, divider or file chip | broken feature | editor | CONFIRMED | Traced | ✅ Resolved | I | — |
+| 50 | "Open with Wrriter" never opens the file | broken feature | File Explorer | CONFIRMED | Traced | ✅ Resolved | — | — |
+| 51 | "Open in main window" fails from a non-active vault | broken feature | quick capture | CONFIRMED | Traced; needs app check | ✅ Resolved | O | 3 |
+| 52 | Locating the active unavailable vault has no effect until restart | broken feature | vault menu | CONFIRMED | Traced; needs app check | ✅ Resolved | N | — |
+| 53 | Opening a copy of a vault takes over the original's entry | broken feature | vault list | CONFIRMED | Traced | ✅ Resolved | N | — |
 | 54 | Importing a folder that contains the vault copies the vault into itself | broken feature | import | CONFIRMED | Traced | ✅ Resolved | D | — |
-| 55 | "Kept ready" capture with keep-running off: the app never exits | broken feature | closing the app | CONFIRMED | Traced; needs app check | ❌ Unresolved | P | — |
-| 56 | After a blocked Quit, closing the window quits the app | broken feature | tray | CONFIRMED | Traced; needs app check | ❌ Unresolved | P | — |
-| 57 | Quick switcher "Create X" drops the typed title | broken feature | quick switcher | LIKELY | Traced; needs app check | ❌ Unresolved | T | — |
-| 58 | Quick capture can create a second Inbox note | broken feature | Inbox | LIKELY | Traced (timing) | ❌ Unresolved | ? | — |
+| 55 | "Kept ready" capture with keep-running off: the app never exits | broken feature | closing the app | CONFIRMED | Traced; needs app check | ✅ Resolved | P | — |
+| 56 | After a blocked Quit, closing the window quits the app | broken feature | tray | CONFIRMED | Traced; needs app check | ✅ Resolved | P | — |
+| 57 | Quick switcher "Create X" drops the typed title | broken feature | quick switcher | LIKELY | Traced; needs app check | ✅ Resolved | T | — |
+| 58 | Quick capture can create a second Inbox note | broken feature | Inbox | LIKELY | Traced (timing) | ✅ Resolved | ? | — |
 | 59 | A separator line (`***`, `___`, `---`) becomes the card title | wrong display | note list | CONFIRMED | Reproduced | ✅ Resolved | B | — |
 | 60 | An unclosed leading `---` blanks title, preview, tags and search text | wrong display | note list, search | CONFIRMED | Reproduced | ✅ Resolved | C | — |
-| 61 | A card keeps a stale title when the new one starts with "Untitled" | wrong display | note list | CONFIRMED | Traced | ❌ Unresolved | — | — |
-| 62 | No thumbnails for notes in subfolders | wrong display | note list | CONFIRMED | Reproduced (URL parsing); needs app check | ❌ Unresolved | — | — |
-| 63 | Capture and pop-out windows load images from the active vault | wrong display | pop-out windows | CONFIRMED | Traced; needs app check | ❌ Unresolved | O | — |
-| 64 | Delete folder dialog undercounts the notes | wrong display | delete dialog | CONFIRMED | Reproduced | ❌ Unresolved | M | — |
-| 65 | `_` acts as a wildcard in tag and folder filters | wrong display | filtered lists | CONFIRMED | Reproduced (tags) | ❌ Unresolved | — | — |
+| 61 | A card keeps a stale title when the new one starts with "Untitled" | wrong display | note list | CONFIRMED | Traced | ✅ Resolved | — | — |
+| 62 | No thumbnails for notes in subfolders | wrong display | note list | CONFIRMED | Reproduced (URL parsing); needs app check | ✅ Resolved | — | — |
+| 63 | Capture and pop-out windows load images from the active vault | wrong display | pop-out windows | CONFIRMED | Traced; needs app check | ✅ Resolved | O | — |
+| 64 | Delete folder dialog undercounts the notes | wrong display | delete dialog | CONFIRMED | Reproduced | ✅ Resolved | M | — |
+| 65 | `_` acts as a wildcard in tag and folder filters | wrong display | filtered lists | CONFIRMED | Reproduced (tags) | ✅ Resolved | — | — |
 | 66 | An image with a title shows as a file chip | wrong display | editor | CONFIRMED | Reproduced | ✅ Resolved | F | — |
 | 67 | An indented code block shows as text and stops being code when edited | wrong display | editor | CONFIRMED | Reproduced | ✅ Resolved | E | — |
-| 68 | Moving a folded heading moves or loses the fold | wrong display | editor | CONFIRMED | Reproduced (keyboard) | ❌ Unresolved | H | — |
-| 69 | Toolbar block label says "Text" in a quote and for H4 to H6 | cosmetic | floating toolbar | CONFIRMED | Traced | ❌ Unresolved | — | — |
+| 68 | Moving a folded heading moves or loses the fold | wrong display | editor | CONFIRMED | Reproduced (keyboard) | ✅ Resolved | H | — |
+| 69 | Toolbar block label says "Text" in a quote and for H4 to H6 | cosmetic | floating toolbar | CONFIRMED | Traced | ✅ Resolved | — | — |
 
 **Groups.** Fix bugs with the same label together in one pass.
 

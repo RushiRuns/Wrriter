@@ -58,9 +58,11 @@ function openMenu() {
     options: { onStateChange },
     editor: {}
   })[0] as Plugin;
-  const doc = schema.node('doc', null, [schema.node('paragraph', null, [schema.text('/')])]);
+  const doc = schema.node('doc', null, [schema.node('paragraph')]);
   let state = EditorState.create({ schema, doc, plugins: [plugin] });
-  state = state.apply(state.tr.setSelection(TextSelection.create(state.doc, 2)));
+  // The menu opens when "/" is typed
+  state = state.apply(state.tr.setSelection(TextSelection.create(state.doc, 1)));
+  state = state.apply(state.tr.insertText('/'));
   const view: any = {
     get state() {
       return state;
@@ -223,9 +225,10 @@ describe('The menu flips above only when that gives it more room', () => {
       options: { onStateChange },
       editor: {}
     })[0] as Plugin;
-    const doc = schema.node('doc', null, [schema.node('paragraph', null, [schema.text('/')])]);
+    const doc = schema.node('doc', null, [schema.node('paragraph')]);
     let state = EditorState.create({ schema, doc, plugins: [plugin] });
-    state = state.apply(state.tr.setSelection(TextSelection.create(state.doc, 2)));
+    state = state.apply(state.tr.setSelection(TextSelection.create(state.doc, 1)));
+    state = state.apply(state.tr.insertText('/'));
     (globalThis as any).window.innerHeight = innerHeight;
     const view: any = { state, coordsAtPos: () => ({ top: caretTop, bottom: caretBottom, left: 10, right: 10 }) };
     (plugin.spec.view as any)(view).update(view);

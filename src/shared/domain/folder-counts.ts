@@ -1,4 +1,4 @@
-import type { FolderNode, IndexFolderCount } from '../../../shared/ipc/contracts';
+import type { FolderNode, IndexFolderCount } from '../ipc/contracts';
 
 /**
  * The folder tree keeps the note count of each folder. The index knows those counts and can say
@@ -32,6 +32,26 @@ export function applyFolderCounts(
   };
 
   return apply(folders);
+}
+
+/** Every note in a folder and its subfolders, or nothing if the list has no such folder */
+export function totalNotesOf(folders: readonly FolderNode[], relPath: string): number | undefined {
+  for (const folder of folders) {
+    if (folder.relPath === relPath) return folder.totalNotes;
+    const found = totalNotesOf(folder.children, relPath);
+    if (found !== undefined) return found;
+  }
+  return undefined;
+}
+
+/**
+ * The question asked before a folder is deleted. The number covers its subfolders, which go with
+ * it, and is left out until it is known.
+ */
+export function deleteFolderQuestion(name: string, notes: number | undefined): string {
+  const what =
+    notes === undefined ? 'the notes in it' : `its ${notes} ${notes === 1 ? 'note' : 'notes'}`;
+  return `Delete folder "${name}" and ${what}? This will send them to the Recycle Bin.`;
 }
 
 /** How many notes the vault has: the notes in every folder, including the top folder, added up */

@@ -14,6 +14,8 @@ export interface TagServiceOptions {
   indexClient?: IndexClient | undefined;
   vaultReader?: VaultReader | undefined;
   safeWriter?: SafeWriter | undefined;
+  /** Called with the notes a tag rename has rewritten, so open windows can read them again */
+  onNotesRewritten?: ((files: string[]) => void) | undefined;
 }
 
 export class TagService {
@@ -21,12 +23,14 @@ export class TagService {
   private readonly indexClient?: IndexClient | undefined;
   private readonly vaultReader: VaultReader;
   private readonly safeWriter: SafeWriter;
+  private readonly onNotesRewritten?: ((files: string[]) => void) | undefined;
 
   constructor(options: TagServiceOptions) {
     this.jobService = options.jobService;
     this.indexClient = options.indexClient;
     this.vaultReader = options.vaultReader ?? new VaultReader();
     this.safeWriter = options.safeWriter ?? new SafeWriter();
+    this.onNotesRewritten = options.onNotesRewritten;
 
     // Register tag.rename file transformation handler so interrupted jobs resume automatically
     this.jobService.registerHandler('tag.rename', async (vaultRoot, relPath, params) => {
@@ -170,6 +174,11 @@ export class TagService {
       async () => {
         if (this.indexClient) {
           await this.indexClient.notesBatchChanged(files);
+        }
+        try {
+          this.onNotesRewritten?.([...files]);
+        } catch (e) {
+          console.warn('[tag rename] could not tell the windows about the rewritten notes:', e);
         }
       }
     );

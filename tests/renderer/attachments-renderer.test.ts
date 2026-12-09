@@ -132,7 +132,7 @@ describe('Renderer: Attachments, FileChips and Paste Handling', () => {
       const [, , phEl] = htmlOutput as any[];
       const imgEl = phEl[2];
       expect(imgEl[0]).toBe('img');
-      expect(imgEl[1].src).toBe('wrriter-vault:///attachments/photo.png');
+      expect(imgEl[1].src).toBe('wrriter-vault://vault-files/attachments/photo.png');
       expect(imgEl[1].alt).toBe('photo.png');
     });
   });

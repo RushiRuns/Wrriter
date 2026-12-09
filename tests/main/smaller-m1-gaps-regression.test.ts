@@ -299,7 +299,8 @@ describe('Motion of the note list and the folders', () => {
 
   it('wires the delete collapse, the list fade, the pin glide between lists and the folder opening', () => {
     const main = read('src/renderer/windows/main/MainWindow.tsx');
-    expect(main).toMatch(/await collapseElement\(/);
+    // The row collapses while the note is deleted, and leaves the list once both are done
+    expect(main).toMatch(/collapseElement\(row\)[\s\S]{0,400}await collapsed;[\s\S]{0,800}setNotes\(remaining\)/);
     expect(main).toMatch(/fadeInElement\(list\)/);
     expect(main).toMatch(/flipGlide\(row, pinGlide\.rect\)/);
     expect(read('src/renderer/components/NoteRow.tsx')).toContain('data-note-path={note.path}');

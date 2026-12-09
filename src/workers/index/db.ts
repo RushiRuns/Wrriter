@@ -80,6 +80,11 @@ export interface IndexSearchOptions {
   readonly limit?: number;
 }
 
+/** A value for LIKE ... ESCAPE '\' in which % and _ stand only for themselves */
+function likeLiteral(value: string): string {
+  return value.replace(/[\\%_]/g, '\\$&');
+}
+
 export class IndexDb {
   private db: DatabaseType;
   private readonly dbPath: string;
@@ -346,12 +351,12 @@ export class IndexDb {
     `);
     this.stmtGetNotePathsWithTag = db.prepare(`
       SELECT DISTINCT note_path FROM note_tags
-      WHERE tag = ? COLLATE NOCASE OR tag LIKE (? || '/%')
+      WHERE tag = ? COLLATE NOCASE OR tag LIKE (? || '/%') ESCAPE '\\'
       ORDER BY note_path ASC
     `);
     this.stmtGetTagNotesCount = db.prepare(`
       SELECT COUNT(DISTINCT note_path) as count FROM note_tags
-      WHERE tag = ? COLLATE NOCASE OR tag LIKE (? || '/%')
+      WHERE tag = ? COLLATE NOCASE OR tag LIKE (? || '/%') ESCAPE '\\'
     `);
 
     // The full-text row of a note has the row number of the note, so it is found without a scan
@@ -397,7 +402,7 @@ export class IndexDb {
       WHERE EXISTS (
           SELECT 1 FROM note_tags nt
           WHERE nt.note_path = n.path
-            AND (nt.tag = ? COLLATE NOCASE OR nt.tag LIKE (? || '/%'))
+            AND (nt.tag = ? COLLATE NOCASE OR nt.tag LIKE (? || '/%') ESCAPE '\\')
         )
         AND (? IS NULL OR n.mtime_ms < ? OR (n.mtime_ms = ? AND n.path > ?))
       ORDER BY n.mtime_ms DESC, n.path ASC
@@ -423,7 +428,7 @@ export class IndexDb {
       WHERE EXISTS (
           SELECT 1 FROM note_tags nt
           WHERE nt.note_path = n.path
-            AND (nt.tag = ? COLLATE NOCASE OR nt.tag LIKE (? || '/%'))
+            AND (nt.tag = ? COLLATE NOCASE OR nt.tag LIKE (? || '/%') ESCAPE '\\')
         )
         AND (? IS NULL OR n.created < ? OR (n.created = ? AND n.path > ?))
       ORDER BY n.created DESC, n.path ASC
@@ -449,7 +454,7 @@ export class IndexDb {
       WHERE EXISTS (
           SELECT 1 FROM note_tags nt
           WHERE nt.note_path = n.path
-            AND (nt.tag = ? COLLATE NOCASE OR nt.tag LIKE (? || '/%'))
+            AND (nt.tag = ? COLLATE NOCASE OR nt.tag LIKE (? || '/%') ESCAPE '\\')
         )
         AND (? IS NULL OR n.title COLLATE NOCASE > ? OR (n.title COLLATE NOCASE = ? AND n.path > ?))
       ORDER BY n.title COLLATE NOCASE ASC, n.path ASC
@@ -569,10 +574,20 @@ export class IndexDb {
   getNotePathsInFolder(folderRelPath: string): string[] {
     const norm = folderRelPath.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
     const stmt = this.db.prepare(
-      `SELECT path FROM notes WHERE folder = ? OR folder LIKE ?`
+      `SELECT path FROM notes WHERE folder = ? OR folder LIKE ? ESCAPE '\\'`
     );
-    const rows = stmt.all(norm, `${norm}/%`) as { path: string }[];
+    const rows = stmt.all(norm, `${likeLiteral(norm)}/%`) as { path: string }[];
     return rows.map((r) => r.path);
+  }
+
+  /**
+   * The indexed notes under a folder, matched with its capitals: a range of paths, not LIKE, which
+   * ignores them and reads % and _ as wildcards. "0" is the character after "/".
+   */
+  getFileStatsUnder(folderRelPath: string): FileStatItem[] {
+    return this.db
+      .prepare(`SELECT path, mtime_ms, size FROM notes WHERE path >= ? AND path < ?`)
+      .all(`${folderRelPath}/`, `${folderRelPath}0`) as unknown as FileStatItem[];
   }
 
   /**
@@ -656,7 +671,7 @@ export class IndexDb {
    * Retrieves all relative note paths tagged with a given tag (exact or child namespace).
    */
   getNotePathsWithTag(tag: string): string[] {
-    const rows = this.stmtGetNotePathsWithTag.all(tag, tag) as { note_path: string }[];
+    const rows = this.stmtGetNotePathsWithTag.all(tag, likeLiteral(tag)) as { note_path: string }[];
     return rows.map((r) => r.note_path);
   }
 
@@ -664,7 +679,7 @@ export class IndexDb {
    * Retrieves the number of distinct notes tagged with a given tag (exact or child namespace).
    */
   getTagNotesCount(tag: string): number {
-    const row = this.stmtGetTagNotesCount.get(tag, tag) as { count: number } | undefined;
+    const row = this.stmtGetTagNotesCount.get(tag, likeLiteral(tag)) as { count: number } | undefined;
     return row?.count ?? 0;
   }
 
@@ -730,9 +745,9 @@ export class IndexDb {
         whereClauses.push(`EXISTS (
           SELECT 1 FROM note_tags nt
           WHERE nt.note_path = n.path
-            AND (nt.tag = ? COLLATE NOCASE OR nt.tag LIKE (? || '/%'))
+            AND (nt.tag = ? COLLATE NOCASE OR nt.tag LIKE (? || '/%') ESCAPE '\\')
         )`);
-        params.push(t, t);
+        params.push(t, likeLiteral(t));
       }
 
       for (const s of statuses) {
@@ -741,14 +756,14 @@ export class IndexDb {
       }
 
       for (const f of folders) {
-        whereClauses.push("(n.folder = ? COLLATE NOCASE OR n.folder LIKE (? || '/%'))");
-        params.push(f, f);
+        whereClauses.push("(n.folder = ? COLLATE NOCASE OR n.folder LIKE (? || '/%') ESCAPE '\\')");
+        params.push(f, likeLiteral(f));
       }
 
       // Title matches first, then most recently modified. A title with every word of the query comes
       // before a title with only some of them, and both before a note that matches in its text only.
       const titleWords = (parsed.words.length > 0 ? parsed.words : [textQuery]).map(
-        (w) => `%${w.toLowerCase().replace(/[\\%_]/g, '\\$&')}%`
+        (w) => `%${likeLiteral(w.toLowerCase())}%`
       );
       const titleTest = "LOWER(n.title) LIKE ? ESCAPE '\\'";
       const allWordsInTitle = titleWords.map(() => titleTest).join(' AND ');
@@ -793,9 +808,9 @@ export class IndexDb {
         whereClauses.push(`EXISTS (
           SELECT 1 FROM note_tags nt
           WHERE nt.note_path = n.path
-            AND (nt.tag = ? COLLATE NOCASE OR nt.tag LIKE (? || '/%'))
+            AND (nt.tag = ? COLLATE NOCASE OR nt.tag LIKE (? || '/%') ESCAPE '\\')
         )`);
-        params.push(t, t);
+        params.push(t, likeLiteral(t));
       }
 
       for (const s of statuses) {
@@ -804,8 +819,8 @@ export class IndexDb {
       }
 
       for (const f of folders) {
-        whereClauses.push("(n.folder = ? COLLATE NOCASE OR n.folder LIKE (? || '/%'))");
-        params.push(f, f);
+        whereClauses.push("(n.folder = ? COLLATE NOCASE OR n.folder LIKE (? || '/%') ESCAPE '\\')");
+        params.push(f, likeLiteral(f));
       }
 
       params.push(maxLimit);
@@ -881,7 +896,7 @@ export class IndexDb {
       const sortVal = after ? String(after.sortVal) : null;
       const pathVal = after ? after.path : null;
       if (tag !== null) {
-        return this.stmtListNotesByTitleTag.all(tag, tag, sortVal, sortVal, sortVal, pathVal, limit) as NoteRecord[];
+        return this.stmtListNotesByTitleTag.all(tag, likeLiteral(tag), sortVal, sortVal, sortVal, pathVal, limit) as NoteRecord[];
       }
       if (folder !== null) {
         return this.stmtListNotesByTitleFolder.all(folder, sortVal, sortVal, sortVal, pathVal, limit) as NoteRecord[];
@@ -893,7 +908,7 @@ export class IndexDb {
       const sortVal = after ? String(after.sortVal) : null;
       const pathVal = after ? after.path : null;
       if (tag !== null) {
-        return this.stmtListNotesByCreatedTag.all(tag, tag, sortVal, sortVal, sortVal, pathVal, limit) as NoteRecord[];
+        return this.stmtListNotesByCreatedTag.all(tag, likeLiteral(tag), sortVal, sortVal, sortVal, pathVal, limit) as NoteRecord[];
       }
       if (folder !== null) {
         return this.stmtListNotesByCreatedFolder.all(folder, sortVal, sortVal, sortVal, pathVal, limit) as NoteRecord[];
@@ -905,7 +920,7 @@ export class IndexDb {
     const sortVal = after ? Number(after.sortVal) : null;
     const pathVal = after ? after.path : null;
     if (tag !== null) {
-      return this.stmtListNotesByMtimeTag.all(tag, tag, sortVal, sortVal, sortVal, pathVal, limit) as NoteRecord[];
+      return this.stmtListNotesByMtimeTag.all(tag, likeLiteral(tag), sortVal, sortVal, sortVal, pathVal, limit) as NoteRecord[];
     }
     if (folder !== null) {
       return this.stmtListNotesByMtimeFolder.all(folder, sortVal, sortVal, sortVal, pathVal, limit) as NoteRecord[];

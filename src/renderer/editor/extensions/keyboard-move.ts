@@ -1,6 +1,7 @@
 import { Extension } from '@tiptap/core';
 import { EditorView } from '@tiptap/pm/view';
-import { EditorState, TextSelection } from '@tiptap/pm/state';
+import { EditorState, NodeSelection, TextSelection } from '@tiptap/pm/state';
+import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
 import { getTopLevelBlocks, getHeadingSection } from './heading-folding';
 
 export interface EditorDispatcher {
@@ -19,9 +20,14 @@ export function moveBlockUnderCaret(view: EditorDispatcher, direction: 'up' | 'd
   const { doc, selection } = state;
 
   const $from = selection.$from;
-  if ($from.depth < 1) return false;
+  // A selected image, divider or file chip may be a block of the note itself, with no depth
+  const selectedNode = selection instanceof NodeSelection;
+  if ($from.depth < 1 && !selectedNode) return false;
 
-  const blockStart = $from.before(1);
+  const blockStart = $from.depth < 1 ? selection.from : $from.before(1);
+  // What was selected stays selected where it lands, so the key can be pressed again
+  const selectionAt = (moved: ProseMirrorNode, pos: number) =>
+    selectedNode ? NodeSelection.create(moved, pos) : TextSelection.near(moved.resolve(pos));
   const blocks = getTopLevelBlocks(doc);
   const blockIndex = blocks.findIndex((b) => b.pos === blockStart);
   if (blockIndex === -1) return false;
@@ -46,29 +52,13 @@ export function moveBlockUnderCaret(view: EditorDispatcher, direction: 'up' | 'd
   if (direction === 'up') {
     if (blockIndex === 0) return false; // Already at top
 
-    // Find preceding boundary
-    const prevBlock = blocks[blockIndex - 1]!;
-    // If current block is a heading, jump before the entire preceding section if previous block belongs to a heading
-    let targetPos: number;
+    let targetPos = blocks[blockIndex - 1]!.pos;
     if (currentBlock.type === 'heading') {
-      let precedingHeadingIdx = -1;
-      for (let i = blockIndex - 1; i >= 0; i--) {
-        const b = blocks[i]!;
-        if (b.type === 'heading') {
-          const sec = getHeadingSection(doc, i);
-          if (sec.to === moveFrom) {
-            precedingHeadingIdx = i;
-            break;
-          }
-        }
-      }
-      if (precedingHeadingIdx !== -1) {
-        targetPos = blocks[precedingHeadingIdx]!.pos;
-      } else {
-        targetPos = prevBlock.pos;
-      }
-    } else {
-      targetPos = prevBlock.pos;
+      // A section goes above the previous heading of its own or a higher level, never between a
+      // heading and its sub-headings. With only lower headings above, it goes above all of them.
+      const earlier = blocks.slice(0, blockIndex).filter((b) => b.type === 'heading');
+      const peer = [...earlier].reverse().find((b) => b.level! <= currentBlock.level!);
+      targetPos = (peer ?? earlier[0])?.pos ?? targetPos;
     }
 
     const slice = doc.slice(moveFrom, moveTo);
@@ -78,7 +68,7 @@ export function moveBlockUnderCaret(view: EditorDispatcher, direction: 'up' | 'd
 
     const relativeOffset = selection.from - moveFrom;
     const newSelPos = Math.min(targetPos + relativeOffset, tr.doc.content.size);
-    tr.setSelection(TextSelection.near(tr.doc.resolve(newSelPos)));
+    tr.setSelection(selectionAt(tr.doc, newSelPos));
 
     view.dispatch(tr);
     return true;
@@ -88,15 +78,12 @@ export function moveBlockUnderCaret(view: EditorDispatcher, direction: 'up' | 'd
     const nextBlockIndex = blockIndex + blocksInMove;
     if (nextBlockIndex >= blocks.length) return false; // Already at bottom
 
-    const nextBlock = blocks[nextBlockIndex]!;
-    let targetPos: number;
-
-    if (nextBlock.type === 'heading') {
-      const nextSec = getHeadingSection(doc, nextBlockIndex);
-      targetPos = nextSec.to;
-    } else {
-      targetPos = nextBlock.endPos;
-    }
+    // A section steps over the whole next section (what follows it is always a heading). Any
+    // other block steps over one block, a heading included, just as it does going up.
+    const targetPos =
+      currentBlock.type === 'heading'
+        ? getHeadingSection(doc, nextBlockIndex).to
+        : blocks[nextBlockIndex]!.endPos;
 
     const slice = doc.slice(moveFrom, moveTo);
     const tr = state.tr;
@@ -107,7 +94,7 @@ export function moveBlockUnderCaret(view: EditorDispatcher, direction: 'up' | 'd
     const newFrom = targetPos - sliceSize;
     const relativeOffset = selection.from - moveFrom;
     const newSelPos = Math.min(newFrom + relativeOffset, tr.doc.content.size);
-    tr.setSelection(TextSelection.near(tr.doc.resolve(newSelPos)));
+    tr.setSelection(selectionAt(tr.doc, newSelPos));
 
     view.dispatch(tr);
     return true;

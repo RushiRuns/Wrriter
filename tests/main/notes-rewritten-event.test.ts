@@ -44,14 +44,16 @@ describe('Main tells the windows when a job has rewritten notes', () => {
     await fs.promises.writeFile(path.join(vault, 'Old.md'), '# Old');
     await fs.promises.writeFile(path.join(vault, 'ref.md'), 'See [[Old]]');
     const onNotesRewritten = vi.fn();
+    const jobService = new JobService(new JobsStore(path.join(root, 'appdata')));
     const service = new LinkService({
-      jobService: new JobService(new JobsStore(path.join(root, 'appdata'))),
+      jobService,
       vaultReader: new VaultReader(),
       safeWriter: new SafeWriter(),
       onNotesRewritten
     });
 
     const res = await service.renameNoteWithLinks('v1', vault, 'Old.md', 'New.md');
+    await jobService.whenIdle();
 
     expect(res.ok).toBe(true);
     expect(await fs.promises.readFile(path.join(vault, 'ref.md'), 'utf8')).toBe('See [[New]]');

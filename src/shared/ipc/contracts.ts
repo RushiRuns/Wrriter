@@ -28,6 +28,10 @@ export interface NoteContent {
 export interface SaveOutcome {
   readonly written: boolean;
   readonly modified?: number | undefined;
+  /** What the file holds after the save */
+  readonly text?: string | undefined;
+  /** Nothing was written: the file held this, which is not what the window expected */
+  readonly outsideText?: string | undefined;
 }
 
 export interface FirstPaintNoteSummary {
@@ -62,6 +66,8 @@ export interface StartupState {
 export type WindowMinimizeArgs = Record<string, never>;
 export type WindowMaximizeArgs = Record<string, never>;
 export type WindowCloseArgs = Record<string, never>;
+/** Sent by a window that held its close back because a note could not be saved */
+export type WindowCloseBlockedArgs = Record<string, never>;
 export type FirstPaintCompleteArgs = Record<string, never>;
 export interface SetPaneWidthsArgs {
   readonly sidebarWidth: number;
@@ -133,6 +139,8 @@ export interface ReadNoteArgs {
 export interface SaveNoteArgs {
   readonly path: string;
   readonly text: string;
+  /** What the window last saw in the file. A file that holds something else is not written over. */
+  readonly expected?: string | undefined;
 }
 
 export interface SetPinnedArgs {
@@ -162,10 +170,11 @@ export interface NoteListItem {
 }
 
 export interface SetNoteOrderArgs {
+  /** The note that was moved */
   readonly path: string;
   readonly folder?: string;
-  readonly beforeKey?: string;
-  readonly afterKey?: string;
+  /** Its list (pinned or not) as it should now show */
+  readonly order: readonly { readonly path: string; readonly modified: number }[];
 }
 
 export interface RenameNoteArgs {
@@ -188,6 +197,8 @@ export interface DuplicateNoteResult {
 }
 
 export interface NoteJobResult {
+  /** The path the note has now: it carries a number when the asked-for name was taken */
+  readonly path: string;
   readonly jobId?: string | undefined;
   readonly affectedCount: number;
 }
@@ -212,6 +223,8 @@ export interface FolderNode {
   readonly parentPath: string;
   readonly children: readonly FolderNode[];
   readonly noteCount: number;
+  /** Every note in the folder, those in its subfolders too, as the disk had them when listed */
+  readonly totalNotes?: number;
 }
 
 export type ListFoldersArgs = Record<string, never>;
@@ -232,6 +245,8 @@ export interface AppSettingsContract {
   readonly accent: 'sky' | 'yellow' | 'coral' | 'mint' | 'lilac';
   readonly motion: 'follow-windows' | 'reduced' | 'full';
   readonly noteMargin: number;
+  /** A table wider than the note: 'scroll' keeps readable columns and scrolls that table; 'narrow' squeezes it to fit */
+  readonly tableOverflow: 'scroll' | 'narrow';
   readonly keepRunningInBackground: boolean;
   readonly startWithWindows: boolean;
   readonly captureHotkey: string;
@@ -289,12 +304,16 @@ export interface CaptureStateResult {
 export interface SaveQuickNoteArgs {
   readonly text: string;
   readonly path?: string | undefined;
+  /** As in SaveNoteArgs */
+  readonly expected?: string | undefined;
 }
 
 export interface SaveQuickNoteResult {
   readonly path: string;
   readonly title: string;
   readonly written: boolean;
+  /** As in SaveOutcome */
+  readonly outsideText?: string | undefined;
 }
 
 // 6. index.*
@@ -523,6 +542,10 @@ export interface AttachmentDownloadImageResult {
   readonly isImage?: boolean | undefined;
   readonly markdown: string;
   readonly error?: string | undefined;
+  /** Why the picture was not saved, in words the user can read */
+  readonly reason?: string | undefined;
+  /** The picture has a web address, so a link to it can stand in for it */
+  readonly hasWebLink?: boolean | undefined;
 }
 
 // --- Import channels (M4) ---
@@ -562,6 +585,7 @@ export interface IpcChannelTable {
   'window.minimize': { args: WindowMinimizeArgs; result: void };
   'window.maximize': { args: WindowMaximizeArgs; result: void };
   'window.close': { args: WindowCloseArgs; result: void };
+  'window.closeBlocked': { args: WindowCloseBlockedArgs; result: void };
   'window.setPaneWidths': { args: SetPaneWidthsArgs; result: void };
   'window.setOpenTabs': { args: SetOpenTabsArgs; result: void };
   'window.firstPaintComplete': { args: FirstPaintCompleteArgs; result: void };
@@ -640,6 +664,7 @@ export const IPC_VALIDATORS: { readonly [K in IpcChannel]: Validator<IpcChannelT
   'window.minimize': validateEmptyArgs,
   'window.maximize': validateEmptyArgs,
   'window.close': validateEmptyArgs,
+  'window.closeBlocked': validateEmptyArgs,
   'window.firstPaintComplete': validateEmptyArgs,
 
   'window.setPaneWidths': (input: unknown): Result<SetPaneWidthsArgs> => {
@@ -747,7 +772,8 @@ export const IPC_VALIDATORS: { readonly [K in IpcChannel]: Validator<IpcChannelT
     if (!path.ok) return path;
     const text = validateString('text', input['text']);
     if (!text.ok) return text;
-    return ok({ path: path.value, text: text.value });
+    const expected = typeof input['expected'] === 'string' ? input['expected'] : undefined;
+    return ok({ path: path.value, text: text.value, expected });
   },
 
   'note.setPinned': (input: unknown): Result<SetPinnedArgs> => {
@@ -787,10 +813,18 @@ export const IPC_VALIDATORS: { readonly [K in IpcChannel]: Validator<IpcChannelT
     if (!isObject(input)) return err({ kind: 'validation', field: 'args', reason: 'expected object' });
     const path = validateNonEmptyString('path', input['path']);
     if (!path.ok) return path;
-    const res: { path: string; folder?: string; beforeKey?: string; afterKey?: string } = { path: path.value };
+    const list = input['order'];
+    if (
+      !Array.isArray(list) ||
+      !list.every((n) => isObject(n) && typeof n['path'] === 'string' && typeof n['modified'] === 'number')
+    ) {
+      return err({ kind: 'validation', field: 'order', reason: 'expected a list of notes' });
+    }
+    const res: { path: string; folder?: string; order: SetNoteOrderArgs['order'] } = {
+      path: path.value,
+      order: list.map((n) => ({ path: n.path as string, modified: n.modified as number }))
+    };
     if (typeof input['folder'] === 'string') res.folder = input['folder'];
-    if (typeof input['beforeKey'] === 'string') res.beforeKey = input['beforeKey'];
-    if (typeof input['afterKey'] === 'string') res.afterKey = input['afterKey'];
     return ok(res);
   },
 
@@ -920,7 +954,8 @@ export const IPC_VALIDATORS: { readonly [K in IpcChannel]: Validator<IpcChannelT
     const text = validateString('text', input['text']);
     if (!text.ok) return text;
     const path = typeof input['path'] === 'string' && input['path'].trim() ? input['path'].trim() : undefined;
-    return ok({ text: text.value, path });
+    const expected = typeof input['expected'] === 'string' ? input['expected'] : undefined;
+    return ok({ text: text.value, path, expected });
   },
 
   'index.getNotes': (input: unknown): Result<IndexGetNotesArgs> => {

@@ -2,6 +2,7 @@ import { Extension } from '@tiptap/core';
 import { Plugin, PluginKey } from '@tiptap/pm/state';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import { hashString } from '../EditorHost';
+import { cleanTag } from '../../../shared/domain/tags';
 
 export interface PropertiesLineState {
   tags: readonly string[];
@@ -49,15 +50,17 @@ function createPropertiesLineDom(
   // Tags pills
   for (const tag of tags) {
     const tagEl = document.createElement('span');
-    const colorIdx = (hashString(tag) % 5) + 1;
+    // A file may write the tag as "#work": one # is shown, and the file is left as it is
+    const name = cleanTag(tag) || tag;
+    const colorIdx = (hashString(name) % 5) + 1;
     tagEl.className = `htag c${colorIdx}`;
-    tagEl.textContent = `#${tag}`;
-    tagEl.title = `Tag: #${tag}`;
+    tagEl.textContent = `#${name}`;
+    tagEl.title = `Tag: #${name}`;
     tagEl.addEventListener('click', (e) => {
       e.preventDefault();
       e.stopPropagation();
-      options?.onTagClick?.(tag);
-      window.dispatchEvent(new CustomEvent('wrriter:tag-clicked', { detail: { tag } }));
+      options?.onTagClick?.(name);
+      window.dispatchEvent(new CustomEvent('wrriter:tag-clicked', { detail: { tag: name } }));
     });
     container.appendChild(tagEl);
   }

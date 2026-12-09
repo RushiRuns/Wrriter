@@ -16,7 +16,8 @@ export const IPC_EVENT_CHANNELS = [
   'import:completed',
   'capture:re-enter',
   'note:opened-in-main',
-  'note:saved'
+  'note:saved',
+  'app:notice'
 ] as const;
 
 export type IpcEventChannel = (typeof IPC_EVENT_CHANNELS)[number];

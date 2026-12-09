@@ -26,6 +26,17 @@ export function resolveInsideVault(vaultRoot: string, relativePath: string): Res
   return ok(resolved);
 }
 
+/**
+ * Whether the vault folder itself is there. Ask before making any folder in a vault: a recursive
+ * mkdir would make a moved, deleted or unplugged vault again at its old path and write into that.
+ */
+export async function isVaultReachable(vaultRoot: string): Promise<boolean> {
+  return fs.promises.stat(vaultRoot).then(
+    (stat) => stat.isDirectory(),
+    () => false
+  );
+}
+
 export class VaultReader {
   /**
    * Reads a note from the vault with encoding and line-ending detection.

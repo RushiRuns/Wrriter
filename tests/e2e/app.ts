@@ -25,6 +25,10 @@ export interface LaunchOptions {
   folders?: string[];
   /** Settings to start with (settings.json in the data folder) */
   settings?: Record<string, unknown>;
+  /** Arguments for the app, as a command line gives them (a file opened with Wrriter) */
+  args?: string[];
+  /** Scripts Electron loads before the app, to reach what a test otherwise cannot */
+  preload?: string[];
   /** Reuse a data and vault folder from an earlier launch (for a restart) */
   reuse?: { vaultDir: string; dataDir: string };
 }
@@ -56,7 +60,7 @@ export async function launchApp(options: LaunchOptions = {}): Promise<TestApp> {
   }
 
   const app = await electron.launch({
-    args: [root, `--user-data-dir=${dataDir}`],
+    args: [...(options.preload ?? []).flatMap((file) => ['-r', file]), root, ...(options.args ?? []), `--user-data-dir=${dataDir}`],
     cwd: root,
     env: { ...process.env, NODE_ENV: 'production' }
   });
@@ -72,18 +76,20 @@ export async function launchApp(options: LaunchOptions = {}): Promise<TestApp> {
     close: async () => {
       // Wrriter keeps running in the tray when its window closes, and a quit right after an edit can
       // wait on the save: give it a moment, then end this test's own process
-      const process = app.process();
+      // On Windows this is the command shell Playwright starts Electron with, not Electron itself, so
+      // killing it alone leaves the app running with nothing to talk to
+      const child = app.process();
       await Promise.race([app.close().catch(() => undefined), new Promise((resolve) => setTimeout(resolve, 15_000))]);
-      if (process.exitCode === null) {
+      if (child.exitCode === null) {
         // The whole tree: a window's helper processes do not end with the main process on Windows
-        if (process.platform === 'win32' && process.pid) {
+        if (process.platform === 'win32' && child.pid) {
           try {
-            execSync(`taskkill /pid ${process.pid} /T /F`, { stdio: 'ignore' });
+            execSync(`taskkill /pid ${child.pid} /T /F`, { stdio: 'ignore' });
           } catch {
-            process.kill();
+            child.kill();
           }
         } else {
-          process.kill();
+          child.kill();
         }
       }
     }

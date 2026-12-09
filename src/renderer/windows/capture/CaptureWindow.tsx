@@ -4,12 +4,15 @@ import { PinIcon, PopOutIcon, CloseIcon } from '../../components/icons';
 import { Notice } from '../../components/Notice';
 import { subscribeThemeSync, applyMotionSetting, isReducedMotionActive } from '../../motion';
 import { openCaptureInMainWindow } from '../../editor/quick-capture';
+import { setAssetVault } from '../../editor/asset-vault';
 
 export const CaptureWindow: React.FC = () => {
   // Query parameters from window creation
   const params = new URLSearchParams(window.location.search);
   const mode = (params.get('mode') as 'quick-capture' | 'pop-out') || 'quick-capture';
   const initialPath = params.get('path') || '';
+  // Set before the editor draws: this window's pictures come from its own vault
+  setAssetVault(params.get('vaultId'));
   const initialPinned = params.get('alwaysOnTop') !== 'false';
   const initialTheme = (params.get('theme') as 'light' | 'dark') || 'dark';
   const initialAccent = params.get('accent') || 'yellow';
@@ -51,8 +54,14 @@ export const CaptureWindow: React.FC = () => {
 
   // Apply the saved Motion setting (this window is opened with the theme and accent only)
   useEffect(() => {
-    void window.wrriter?.app?.getSettings?.().then((res: any) => {
+    void window.wrriter?.app?.getSettings?.().then((res) => {
       if (res?.ok && res.value?.motion) applyMotionSetting(res.value.motion);
+      if (res?.ok) {
+        document.documentElement.setAttribute(
+          'data-table-mode',
+          res.value?.tableOverflow === 'narrow' ? 'narrow' : 'scroll'
+        );
+      }
     });
   }, []);
 
@@ -153,9 +162,7 @@ export const CaptureWindow: React.FC = () => {
         return (await Promise.all(pending)).every(Boolean);
       },
       getPath: () => notePathRef.current,
-      open: async (path) => {
-        await window.wrriter?.capture?.openInMainWindow?.({ path });
-      },
+      open: async (path) => window.wrriter?.capture?.openInMainWindow?.({ path }),
       onNotice: (message) => setNoticeMessage(message)
     });
   };
@@ -289,7 +296,7 @@ export const CaptureWindow: React.FC = () => {
               color: 'var(--tx3)'
             }}
           >
-            <CloseIcon style={{ width: 14, height: 14 }} />
+            <CloseIcon className="ic sm" style={{ width: 14, height: 14 }} />
           </button>
         </div>
       </div>

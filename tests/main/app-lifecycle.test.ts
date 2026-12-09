@@ -45,7 +45,7 @@ describe('AppLifecycle (Tray, Hotkey, and One Running Copy)', () => {
       show: vi.fn(),
       focus: vi.fn(),
       on: vi.fn((event: string, cb: any) => {
-        if (event === 'close') {
+        if (event === 'closed') {
           windowCloseListener = cb;
         }
       }),

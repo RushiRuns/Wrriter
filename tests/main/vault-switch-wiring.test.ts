@@ -82,6 +82,8 @@ vi.mock('../../src/main/services/capture-service', () => ({
     getQuickCaptureWindow = vi.fn(() => null);
     getPopOutWindows = vi.fn(() => []);
     setMainWindowOpener = vi.fn();
+    refreshReadyWindow = vi.fn(async () => {});
+    setAppState = vi.fn();
   }
 }));
 
@@ -98,6 +100,7 @@ vi.mock('../../src/main/app/app-lifecycle', () => ({
 vi.mock('../../src/main/services/index-client', () => ({
   IndexClient: class {
     notesBatchChanged = vi.fn();
+    foldersChanged = vi.fn();
     reindex = vi.fn();
     start = vi.fn();
     close = vi.fn();

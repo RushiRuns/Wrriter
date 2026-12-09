@@ -5,14 +5,18 @@ export const WikilinkMark = Mark.create({
 
   addAttributes() {
     return {
+      // Read from the data- attributes by the parse rule below, so a note called "2024" stays text
       target: {
-        default: ''
+        default: '',
+        parseHTML: () => null
       },
       alias: {
-        default: ''
+        default: '',
+        parseHTML: () => null
       },
       heading: {
-        default: ''
+        default: '',
+        parseHTML: () => null
       }
     };
   },
@@ -61,8 +65,13 @@ export const WebLinkMark = Mark.create({
       href: {
         default: ''
       },
+      // Only the title written in the note. The element's own title is the hover text, which for a
+      // link without one is its address
       title: {
-        default: null
+        default: null,
+        parseHTML: (element: HTMLElement) => element.getAttribute('data-title'),
+        renderHTML: (attributes: Record<string, unknown>) =>
+          attributes['title'] ? { 'data-title': attributes['title'] } : {}
       }
     };
   },
@@ -76,7 +85,7 @@ export const WebLinkMark = Mark.create({
           const el = element as HTMLElement;
           return {
             href: el.getAttribute('href') || '',
-            title: el.getAttribute('title') || null
+            title: el.getAttribute('data-title') || null
           };
         }
       },
@@ -87,7 +96,7 @@ export const WebLinkMark = Mark.create({
           const el = element as HTMLElement;
           return {
             href: el.getAttribute('href') || '',
-            title: el.getAttribute('title') || null
+            title: el.getAttribute('data-title') || null
           };
         }
       }

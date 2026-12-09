@@ -322,7 +322,7 @@ export const SearchView: React.FC<SearchViewProps> = ({
               title="Clear search"
               aria-label="Clear search"
             >
-              <CloseIcon style={{ width: 12, height: 12 }} />
+              <CloseIcon className="ic xs" style={{ width: 12, height: 12 }} />
             </button>
           )}
         </div>

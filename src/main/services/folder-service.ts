@@ -2,20 +2,24 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { Result, ok, err } from '../../shared/result';
 import { isValidFolderName, isIgnoredDotPath, isAttachmentsFolder, getFolderNameValidationError, getPathLengthError } from '../../shared/domain/names';
-import { resolveInsideVault } from './vault-reader';
+import { resolveInsideVault, isVaultReachable } from './vault-reader';
 import { sendToRecycleBin } from '../platform/recycle-bin';
+import { OrderService } from './order-service';
 import type { FolderNode } from '../../shared/ipc/contracts';
 import type { IndexClient } from './index-client';
 
 export interface FolderServiceOptions {
   indexClient?: IndexClient | undefined;
+  orderService?: OrderService | undefined;
 }
 
 export class FolderService {
   private readonly indexClient?: IndexClient | undefined;
+  private readonly orderService: OrderService;
 
   constructor(options: FolderServiceOptions = {}) {
     this.indexClient = options.indexClient;
+    this.orderService = options.orderService ?? new OrderService();
   }
   /**
    * Recursively scans folders in vault, ignoring dot-folders and attachments.
@@ -39,7 +43,7 @@ export class FolderService {
       }
 
       // 1. Recursive scan collecting all folders
-      const foldersByRelPath = new Map<string, { name: string; relPath: string; parentPath: string; noteCount: number; children: FolderNode[] }>();
+      const foldersByRelPath = new Map<string, { name: string; relPath: string; parentPath: string; noteCount: number; totalNotes: number; children: FolderNode[] }>();
 
       const scanDir = async (dirFullPath: string, currentRelPath: string): Promise<number> => {
         let noteCountInDir = 0;
@@ -68,6 +72,7 @@ export class FolderService {
               relPath: childRelPath,
               parentPath: currentRelPath,
               noteCount: 0,
+              totalNotes: 0,
               children: []
             };
             foldersByRelPath.set(childRelPath, folderNode);
@@ -75,6 +80,7 @@ export class FolderService {
             const subNotes = await scanDir(childFullPath, childRelPath);
             // If index count exists, use count from index; otherwise fallback to scan
             folderNode.noteCount = indexCountsMap !== null ? (indexCountsMap.get(childRelPath) ?? 0) : subNotes;
+            folderNode.totalNotes = subNotes;
             noteCountInDir += subNotes;
           } else if (entry.isFile() && entry.name.endsWith('.md')) {
             noteCountInDir++;
@@ -148,6 +154,7 @@ export class FolderService {
         });
       }
 
+      if (!(await isVaultReachable(vaultRoot))) return err({ kind: 'vaultUnavailable' });
       await fs.promises.mkdir(resolved.value, { recursive: true });
       return ok(undefined);
     } catch (error: any) {
@@ -233,6 +240,7 @@ export class FolderService {
     // Hard rule: deletion always goes to Windows Recycle Bin
     const recycleRes = await sendToRecycleBin(resolved.value);
     if (!recycleRes.ok) return recycleRes;
+    await this.orderService.relocate(vaultRoot, { kind: 'folder', from: normalizedRel, to: null });
 
     return ok({ noteCount });
   }

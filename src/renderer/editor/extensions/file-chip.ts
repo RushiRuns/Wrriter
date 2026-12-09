@@ -33,21 +33,27 @@ export const FileChipNode = Node.create({
   addAttributes() {
     return {
       name: {
-        default: 'Attachment'
+        default: 'Attachment',
+        parseHTML: (element: HTMLElement) => element.getAttribute('name')
       },
       path: {
-        default: ''
+        default: '',
+        parseHTML: (element: HTMLElement) => element.getAttribute('path')
       },
       // The quoted title after the address, as it was written, so it is saved again
       title: {
         default: '',
-        rendered: false
+        parseHTML: (element: HTMLElement) => element.getAttribute('data-title'),
+        renderHTML: (attributes: Record<string, unknown>) =>
+          attributes['title'] ? { 'data-title': attributes['title'] } : {}
       },
       size: {
-        default: ''
+        default: '',
+        parseHTML: (element: HTMLElement) => element.getAttribute('size')
       },
       fileType: {
-        default: 'FILE'
+        default: 'FILE',
+        parseHTML: (element: HTMLElement) => element.getAttribute('fileType')
       },
       missing: {
         default: false

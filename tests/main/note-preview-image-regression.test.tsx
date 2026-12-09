@@ -138,7 +138,7 @@ describe('Note List Preview Text and Image Regression Test', () => {
         />
       );
 
-      expect(html).toContain('src="wrriter-vault://attachments/photo.jpg"');
+      expect(html).toContain('src="wrriter-vault://vault-files/attachments/photo.jpg"');
     });
   });
 });

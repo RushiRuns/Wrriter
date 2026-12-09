@@ -197,6 +197,11 @@ export class IndexClient {
     return this.notifyIfDone(await this.sendRequest<void>('noteDeleted', { path: relPath }));
   }
 
+  /** Folders renamed, moved, made or deleted: the index drops and adds the notes under them */
+  async foldersChanged(folders: string[]): Promise<Result<void>> {
+    return this.notifyIfDone(await this.sendRequest<void>('foldersChanged', { folders }));
+  }
+
   /** Tells the listeners that the index changed, when the worker did what it was asked */
   private notifyIfDone(result: Result<void>): Result<void> {
     if (result.ok) this.notifyChanged();

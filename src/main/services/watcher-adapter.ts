@@ -18,13 +18,21 @@ export interface WatcherEvent {
  * keeps their count. Dot folders and the attachments folder are not in the folder tree.
  */
 export function affectsFolderTree(events: readonly WatcherEvent[]): boolean {
-  return events.some(
-    (e) =>
-      (e.type === 'create' || e.type === 'delete') &&
-      e.path !== '' &&
-      !/\.md$/i.test(e.path) &&
-      !isIgnoredDotPath(e.path) &&
-      !isAttachmentsFolder(e.path)
+  return events.some(canBeFolder);
+}
+
+/** The paths behind affectsFolderTree: the index looks under them for notes that came or went */
+export function folderPathsIn(events: readonly WatcherEvent[]): string[] {
+  return events.filter(canBeFolder).map((e) => e.path);
+}
+
+function canBeFolder(e: WatcherEvent): boolean {
+  return (
+    (e.type === 'create' || e.type === 'delete') &&
+    e.path !== '' &&
+    !/\.md$/i.test(e.path) &&
+    !isIgnoredDotPath(e.path) &&
+    !isAttachmentsFolder(e.path)
   );
 }
 
@@ -71,6 +79,9 @@ export class WatcherAdapter {
           this.handleRawEvents(events);
         },
         {
+          // Named, so the library does not first run a program to look for Watchman: from inside
+          // the app that took 5.5 s at every change of vault, with typing held all that time
+          ...(process.platform === 'win32' ? { backend: 'windows' as const } : {}),
           ignore: [
             '**/.git/**',
             '**/.obsidian/**',

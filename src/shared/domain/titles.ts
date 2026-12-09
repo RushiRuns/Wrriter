@@ -143,17 +143,20 @@ export function shouldRenameFileOnLeave(params: TitleRenameCheckParams): boolean
   }
 
   // Strip .md extension from initial file name for comparison
-  const initialBase = params.initialFileName.replace(/\.md$/i, '');
-  const sanitizedInitial = sanitizeFileName(params.initialTitle);
+  const initialBase = params.initialFileName.replace(/\.md$/i, '').toLowerCase();
+  const sanitizedInitial = sanitizeFileName(params.initialTitle).toLowerCase();
 
-  // Names must have matched when opened (case-insensitive)
-  if (initialBase.toLowerCase() !== sanitizedInitial.toLowerCase()) {
+  // Names must have matched when opened (case-insensitive). A number added to avoid a clash
+  // counts as a match (SCHEMA.md, Title).
+  const suffix = initialBase.startsWith(`${sanitizedInitial} `) ? initialBase.slice(sanitizedInitial.length + 1) : '';
+  const isNumbered = /^[1-9]\d*$/.test(suffix) && suffix !== '1';
+  if (initialBase !== sanitizedInitial && !isNumbered) {
     return false;
   }
 
-  // New sanitized title must differ from initial
-  const sanitizedCurrent = sanitizeFileName(currentTrimmed);
-  return sanitizedCurrent.toLowerCase() !== initialBase.toLowerCase();
+  // The new title must call for another name than the file and its title already have
+  const sanitizedCurrent = sanitizeFileName(currentTrimmed).toLowerCase();
+  return sanitizedCurrent !== initialBase && sanitizedCurrent !== sanitizedInitial;
 }
 
 /**

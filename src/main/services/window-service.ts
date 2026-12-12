@@ -498,7 +498,7 @@ export class WindowService {
         activeTabPath: this.firstPaintState?.activeTabPath ?? null,
         ...(this.firstPaintState?.tabHistories ? { tabHistories: this.firstPaintState.tabHistories } : {}),
         ...(this.activeVault && this.firstPaintState?.place
-          ? { place: placeStillThere(this.activeVault.path, this.firstPaintState.place) }
+          ? { place: await placeStillThere(this.activeVault.path, this.firstPaintState.place) }
           : {})
       };
 

@@ -18,18 +18,18 @@ describe('the saved sidebar place', () => {
 
   const folder = (name: string | null) => ({ tile: 'notes' as const, folder: name, tag: null });
 
-  it('keeps a folder that is there, and every note', () => {
-    expect(placeStillThere(vault, folder('Work/Ideas'))).toEqual(folder('Work/Ideas'));
-    expect(placeStillThere(vault, folder(null))).toEqual(folder(null));
+  it('keeps a folder that is there, and every note', async () => {
+    expect(await placeStillThere(vault, folder('Work/Ideas'))).toEqual(folder('Work/Ideas'));
+    expect(await placeStillThere(vault, folder(null))).toEqual(folder(null));
   });
 
-  it('shows every note when the folder has gone', () => {
-    expect(placeStillThere(vault, folder('Work/Old'))).toEqual(folder(null));
+  it('shows every note when the folder has gone', async () => {
+    expect(await placeStillThere(vault, folder('Work/Old'))).toEqual(folder(null));
   });
 
-  it('keeps Inbox before its folder is made', () => {
+  it('keeps Inbox before its folder is made', async () => {
     const inbox = { tile: 'inbox' as const, folder: 'Inbox', tag: null };
-    expect(placeStillThere(vault, inbox)).toEqual(inbox);
+    expect(await placeStillThere(vault, inbox)).toEqual(inbox);
   });
 
   it('is only saved for a view that lists notes', () => {

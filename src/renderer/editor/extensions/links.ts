@@ -65,6 +65,12 @@ export const WebLinkMark = Mark.create({
       href: {
         default: ''
       },
+      // An address written as it is: the file holds only the address
+      bare: {
+        default: false,
+        parseHTML: (element: HTMLElement) => element.hasAttribute('data-bare'),
+        renderHTML: (attributes: Record<string, unknown>) => (attributes['bare'] ? { 'data-bare': '' } : {})
+      },
       // Only the title written in the note. The element's own title is the hover text, which for a
       // link without one is its address
       title: {

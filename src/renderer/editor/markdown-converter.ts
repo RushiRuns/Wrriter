@@ -24,6 +24,7 @@ import {
   splitDestination,
   unescapeLinkLabel
 } from '../../shared/markdown/link-patterns';
+import { BARE_URL_SOURCE, bareUrlHref, trimBareUrl } from '../../shared/markdown/bare-urls';
 
 export interface TipTapNodeJSON {
   type: string;
@@ -96,10 +97,12 @@ const ATOM_SOURCE = [
   /(`([^`]+)`)/.source,
   /(~~([^~]+)~~)/.source,
   /(<mark class="wr-m([1-5])">([\s\S]+?)<\/mark>)/.source,
-  /(<span class="wr-c([1-5])">([\s\S]+?)<\/span>)/.source
+  /(<span class="wr-c([1-5])">([\s\S]+?)<\/span>)/.source,
+  // 16: A web address written as it is
+  `(${BARE_URL_SOURCE})`
 ].join('|');
 
-export function parseInlineMarkdown(text: string): TipTapNodeJSON[] {
+export function parseInlineMarkdown(text: string, inLink = false): TipTapNodeJSON[] {
   if (!text) return [];
 
   const ATOM_REGEX = new RegExp(ATOM_SOURCE, 'g');
@@ -115,11 +118,20 @@ export function parseInlineMarkdown(text: string): TipTapNodeJSON[] {
   let match: RegExpExecArray | null;
 
   while ((match = ATOM_REGEX.exec(text)) !== null) {
+    // The signs after an address are not part of it. Inside a link's text there is no second link
+    const url = match[16] ? trimBareUrl(match[16]) : null;
+    if (match[16]) {
+      if (!url || inLink) continue;
+      ATOM_REGEX.lastIndex = match.index + url.length;
+    }
+
     pushText(text.slice(lastIndex, match.index), prevIsAtom, true);
 
     let nodes: TipTapNodeJSON[];
     let hasCode = false;
-    if (match[1]) {
+    if (url) {
+      nodes = [{ type: 'text', text: url, marks: [{ type: 'webLink', attrs: { href: bareUrlHref(url), bare: true } }] }];
+    } else if (match[1]) {
       // Wikilink [[inner]]
       const inner = match[2] ?? '';
       const parsed = parseWikilinkContent(inner, match[1]);
@@ -148,7 +160,7 @@ export function parseInlineMarkdown(text: string): TipTapNodeJSON[] {
       // Link [text](url): marks inside the text are kept, and the link goes around them
       const linkText = match[4] ?? '';
       const href = match[5] ?? '';
-      nodes = withMarkAround(parseInlineMarkdown(linkText), linkText, {
+      nodes = withMarkAround(parseInlineMarkdown(linkText, true), linkText, {
         type: 'webLink',
         attrs: { href, title: linkText }
       });
@@ -159,25 +171,25 @@ export function parseInlineMarkdown(text: string): TipTapNodeJSON[] {
     } else if (match[10]) {
       // Highlight <mark class="wr-mN">text</mark>: marks inside it are kept
       const markText = match[12] ?? '';
-      nodes = withMarkAround(parseInlineMarkdown(markText), markText, {
+      nodes = withMarkAround(parseInlineMarkdown(markText, inLink), markText, {
         type: 'highlight',
         attrs: { color: Number(match[11]) }
       });
     } else if (match[13]) {
       // Coloured text <span class="wr-cN">text</span>: marks inside it are kept
       const colourText = match[15] ?? '';
-      nodes = withMarkAround(parseInlineMarkdown(colourText), colourText, {
+      nodes = withMarkAround(parseInlineMarkdown(colourText, inLink), colourText, {
         type: 'textColor',
         attrs: { color: Number(match[14]) }
       });
     } else {
       // Strike ~~text~~
       const strikeText = match[9] ?? '';
-      nodes = withMarkAround(parseInlineMarkdown(strikeText), strikeText, { type: 'strike' });
+      nodes = withMarkAround(parseInlineMarkdown(strikeText, inLink), strikeText, { type: 'strike' });
     }
     pieces.push({ kind: 'atom', nodes, hasCode });
 
-    lastIndex = match.index + match[0].length;
+    lastIndex = match.index + (url ?? match[0]).length;
     prevIsAtom = true;
   }
 
@@ -378,7 +390,7 @@ const markColour = (m: InlineMark): number => {
 
 const markKey = (m: InlineMark): string =>
   m.type === 'webLink'
-    ? `webLink:${(m.attrs?.['href'] as string) ?? ''}`
+    ? `webLink:${m.attrs?.['bare'] ? 'bare:' : ''}${(m.attrs?.['href'] as string) ?? ''}`
     : m.type === 'highlight' || m.type === 'textColor'
       ? `${m.type}:${markColour(m)}`
       : m.type;
@@ -386,7 +398,8 @@ const markKey = (m: InlineMark): string =>
 const openDelimiter = (m: InlineMark): string => {
   switch (m.type) {
     case 'webLink':
-      return '[';
+      // A bare address is written as it is
+      return m.attrs?.['bare'] ? '' : '[';
     case 'highlight':
       return `<mark class="wr-m${markColour(m)}">`;
     case 'textColor':
@@ -403,7 +416,7 @@ const openDelimiter = (m: InlineMark): string => {
 const closeDelimiter = (m: InlineMark): string => {
   switch (m.type) {
     case 'webLink':
-      return `](${safeDestination((m.attrs?.['href'] as string) ?? '')})`;
+      return m.attrs?.['bare'] ? '' : `](${safeDestination((m.attrs?.['href'] as string) ?? '')})`;
     case 'highlight':
       return '</mark>';
     case 'textColor':

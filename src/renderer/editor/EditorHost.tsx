@@ -27,6 +27,7 @@ import { TableNode, TableRowNode, TableHeaderNode, TableCellNode } from './exten
 import { ImageNode, setPictureNote, showNoteState } from './extensions/image';
 import { FileChipNode, fileChipAtSelection, fileChipFromElement, type FileChipTarget } from './extensions/file-chip';
 import { WikilinkMark, WebLinkMark } from './extensions/links';
+import { AutolinkExtension } from './extensions/autolink';
 import { MarkdownShortcutsExtension } from './extensions/markdown-shortcuts';
 import { PasteHandlerExtension } from './extensions/paste-handler';
 import { CaretSyncExtension } from './extensions/caret-sync';
@@ -1181,6 +1182,7 @@ export const EditorHost: React.FC<EditorHostProps> = ({
         TextColorMark,
         WikilinkMark,
         WebLinkMark,
+        AutolinkExtension,
         CaretSyncExtension,
         MarkdownShortcutsExtension,
         PlaceholderExtension,

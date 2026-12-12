@@ -23,6 +23,7 @@ import type {
   SetAccentArgs,
   SetNoteOrderArgs,
   SetPaneWidthsArgs,
+  SidebarPlace,
   SetPinnedArgs,
   SetThemeArgs,
   ShowInExplorerArgs,
@@ -63,6 +64,7 @@ const api: WrriterApi = {
     close: () => invoke('window.close', {}),
     closeBlocked: () => invoke('window.closeBlocked', {}),
     setPaneWidths: (args: SetPaneWidthsArgs) => invoke('window.setPaneWidths', args),
+    setPlace: (args: SidebarPlace) => invoke('window.setPlace', args),
     setOpenTabs: (args) => invoke('window.setOpenTabs', args),
     firstPaintComplete: () => invoke('window.firstPaintComplete', {})
   },

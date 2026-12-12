@@ -93,6 +93,7 @@ import type {
   FolderNode,
   NoteListItem,
   StartupState,
+  SidebarPlace,
   VaultInfo,
   AppSettingsContract,
   IndexTagCount
@@ -470,6 +471,25 @@ export const MainWindow: React.FC = () => {
     return restored;
   }, []);
 
+  // Puts the sidebar back where this vault had it: the tile, and the folder or tag chosen. Nothing
+  // is saved before this, so the place a window starts with is never written over the saved one
+  const placeReadyRef = useRef(false);
+  const restorePlace = useCallback((saved: SidebarPlace | undefined): SidebarPlace => {
+    const place: SidebarPlace = saved ?? { tile: 'notes', folder: null, tag: null };
+    setActiveTile(place.tile);
+    setSelectedFolder(place.folder);
+    setSelectedTag(place.tag);
+    selectedTagRef.current = place.tag;
+    placeReadyRef.current = true;
+    return place;
+  }, []);
+
+  useEffect(() => {
+    // Search only moves the cursor to the search field: the list under it is still the one to keep
+    if (!placeReadyRef.current || changingVaultRef.current || !activeVault || activeTile === 'search') return;
+    void window.wrriter?.window?.setPlace?.({ tile: activeTile, folder: selectedFolder, tag: selectedTag });
+  }, [activeVault, activeTile, selectedFolder, selectedTag]);
+
   // Startup initialization: load window state, active vault, settings, and first paint notes
   useEffect(() => {
     let isMounted = true;
@@ -483,6 +503,9 @@ export const MainWindow: React.FC = () => {
         if (!isNaN(qSide) && qSide >= 180 && qSide <= 400) setSidebarWidth(qSide);
         if (!isNaN(qList) && qList >= 240 && qList <= 500) setListWidth(qList);
       } catch (_) {}
+
+      let savedPlace: SidebarPlace | undefined;
+      let startSort: 'manual' | 'modified' | 'title' = 'manual';
 
       // 2. Read full startup state via typed IPC
       if (window.wrriter?.app?.getStartupState) {
@@ -499,7 +522,10 @@ export const MainWindow: React.FC = () => {
             // dropped from the saved tabs. Locating the folder brings them back.
             const found = await window.wrriter.vault?.getActive?.();
             const folderMissing = found?.ok === true && found.value === null;
-            if (isMounted && !folderMissing) restoreTabs(state);
+            if (isMounted && !folderMissing) {
+              restoreTabs(state);
+              savedPlace = state.place;
+            }
           } else {
             setActiveVault(null);
             setShowFirstRun(true);
@@ -516,6 +542,7 @@ export const MainWindow: React.FC = () => {
           if (s.noteList) {
             const mappedSort = s.noteList.sortBy === 'created' ? 'modified' : s.noteList.sortBy;
             setSortBy(mappedSort);
+            startSort = mappedSort;
             setShowSortIcon(Boolean(s.noteList.showSortIcon));
             setShowPreviews(s.noteList.showPreviews ?? true);
             setShowDates(s.noteList.showDates ?? true);
@@ -541,8 +568,10 @@ export const MainWindow: React.FC = () => {
 
 
       // 4. Load initial folders and notes
+      const place = restorePlace(savedPlace);
+      if (place.tile === 'tags') void refreshTags();
       await refreshFolders();
-      await refreshNotes(null);
+      await refreshNotes(place.folder, startSort, place.tag);
 
       // 5. Notify main process that first paint is complete
       if (window.wrriter?.window?.firstPaintComplete) {
@@ -1256,6 +1285,7 @@ export const MainWindow: React.FC = () => {
     setSelectedNotePath(null);
 
     const restored = startup?.ok ? restoreTabs(startup.value) : [];
+    const place = restorePlace(startup?.ok ? startup.value.place : undefined);
     const activePath = (startup?.ok ? startup.value.activeTabPath : null) ?? null;
     const title = restored.find((t) => t.path === activePath)?.title;
     selectedNotePathRef.current = activePath;
@@ -1268,8 +1298,8 @@ export const MainWindow: React.FC = () => {
     // Not waited for: the vault menu closes now and the lists fill as they arrive
     void refreshFolders();
     void refreshTags();
-    void refreshNotes(null, sortBy, null);
-  }, [markListSwap, restoreTabs, refreshFolders, refreshTags, refreshNotes, sortBy]);
+    void refreshNotes(place.folder, sortBy, place.tag);
+  }, [markListSwap, restoreTabs, restorePlace, refreshFolders, refreshTags, refreshNotes, sortBy]);
 
   // Every change of vault runs through here (see vault-change.ts)
   const changeVault = useCallback(

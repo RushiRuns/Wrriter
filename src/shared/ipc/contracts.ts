@@ -60,6 +60,16 @@ export interface StartupState {
   readonly activeTabPath?: string | null;
   /** Back and forward history of each open tab, by the path of the note the tab shows */
   readonly tabHistories?: Readonly<Record<string, TabHistory>>;
+  /** Where the sidebar was left */
+  readonly place?: SidebarPlace;
+}
+
+/** What the sidebar shows. Kept for each vault, so it opens where it was left */
+export interface SidebarPlace {
+  readonly tile: 'notes' | 'inbox' | 'tags';
+  /** The folder chosen, from the vault's top folder; null for every note */
+  readonly folder: string | null;
+  readonly tag: string | null;
 }
 
 // 1. window.*
@@ -587,6 +597,7 @@ export interface IpcChannelTable {
   'window.close': { args: WindowCloseArgs; result: void };
   'window.closeBlocked': { args: WindowCloseBlockedArgs; result: void };
   'window.setPaneWidths': { args: SetPaneWidthsArgs; result: void };
+  'window.setPlace': { args: SidebarPlace; result: void };
   'window.setOpenTabs': { args: SetOpenTabsArgs; result: void };
   'window.firstPaintComplete': { args: FirstPaintCompleteArgs; result: void };
   'vault.open': { args: OpenVaultArgs; result: VaultInfo };
@@ -674,6 +685,17 @@ export const IPC_VALIDATORS: { readonly [K in IpcChannel]: Validator<IpcChannelT
     if (sidebarWidth === null) return err({ kind: 'validation', field: 'sidebarWidth', reason: 'expected number' });
     if (listWidth === null) return err({ kind: 'validation', field: 'listWidth', reason: 'expected number' });
     return ok({ sidebarWidth, listWidth });
+  },
+
+  'window.setPlace': (input: unknown): Result<SidebarPlace> => {
+    if (!isObject(input)) return err({ kind: 'validation', field: 'args', reason: 'expected object' });
+    const tile = input['tile'];
+    if (tile !== 'notes' && tile !== 'inbox' && tile !== 'tags') {
+      return err({ kind: 'validation', field: 'tile', reason: 'expected notes, inbox or tags' });
+    }
+    const folder = typeof input['folder'] === 'string' ? input['folder'] : null;
+    const tag = typeof input['tag'] === 'string' ? input['tag'] : null;
+    return ok({ tile, folder, tag });
   },
 
   'window.setOpenTabs': (input: unknown): Result<SetOpenTabsArgs> => {

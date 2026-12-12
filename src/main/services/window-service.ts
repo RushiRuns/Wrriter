@@ -1,4 +1,5 @@
 import { folderOnScreen } from './first-index-folder';
+import { placeStillThere } from './sidebar-place';
 import { BrowserWindow, nativeTheme, Menu, MenuItem, shell, nativeImage, screen } from 'electron';
 import { MIN_WINDOW_SIZE, MAX_SCREEN_FRACTION } from '../../shared/domain/layout';
 import * as path from 'path';
@@ -26,7 +27,7 @@ import { ImageDownloader } from './image-downloader';
 import { SafeWriter } from './safe-writer';
 import { ImportService } from './import-service';
 import { Result, ok, err } from '../../shared/result';
-import type { StartupState, AccentName, SetPaneWidthsArgs, SetOpenTabsArgs, AppSettingsContract } from '../../shared/ipc';
+import type { StartupState, AccentName, SetPaneWidthsArgs, SetOpenTabsArgs, SidebarPlace, AppSettingsContract } from '../../shared/ipc';
 
 export interface WindowServiceOptions {
   appDataStore: AppDataStore;
@@ -495,7 +496,10 @@ export class WindowService {
         firstPaintNotes: this.firstPaintState?.firstPageNotes ?? [],
         openTabs: this.firstPaintState?.openTabs ?? [],
         activeTabPath: this.firstPaintState?.activeTabPath ?? null,
-        ...(this.firstPaintState?.tabHistories ? { tabHistories: this.firstPaintState.tabHistories } : {})
+        ...(this.firstPaintState?.tabHistories ? { tabHistories: this.firstPaintState.tabHistories } : {}),
+        ...(this.activeVault && this.firstPaintState?.place
+          ? { place: placeStillThere(this.activeVault.path, this.firstPaintState.place) }
+          : {})
       };
 
       return ok(state);
@@ -518,10 +522,27 @@ export class WindowService {
         // A caller that sends no histories (an older one) leaves the saved ones as they are
         const tabHistories = args.tabHistories ?? this.firstPaintState?.tabHistories;
         const updatedState: FirstPaintState = {
+          ...this.firstPaintState,
           openTabs: Array.from(args.openTabs),
           activeTabPath: args.activeTabPath,
           firstPageNotes: this.firstPaintState?.firstPageNotes ?? [],
           ...(tabHistories ? { tabHistories: { ...tabHistories } } : {})
+        };
+        this.firstPaintState = updatedState;
+        void this.appDataStore.saveFirstPaintState(this.activeVault.id, updatedState);
+      }
+      return ok(undefined);
+    });
+
+    // 2c. Set where the sidebar is
+    this.ipcRouter.register('window.setPlace', async (place: SidebarPlace) => {
+      if (this.activeVault) {
+        const updatedState: FirstPaintState = {
+          openTabs: [],
+          activeTabPath: null,
+          firstPageNotes: [],
+          ...this.firstPaintState,
+          place
         };
         this.firstPaintState = updatedState;
         void this.appDataStore.saveFirstPaintState(this.activeVault.id, updatedState);
@@ -1050,6 +1071,7 @@ export class WindowService {
         if (notesRes.ok) {
           const firstPageNotes = notesRes.value.slice(0, 50);
           const updatedState: FirstPaintState = {
+            ...this.firstPaintState,
             openTabs: this.firstPaintState?.openTabs ?? [],
             activeTabPath: this.firstPaintState?.activeTabPath ?? null,
             firstPageNotes,

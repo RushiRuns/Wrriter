@@ -52,7 +52,12 @@ test('loaded, typed and pasted addresses are links, and the file keeps plain tex
       return null;
     };
   });
+  // Type at the end, then click a link: the caret stays where it was
+  await editor.locator('p', { hasText: 'End' }).click();
+  await page.keyboard.press('End');
   await links.nth(1).click();
   await expect.poll(() => page.evaluate(() => (window as any).opened)).toBe('https://www.example.org');
+  await page.keyboard.type(' here');
+  await expect.poll(saved).toContain('End here');
   await page.screenshot({ path: process.env['SHOT'] ?? 'test-results/bare-links.png' });
 });

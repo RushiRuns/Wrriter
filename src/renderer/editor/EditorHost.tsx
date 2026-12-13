@@ -104,6 +104,9 @@ import {
   extractNotePreviewAndImage
 } from '../../shared/domain/titles';
 
+/** Links that open on a click: to a note, or to the web */
+const LINK_SELECTOR = '.wl:not(.web), a.wl.web, a.wl.md-link';
+
 export function formatNoteDate(d: Date | number): string {
   const date = typeof d === 'number' ? new Date(d) : d;
   const months = [
@@ -338,6 +341,53 @@ export const EditorHost: React.FC<EditorHostProps> = ({
   onSelectTabRef.current = onSelectTab;
   const onTabsUpdateRef = useRef(onTabsUpdate);
   onTabsUpdateRef.current = onTabsUpdate;
+
+  /** Opens the link that was clicked, if the click was on one */
+  const followClickedLink = (event: MouseEvent): boolean => {
+    const target = event.target as HTMLElement;
+    if (event.shiftKey || !target.closest(LINK_SELECTOR)) return false;
+
+    // Wikilink (.wl:not(.web))
+    const wlEl = target.closest('.wl:not(.web)') as HTMLElement | null;
+    if (wlEl) {
+      event.preventDefault();
+      const targetNote = wlEl.getAttribute('data-target') || wlEl.textContent || '';
+      const isNewTab = Boolean(event.ctrlKey || event.metaKey || event.button === 1);
+      if (targetNote && onFollowLinkRef.current) {
+        onFollowLinkRef.current(targetNote, isNewTab);
+      }
+      return true;
+    }
+
+    // Web link or vault markdown link click
+    const linkEl = target.closest('a.wl.web, a.wl.md-link') as HTMLAnchorElement | null;
+    if (linkEl && linkEl.href) {
+      event.preventDefault();
+      const rawHref = linkEl.getAttribute('href') || linkEl.href;
+      const isNewTab = Boolean(event.ctrlKey || event.metaKey || event.button === 1);
+      try {
+        let urlToOpen = rawHref;
+        if (!/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(urlToOpen) && !urlToOpen.endsWith('.md')) {
+          urlToOpen = `https://${urlToOpen}`;
+        }
+        const parsed = new URL(urlToOpen);
+        if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+          window.open(urlToOpen, '_blank', 'noopener,noreferrer');
+          return true;
+        }
+      } catch {
+        // Ignore invalid address
+      }
+
+      if (onFollowLinkRef.current) {
+        onFollowLinkRef.current(rawHref, isNewTab);
+      }
+      return true;
+    }
+
+    return false;
+  };
+
 
   // Tab sessions kept in memory (active & hidden tabs)
   const tabsRef = useRef<Map<string, TabSession>>(new Map());
@@ -1317,44 +1367,6 @@ export const EditorHost: React.FC<EditorHostProps> = ({
             }
           }
 
-          // 3a. Wikilink click (.wl:not(.web))
-          const wlEl = target.closest('.wl:not(.web)') as HTMLElement | null;
-          if (wlEl) {
-            event.preventDefault();
-            const targetNote = wlEl.getAttribute('data-target') || wlEl.textContent || '';
-            const isNewTab = Boolean(event.ctrlKey || event.metaKey || event.button === 1);
-            if (targetNote && onFollowLinkRef.current) {
-              onFollowLinkRef.current(targetNote, isNewTab);
-            }
-            return true;
-          }
-
-          // 3b. Web link or vault markdown link click
-          const linkEl = target.closest('a.wl.web, a.wl.md-link') as HTMLAnchorElement | null;
-          if (linkEl && linkEl.href) {
-            event.preventDefault();
-            const rawHref = linkEl.getAttribute('href') || linkEl.href;
-            const isNewTab = Boolean(event.ctrlKey || event.metaKey || event.button === 1);
-            try {
-              let urlToOpen = rawHref;
-              if (!/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(urlToOpen) && !urlToOpen.endsWith('.md')) {
-                urlToOpen = `https://${urlToOpen}`;
-              }
-              const parsed = new URL(urlToOpen);
-              if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
-                window.open(urlToOpen, '_blank', 'noopener,noreferrer');
-                return true;
-              }
-            } catch {
-              // Ignore invalid address
-            }
-
-            if (onFollowLinkRef.current) {
-              onFollowLinkRef.current(rawHref, isNewTab);
-            }
-            return true;
-          }
-
           // 4. Image Toolbar Actions (Align left, center, right, or remove)
           const alignBtn = target.closest('.phbar .fb[data-align]') as HTMLElement | null;
           if (alignBtn) {
@@ -1426,6 +1438,21 @@ export const EditorHost: React.FC<EditorHostProps> = ({
           return false;
         },
         handleDOMEvents: {
+          // A press on a link must not put the caret in it: a click beside it and the arrow keys
+          // are how to edit one. Stopping the press here also stops handleClick, so links open below.
+          mousedown(_view, event) {
+            if (event.button !== 0 || event.shiftKey) return false;
+            if (!(event.target as HTMLElement).closest(LINK_SELECTOR)) return false;
+            event.preventDefault();
+            return true;
+          },
+          click(_view, event) {
+            return followClickedLink(event);
+          },
+          // The middle button, which opens a note in a new tab
+          auxclick(_view, event) {
+            return event.button === 1 && followClickedLink(event);
+          },
           contextmenu(view, event) {
             const chip = fileChipFromElement(view, event.target as HTMLElement);
             if (chip) {

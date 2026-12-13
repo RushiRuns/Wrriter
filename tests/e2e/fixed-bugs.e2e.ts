@@ -81,7 +81,7 @@ async function renameFolder(page: Page, folder: string, name: string): Promise<v
 
 async function renameTag(page: Page, tag: string, to: string): Promise<void> {
   await page.getByRole('button', { name: /^Tags/ }).or(page.getByTitle('Tags')).first().click();
-  await folderRow(page, `#${tag}`).click({ button: 'right' });
+  await folderRow(page, tag).click({ button: 'right' });
   await menuItem(page, 'Rename tag').click();
   const input = page.getByPlaceholder('e.g. Work/V2');
   await input.fill(to);
@@ -209,14 +209,14 @@ test('a right-click on a tag opens its menu, which closes like any other', async
   const page = await start({ notes: { 'a.md': tagged('work', 'a'), 'b.md': tagged('home', 'b') } });
   await page.getByRole('button', { name: 'Tags', exact: true }).click();
 
-  await folderRow(page, '#work').click({ button: 'right' });
+  await folderRow(page, 'work').click({ button: 'right' });
   await expect(menuItem(page, 'Rename tag')).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page.getByRole('menu')).toHaveCount(0);
 
   // A second right-click moves the one menu to that tag
-  await folderRow(page, '#work').click({ button: 'right' });
-  await folderRow(page, '#home').click({ button: 'right' });
+  await folderRow(page, 'work').click({ button: 'right' });
+  await folderRow(page, 'home').click({ button: 'right' });
   await expect(page.getByRole('menu')).toHaveCount(1);
   await menuItem(page, 'Merge tag into...').click();
   await expect(page.getByRole('menu')).toHaveCount(0);
@@ -224,10 +224,10 @@ test('a right-click on a tag opens its menu, which closes like any other', async
   await page.keyboard.press('Escape');
 
   // A click elsewhere closes it, and so does the menu of a note
-  await folderRow(page, '#work').click({ button: 'right' });
+  await folderRow(page, 'work').click({ button: 'right' });
   await page.getByText('TAGS', { exact: true }).click();
   await expect(page.getByRole('menu')).toHaveCount(0);
-  await folderRow(page, '#work').click({ button: 'right' });
+  await folderRow(page, 'work').click({ button: 'right' });
   await page.locator('.row[data-note-path]').first().click({ button: 'right' });
   await expect(menuItem(page, 'Delete note')).toBeVisible();
   await expect(page.getByRole('menu')).toHaveCount(1);
@@ -260,7 +260,7 @@ test('a click on a tag under a note shows the notes that have it, and keeps the 
   });
   const shown = () =>
     page.locator('.row[data-note-path]').evaluateAll((rows) => rows.map((r) => r.getAttribute('data-note-path')!).sort());
-  const tagRow = folderRow(page, '#sub');
+  const tagRow = folderRow(page, 'sub');
 
   await folderRow(page, 'Work').click();
   await row(page, 'Work/one.md').click();

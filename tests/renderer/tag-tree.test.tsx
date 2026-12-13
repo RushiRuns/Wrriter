@@ -45,7 +45,8 @@ describe('TagTree Component (src/renderer/components/TagTree.tsx)', () => {
       />
     );
 
-    expect(html).toMatch(/class="fr\s+sel[^"]*".*?#Life/s);
+    // The "#" is drawn as an icon beside the name
+    expect(html).toMatch(/class="fr\s+tag-row\s+sel[^"]*".*?>Life</s);
   });
 
   it('renders empty message when no tags are present', () => {

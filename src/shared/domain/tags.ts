@@ -6,7 +6,7 @@
  * - No spaces (a space while typing starts the next tag).
  * - Not case sensitive, with the first spelling shown.
  * - Nesting by slash: e.g. "Work/Projects/Alpha".
- * - A #word in markdown body text remains plain text; tags come only from frontmatter tags:.
+ * - Tags come from the frontmatter tags: key and from #words typed in the text (inline-tags.ts).
  */
 
 export interface TagNode {
@@ -98,7 +98,7 @@ export function isValidTag(tag: string): boolean {
 
   const segments = trimmed.split('/');
   // Segment regex: Unicode letters, numbers, hyphens, underscores
-  const segmentPattern = /^[\p{L}\p{N}_\-]+$/u;
+  const segmentPattern = /^[\p{L}\p{M}\p{N}_\-]+$/u;
   return segments.every((seg) => segmentPattern.test(seg));
 }
 

@@ -1,3 +1,4 @@
+import { isUnderTag, noteTags } from '../../shared/domain/inline-tags';
 import * as fs from 'fs';
 import * as path from 'path';
 import { Result, ok, err } from '../../shared/result';
@@ -233,7 +234,7 @@ export class NoteService {
   }
 
   /**
-   * Keeps the notes whose frontmatter has the tag or a child of it (project also matches
+   * Keeps the notes that have the tag or a child of it (project also matches
    * project/x), ignoring capital letters. Used when the index cannot answer.
    */
   private async filterNotesByTag<T extends { path: string }>(
@@ -241,18 +242,11 @@ export class NoteService {
     notes: readonly T[],
     tag: string
   ): Promise<T[]> {
-    const wanted = normalizeTag(tag);
     const kept: T[] = [];
     for (const note of notes) {
       const readRes = await this.vaultReader.read(vaultRoot, note.path);
       if (!readRes.ok) continue;
-      const fm = parseFrontmatter(readRes.value.text);
-      if (!fm.hasFrontmatter || fm.isBroken) continue;
-      const hasTag = fm.tags.some((t) => {
-        const norm = normalizeTag(t);
-        return norm === wanted || norm.startsWith(`${wanted}/`);
-      });
-      if (hasTag) kept.push(note);
+      if (noteTags(readRes.value.text).some((t) => isUnderTag(t, tag))) kept.push(note);
     }
     return kept;
   }

@@ -392,6 +392,21 @@ export interface TagRenameResult {
   readonly affectedCount: number;
 }
 
+export interface TagDeleteArgs {
+  readonly tag: string;
+}
+
+export interface TagAddArgs {
+  /** The note, as a path inside the vault */
+  readonly path: string;
+  readonly tag: string;
+}
+
+export interface TagAddResult {
+  /** False when the note already had the tag */
+  readonly added: boolean;
+}
+
 /** How many notes carry a tag or one of its child tags, each note counted once */
 export interface TagCountNotesArgs {
   readonly tag: string;
@@ -653,6 +668,8 @@ export interface IpcChannelTable {
   'index.getBacklinks': { args: IndexGetBacklinksArgs; result: readonly BacklinkRecord[] };
   'tag.rename': { args: TagRenameArgs; result: TagRenameResult };
   'tag.countNotes': { args: TagCountNotesArgs; result: TagCountNotesResult };
+  'tag.delete': { args: TagDeleteArgs; result: TagRenameResult };
+  'tag.addToNote': { args: TagAddArgs; result: TagAddResult };
   'attachment.save': { args: AttachmentSaveArgs; result: AttachmentSaveResult };
   'attachment.savePastedImage': { args: AttachmentSavePastedImageArgs; result: AttachmentSaveResult };
   'attachment.getInfo': { args: AttachmentGetInfoArgs; result: AttachmentGetInfoResult };
@@ -1054,6 +1071,22 @@ export const IPC_VALIDATORS: { readonly [K in IpcChannel]: Validator<IpcChannelT
     const newTag = validateNonEmptyString('newTag', input['newTag']);
     if (!newTag.ok) return newTag;
     return ok({ oldTag: oldTag.value, newTag: newTag.value });
+  },
+
+  'tag.delete': (input: unknown): Result<TagDeleteArgs> => {
+    if (!isObject(input)) return err({ kind: 'validation', field: 'args', reason: 'expected object' });
+    const tag = validateNonEmptyString('tag', input['tag']);
+    if (!tag.ok) return tag;
+    return ok({ tag: tag.value });
+  },
+
+  'tag.addToNote': (input: unknown): Result<TagAddArgs> => {
+    if (!isObject(input)) return err({ kind: 'validation', field: 'args', reason: 'expected object' });
+    const path = validateNonEmptyString('path', input['path']);
+    if (!path.ok) return path;
+    const tag = validateNonEmptyString('tag', input['tag']);
+    if (!tag.ok) return tag;
+    return ok({ path: path.value, tag: tag.value });
   },
 
   'tag.countNotes': (input: unknown): Result<TagCountNotesArgs> => {

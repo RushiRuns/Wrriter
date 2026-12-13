@@ -8,7 +8,8 @@ import {
   normalizeTag,
   type TagNode
 } from '../../shared/domain/tags';
-import { ChevronRightIcon, TagItemIcon } from './icons';
+import { isUnderTag } from '../../shared/domain/inline-tags';
+import { ChevronRightIcon, HashIcon, MoreDotsIcon, PlusIcon } from './icons';
 import { ContextMenu } from './menu/ContextMenu';
 import { Dialog } from './Dialog';
 import { tagActionQuestion, tagActionStartedNotice } from './tag-actions';
@@ -19,6 +20,10 @@ export interface TagTreeProps {
   onSelectTag: (tag: string | null) => void;
   onRefresh: () => Promise<void>;
   onNotice?: (message: string) => void;
+  /** The note that is open, which a new tag is added to */
+  openNote?: { path: string; title: string } | null;
+  /** Only the menu and the dialogs: the list itself is not on screen */
+  hidden?: boolean;
 }
 
 interface ContextMenuState {
@@ -28,7 +33,7 @@ interface ContextMenuState {
 }
 
 interface TagActionModalState {
-  type: 'rename' | 'merge';
+  type: 'rename' | 'merge' | 'delete';
   node: TagNode;
   targetTag: string;
   isExecuting: boolean;
@@ -42,11 +47,15 @@ export const TagTree: React.FC<TagTreeProps> = ({
   selectedTag,
   onSelectTag,
   onRefresh,
-  onNotice
+  onNotice,
+  openNote = null,
+  hidden = false
 }) => {
   const [expandedTags, setExpandedTags] = useState<Set<string>>(new Set());
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
   const [actionModal, setActionModal] = useState<TagActionModalState | null>(null);
+  const [newTag, setNewTag] = useState<{ value: string; error: string | null } | null>(null);
+  const [dropTag, setDropTag] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
 
   // Build hierarchical tag tree
@@ -154,6 +163,53 @@ export const TagTree: React.FC<TagTreeProps> = ({
     loadNoteCount(node.tag);
   };
 
+  const handleStartDelete = (node: TagNode) => {
+    setContextMenu(null);
+    setActionModal({ type: 'delete', node, targetTag: '', isExecuting: false, error: null, noteCount: null });
+    loadNoteCount(node.tag);
+  };
+
+  // Open notes are saved first, so a change to the files works on what has been typed
+  const saveOpenNotes = async () => {
+    const pending: Promise<boolean>[] = [];
+    window.dispatchEvent(new CustomEvent('wrriter:flush-note', { detail: { pending } }));
+    await Promise.all(pending);
+  };
+
+  const addToNote = async (path: string, tag: string) => {
+    await saveOpenNotes();
+    const res = await window.wrriter?.tag?.addToNote?.({ path, tag });
+    if (res && !res.ok) {
+      onNotice?.(res.error.kind === 'validation' ? res.error.reason : 'The tag could not be added');
+      return;
+    }
+    await onRefresh();
+  };
+
+  const handleCreateTag = async () => {
+    if (!newTag || !openNote) return;
+    const tag = cleanTag(newTag.value);
+    if (!isValidTag(tag)) {
+      setNewTag({ value: newTag.value, error: 'Invalid tag. Use letters, numbers, hyphens, underscores and slashes.' });
+      return;
+    }
+    setNewTag(null);
+    await addToNote(openNote.path, tag);
+  };
+
+  const handleDrop = (e: React.DragEvent, tag: string) => {
+    e.preventDefault();
+    setDropTag(null);
+    try {
+      const data: unknown = JSON.parse(e.dataTransfer.getData('application/x-wrriter-note'));
+      if (data && typeof data === 'object' && 'path' in data && typeof data.path === 'string') {
+        void addToNote(data.path, tag);
+      }
+    } catch {
+      // Something else was dropped here
+    }
+  };
+
   // Rename and merge for the selected tag, from the command palette (the same as the right-click menu)
   useEffect(() => {
     const findTagNode = (list: readonly TagNode[], tag: string): TagNode | null => {
@@ -164,14 +220,24 @@ export const TagTree: React.FC<TagTreeProps> = ({
       }
       return null;
     };
-    const target = (): TagNode | null => (selectedTag ? findTagNode(tree, normalizeTag(selectedTag)) : null);
+    // The tag named by the event (the menu on a note), or else the chosen one (the command palette)
+    const target = (event: Event): TagNode | null => {
+      const named = (event as CustomEvent<{ tag?: string } | null>).detail?.tag;
+      const tag = named ?? selectedTag;
+      if (!tag) return null;
+      const found = findTagNode(tree, normalizeTag(tag));
+      // A tag just typed may not be in the list yet
+      return (
+        found ?? { name: tag, tag, normalizedTag: normalizeTag(tag), count: 0, totalCount: 0, children: [] }
+      );
+    };
 
-    const onRename = () => {
-      const node = target();
+    const onRename = (event: Event) => {
+      const node = target(event);
       if (node) handleStartRename(node);
     };
-    const onMerge = () => {
-      const node = target();
+    const onMerge = (event: Event) => {
+      const node = target(event);
       if (node) handleStartMerge(node);
     };
     window.addEventListener('wrriter:rename-tag', onRename);
@@ -184,6 +250,22 @@ export const TagTree: React.FC<TagTreeProps> = ({
 
   const handleExecuteAction = async () => {
     if (!actionModal || actionModal.isExecuting) return;
+
+    if (actionModal.type === 'delete') {
+      const tag = actionModal.node.tag;
+      setActionModal({ ...actionModal, isExecuting: true, error: null });
+      await saveOpenNotes();
+      const res = await window.wrriter?.tag?.delete?.({ tag });
+      if (res && !res.ok) {
+        setActionModal((prev) => (prev ? { ...prev, isExecuting: false, error: 'The tag could not be removed' } : null));
+        return;
+      }
+      if (res?.ok) onNotice?.(tagActionStartedNotice('delete', tag, res.value.affectedCount));
+      if (selectedTag && isUnderTag(selectedTag, tag)) onSelectTag(null);
+      setActionModal(null);
+      await onRefresh();
+      return;
+    }
 
     const trimmed = cleanTag(actionModal.targetTag);
     if (!trimmed) {
@@ -215,10 +297,7 @@ export const TagTree: React.FC<TagTreeProps> = ({
 
     try {
       if (window.wrriter?.tag?.rename) {
-        // Open notes are saved first, so the rename works on what has been typed
-        const pending: Promise<boolean>[] = [];
-        window.dispatchEvent(new CustomEvent('wrriter:flush-note', { detail: { pending } }));
-        await Promise.all(pending);
+        await saveOpenNotes();
         const res = await window.wrriter.tag.rename({
           oldTag: actionModal.node.tag,
           newTag: trimmed
@@ -249,6 +328,9 @@ export const TagTree: React.FC<TagTreeProps> = ({
     }
   };
 
+  // Room for the arrow is left only when some tag has tags inside it
+  const anyNested = tree.some((node) => node.children.length > 0);
+
   const renderTagItem = (node: TagNode, depth = 0) => {
     const hasChildren = node.children.length > 0;
     const isExpanded = expandedTags.has(node.normalizedTag);
@@ -260,13 +342,20 @@ export const TagTree: React.FC<TagTreeProps> = ({
     return (
       <React.Fragment key={node.normalizedTag}>
         <div
-          className={`fr ${isSelected ? 'sel' : ''} ${isExpanded ? 'open' : ''}`}
+          className={`fr tag-row ${isSelected ? 'sel' : ''} ${isExpanded ? 'open' : ''} ${dropTag === node.tag ? 'drop' : ''}`}
           style={{
             marginLeft: depth * 24,
             cursor: 'pointer',
             position: 'relative'
           }}
           onClick={() => onSelectTag(node.tag)}
+          onDragOver={(e) => {
+            if (!e.dataTransfer.types.includes('application/x-wrriter-note')) return;
+            e.preventDefault();
+            setDropTag(node.tag);
+          }}
+          onDragLeave={() => setDropTag((tag) => (tag === node.tag ? null : tag))}
+          onDrop={(e) => handleDrop(e, node.tag)}
           onContextMenu={(e) => {
             e.preventDefault();
             e.stopPropagation();
@@ -290,16 +379,28 @@ export const TagTree: React.FC<TagTreeProps> = ({
               <ChevronRightIcon className="ic cv" />
             </button>
           ) : (
-            <div className="fslot" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-              <TagItemIcon />
-            </div>
+            anyNested && <div className="fslot" />
           )}
 
           {/* Tag Name */}
-          <span className="nm">#{node.name}</span>
+          <HashIcon />
+          <span className="nm">{node.name}</span>
 
           {/* Count */}
           <span className="ct">{displayCount}</span>
+
+          <button
+            type="button"
+            className="tag-more"
+            title="Rename, merge or delete"
+            aria-label={`Options for #${node.tag}`}
+            onClick={(e) => {
+              e.stopPropagation();
+              setContextMenu({ x: e.clientX, y: e.clientY, node });
+            }}
+          >
+            <MoreDotsIcon />
+          </button>
         </div>
 
         {/* Child tags */}
@@ -315,10 +416,25 @@ export const TagTree: React.FC<TagTreeProps> = ({
   return (
     <>
       {/* TAGS Header */}
+      {!hidden && (
       <div className="lbl lbl-header">
         <span>TAGS</span>
+        <button
+          type="button"
+          className="tag-new"
+          title="New tag"
+          aria-label="New tag"
+          onClick={() => {
+            if (openNote) setNewTag({ value: '', error: null });
+            else onNotice?.('Open a note first: a new tag is added to it');
+          }}
+        >
+          <PlusIcon />
+        </button>
       </div>
+      )}
 
+      {!hidden && (
       <div
         className="tree"
         style={{
@@ -344,6 +460,37 @@ export const TagTree: React.FC<TagTreeProps> = ({
           tree.map((node) => renderTagItem(node, 0))
         )}
       </div>
+      )}
+
+      {newTag && openNote && (
+        <Dialog isOpen={true} title="New tag" width={360} onClose={() => setNewTag(null)}>
+          <p style={{ margin: '0 0 var(--s-3) 0', fontSize: 'var(--fs-ui)', color: 'var(--tx2)' }}>
+            It will be added to “{openNote.title}”, the open note.
+          </p>
+          <input
+            autoFocus
+            type="text"
+            className="tag-adder-input"
+            style={{ width: '100%' }}
+            placeholder="Tag name"
+            aria-label="New tag name"
+            value={newTag.value}
+            onChange={(e) => setNewTag({ value: e.target.value, error: null })}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') void handleCreateTag();
+            }}
+          />
+          {newTag.error && <div className="tag-problem">{newTag.error}</div>}
+          <div style={{ display: 'flex', gap: 'var(--s-2)', justifyContent: 'flex-end', marginTop: 'var(--s-4)' }}>
+            <button type="button" className="btn" onClick={() => setNewTag(null)}>
+              Cancel
+            </button>
+            <button type="button" className="btn btn-primary" onClick={() => void handleCreateTag()}>
+              Add
+            </button>
+          </div>
+        </Dialog>
+      )}
 
       {/* Context Menu on Right Click */}
       {contextMenu && (
@@ -362,6 +509,11 @@ export const TagTree: React.FC<TagTreeProps> = ({
               id: 'merge-tag',
               label: 'Merge tag into...',
               onClick: () => handleStartMerge(contextMenu.node)
+            },
+            {
+              id: 'delete-tag',
+              label: 'Delete tag…',
+              onClick: () => handleStartDelete(contextMenu.node)
             }
           ]}
           onClose={() => setContextMenu(null)}
@@ -372,7 +524,7 @@ export const TagTree: React.FC<TagTreeProps> = ({
       {actionModal && (
         <Dialog
           isOpen={true}
-          title={actionModal.type === 'rename' ? 'Rename Tag' : 'Merge Tag'}
+          title={{ rename: 'Rename Tag', merge: 'Merge Tag', delete: 'Delete Tag' }[actionModal.type]}
           onClose={() => {
             if (!actionModal.isExecuting) setActionModal(null);
           }}
@@ -380,7 +532,7 @@ export const TagTree: React.FC<TagTreeProps> = ({
           {actionModal.isExecuting ? (
             <div style={{ padding: 'var(--s-3) 0', textAlign: 'center' }}>
               <div style={{ fontSize: 'var(--fs-base)', color: 'var(--tx)', marginBottom: 'var(--s-2)' }}>
-                {actionModal.type === 'rename' ? 'Renaming' : 'Merging'} tag #{actionModal.node.tag}...
+                {{ rename: 'Renaming', merge: 'Merging', delete: 'Removing' }[actionModal.type]} tag #{actionModal.node.tag}...
               </div>
               <div style={{ fontSize: 'var(--fs-ui)', color: 'var(--tx-sub)' }}>
                 Starting the update. It runs in the background, so you can keep working.
@@ -392,6 +544,8 @@ export const TagTree: React.FC<TagTreeProps> = ({
                 {tagActionQuestion(actionModal.type, actionModal.node.tag, actionModal.noteCount)}
               </p>
 
+              {actionModal.type !== 'delete' && (
+              <>
               <label
                 style={{
                   display: 'block',
@@ -431,6 +585,8 @@ export const TagTree: React.FC<TagTreeProps> = ({
                   boxSizing: 'border-box'
                 }}
               />
+              </>
+              )}
 
               {actionModal.error && (
                 <div
@@ -462,7 +618,7 @@ export const TagTree: React.FC<TagTreeProps> = ({
                     fontWeight: 'var(--fw-bold)'
                   }}
                 >
-                  {actionModal.type === 'rename' ? 'Rename' : 'Merge'}
+                  {{ rename: 'Rename', merge: 'Merge', delete: 'Delete' }[actionModal.type]}
                 </button>
               </div>
             </div>

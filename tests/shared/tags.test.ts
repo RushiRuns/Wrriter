@@ -108,18 +108,15 @@ describe('Tags domain model (src/shared/domain/tags.ts)', () => {
     expect(merged).toEqual(['Office', 'Office/Projects/Alpha', 'Ideas']);
   });
 
-  it('keeps #word in body text as plain text and only indexes tags from frontmatter tags: key', () => {
+  it('indexes a #word typed in the text along with the frontmatter tags', () => {
     const markdown = `---
 tags: [VerifiedTag]
 ---
 # Note with #InlineWord
 
-Here is a paragraph with #hashtag and #anotherWord that should remain plain body text.
+Here is a paragraph with #hashtag, #verifiedtag again and issue #12.
 `;
     const result = lightIndexNote('notes/demo.md', markdown);
-    expect(result.tags).toEqual(['VerifiedTag']);
-    expect(result.tags).not.toContain('InlineWord');
-    expect(result.tags).not.toContain('hashtag');
-    expect(result.tags).not.toContain('anotherWord');
+    expect(result.tags).toEqual(['VerifiedTag', 'InlineWord', 'hashtag']);
   });
 });

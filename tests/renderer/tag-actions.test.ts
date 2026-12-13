@@ -14,10 +14,10 @@ const read = (p: string) => readFileSync(join(__dirname, '../../src', p), 'utf-8
 describe('The confirmation question', () => {
   it('names the exact number of notes', () => {
     expect(tagActionQuestion('rename', 'work', 12)).toBe(
-      'Rename #work across 12 notes? Only the tags key will be updated.'
+      'Rename #work across 12 notes? Tags typed in the notes change too.'
     );
     expect(tagActionQuestion('merge', 'work', 12)).toBe(
-      'Merge #work across 12 notes into another tag? Only the tags key will be updated.'
+      'Merge #work across 12 notes into another tag? Tags typed in the notes change too.'
     );
   });
 
@@ -30,9 +30,9 @@ describe('The confirmation question', () => {
   });
 
   it('asks without a number while the count is still being worked out', () => {
-    expect(tagActionQuestion('rename', 'work', null)).toBe('Rename #work? Only the tags key will be updated.');
+    expect(tagActionQuestion('rename', 'work', null)).toBe('Rename #work? Tags typed in the notes change too.');
     expect(tagActionQuestion('merge', 'work', null)).toBe(
-      'Merge #work into another tag? Only the tags key will be updated.'
+      'Merge #work into another tag? Tags typed in the notes change too.'
     );
   });
 });

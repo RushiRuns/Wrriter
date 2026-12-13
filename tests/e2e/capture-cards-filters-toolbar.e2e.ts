@@ -145,7 +145,7 @@ test('65: the tag "a_b" lists only its own notes', async () => {
   });
   await expect.poll(async () => (await shown(page)).length, { timeout: 30_000 }).toBe(3);
   await page.getByRole('button', { name: /^Tags/ }).or(page.getByTitle('Tags')).first().click();
-  await page.locator('.fr').filter({ has: page.locator('.nm', { hasText: /^#a_b$/ }) }).click();
+  await page.locator('.fr').filter({ has: page.locator('.nm', { hasText: /^a_b$/ }) }).click();
   await expect.poll(() => shown(page), { timeout: 15_000 }).toEqual(['child.md', 'mine.md']);
 
   await page.getByTitle('Search (Ctrl+Shift+F)').or(page.getByRole('button', { name: /^Search/ })).first().click();

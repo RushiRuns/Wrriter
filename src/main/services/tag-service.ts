@@ -6,7 +6,9 @@ import { IndexClient } from './index-client';
 import { VaultReader } from './vault-reader';
 import { SafeWriter } from './safe-writer';
 import { parseFrontmatter, updateFrontmatter } from '../../shared/domain/frontmatter';
-import { renameTagInList, rollUpTagCounts, cleanTag, isValidTag, normalizeTag, type TagCountItem } from '../../shared/domain/tags';
+import { rollUpTagCounts, cleanTag, isValidTag, tagEquals, type TagCountItem } from '../../shared/domain/tags';
+import { noteTags, isUnderTag } from '../../shared/domain/inline-tags';
+import { planTagDelete, planTagRename } from '../../shared/domain/job-plans';
 import type { IndexTagCount } from '../../shared/ipc/contracts';
 
 export interface TagServiceOptions {
@@ -38,13 +40,17 @@ export class TagService {
       if (!fs.existsSync(fullPath)) return null;
 
       const content = await fs.promises.readFile(fullPath, 'utf8');
-      const fm = parseFrontmatter(content);
-      if (fm.isBroken) return null; // Broken frontmatter: left untouched
+      // Broken frontmatter is left untouched
+      if (parseFrontmatter(content).isBroken) return null;
+      return planTagRename(content, { oldTag: params.oldTag, newTag: params.newTag }).newText;
+    });
+    this.jobService.registerHandler('tag.delete', async (vaultRoot, relPath, params) => {
+      const fullPath = path.join(vaultRoot, relPath);
+      if (!fs.existsSync(fullPath)) return null;
 
-      const updatedTags = renameTagInList(fm.tags, params.oldTag, params.newTag);
-      // updateFrontmatter modifies ONLY the tags key, keeping every other key, comment, and body byte-for-byte
-      const newContent = updateFrontmatter(content, { tags: updatedTags });
-      return newContent;
+      const content = await fs.promises.readFile(fullPath, 'utf8');
+      if (parseFrontmatter(content).isBroken) return null;
+      return planTagDelete(content, { tag: params.tag }).newText;
     });
   }
 
@@ -74,10 +80,7 @@ export class TagService {
       const noteRes = await this.vaultReader.read(vaultRoot, note.path);
       if (!noteRes.ok) continue;
 
-      const fm = parseFrontmatter(noteRes.value.text);
-      if (!fm.hasFrontmatter || fm.isBroken || fm.tags.length === 0) continue;
-
-      for (const rawTag of fm.tags) rows.push({ note: note.path, tag: rawTag });
+      for (const tag of noteTags(noteRes.value.text)) rows.push({ note: note.path, tag });
     }
 
     return ok(rollUpTagCounts(rows));
@@ -111,22 +114,13 @@ export class TagService {
     const scanRes = await this.vaultReader.listNotes(vaultRoot, { previews: false });
     if (!scanRes.ok) return [];
 
-    const normTarget = normalizeTag(tag);
     const matchedPaths: string[] = [];
 
     for (const note of scanRes.value) {
       const noteRes = await this.vaultReader.read(vaultRoot, note.path);
       if (!noteRes.ok) continue;
 
-      const fm = parseFrontmatter(noteRes.value.text);
-      if (!fm.hasFrontmatter || fm.isBroken) continue;
-
-      const hasTag = fm.tags.some((t) => {
-        const norm = normalizeTag(t);
-        return norm === normTarget || norm.startsWith(`${normTarget}/`);
-      });
-
-      if (hasTag) {
+      if (noteTags(noteRes.value.text).some((t) => isUnderTag(t, tag))) {
         matchedPaths.push(note.path);
       }
     }
@@ -138,7 +132,7 @@ export class TagService {
    * Renames or merges a tag across all notes in the vault.
    * Runs as a persistent job through JobService (resumable, no cancel button), in the background:
    * the result is returned once the job is saved, with the number of notes it will change.
-   * Touches ONLY the tags frontmatter key.
+   * Changes only the tags frontmatter key and the tags typed in the text.
    */
   async renameTag(
     vaultId: string,
@@ -153,7 +147,46 @@ export class TagService {
       return err({ kind: 'validation', field: 'tag', reason: 'Invalid tag name' });
     }
 
-    const files = await this.getNotePathsWithTag(vaultRoot, cleanOld);
+    return this.rewriteTagged(vaultId, vaultRoot, cleanOld, 'tag.rename', { oldTag: cleanOld, newTag: cleanNew });
+  }
+
+  /** Takes a tag, and the tags inside it, off every note. The notes and their words stay. */
+  async deleteTag(vaultId: string, vaultRoot: string, tag: string): Promise<Result<{ jobId: string; affectedCount: number }>> {
+    const clean = cleanTag(tag);
+    if (!isValidTag(clean)) return err({ kind: 'validation', field: 'tag', reason: 'Invalid tag name' });
+    return this.rewriteTagged(vaultId, vaultRoot, clean, 'tag.delete', { tag: clean });
+  }
+
+  /** Adds a tag to the properties of one note. A note that already has it is left as it is. */
+  async addToNote(vaultRoot: string, relPath: string, tag: string): Promise<Result<{ added: boolean }>> {
+    const clean = cleanTag(tag);
+    if (!isValidTag(clean)) return err({ kind: 'validation', field: 'tag', reason: 'Invalid tag name' });
+
+    const noteRes = await this.vaultReader.read(vaultRoot, relPath);
+    if (!noteRes.ok) return noteRes;
+    const text = noteRes.value.text;
+    const fm = parseFrontmatter(text);
+    if (fm.isBroken) {
+      return err({ kind: 'validation', field: 'path', reason: 'Fix the broken frontmatter at the top of the note before adding tags' });
+    }
+    if (noteTags(text).some((t) => tagEquals(t, clean))) return ok({ added: false });
+
+    const written = await this.safeWriter.write(vaultRoot, relPath, updateFrontmatter(text, { tags: [...fm.tags, clean] }));
+    if (!written.ok) return written;
+    if (this.indexClient) await this.indexClient.notesBatchChanged([relPath]);
+    this.onNotesRewritten?.([relPath]);
+    return ok({ added: true });
+  }
+
+  /** Runs a background job over the notes that have `tag`, then tells the index and the windows */
+  private async rewriteTagged(
+    vaultId: string,
+    vaultRoot: string,
+    tag: string,
+    jobType: 'tag.rename' | 'tag.delete',
+    params: Record<string, string>
+  ): Promise<Result<{ jobId: string; affectedCount: number }>> {
+    const files = await this.getNotePathsWithTag(vaultRoot, tag);
     if (files.length === 0) {
       return ok({ jobId: '', affectedCount: 0 });
     }
@@ -164,9 +197,9 @@ export class TagService {
     const jobRes = await this.jobService.submitJob(
       vaultId,
       vaultRoot,
-      'tag.rename',
+      jobType,
       files,
-      { oldTag: cleanOld, newTag: cleanNew },
+      params,
       undefined,
       true,
       // The index is told only once the notes are rewritten. Job writes go through SafeWriter,
@@ -178,7 +211,7 @@ export class TagService {
         try {
           this.onNotesRewritten?.([...files]);
         } catch (e) {
-          console.warn('[tag rename] could not tell the windows about the rewritten notes:', e);
+          console.warn('[tags] could not tell the windows about the rewritten notes:', e);
         }
       }
     );

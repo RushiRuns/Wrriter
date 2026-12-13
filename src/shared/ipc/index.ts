@@ -127,6 +127,8 @@ export interface WrriterApi {
   readonly tag: {
     rename(args: import('./contracts').TagRenameArgs): Promise<Result<import('./contracts').TagRenameResult>>;
     countNotes(args: import('./contracts').TagCountNotesArgs): Promise<Result<import('./contracts').TagCountNotesResult>>;
+    delete(args: import('./contracts').TagDeleteArgs): Promise<Result<import('./contracts').TagRenameResult>>;
+    addToNote(args: import('./contracts').TagAddArgs): Promise<Result<import('./contracts').TagAddResult>>;
   };
   readonly capture: {
     openQuickCapture(): Promise<Result<void>>;

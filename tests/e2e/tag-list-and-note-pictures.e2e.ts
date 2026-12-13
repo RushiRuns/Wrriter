@@ -37,7 +37,7 @@ const TAGGED = {
 
 async function showTag(page: Page, tag: string): Promise<void> {
   await page.getByRole('button', { name: /^Tags/ }).or(page.getByTitle('Tags')).first().click();
-  await page.locator('.fr').filter({ has: page.locator('.nm', { hasText: new RegExp(`^#${tag}$`) }) }).click();
+  await page.locator('.fr').filter({ has: page.locator('.nm', { hasText: new RegExp(`^${tag}$`) }) }).click();
 }
 
 test("a tag's list leaves out the open note that does not have the tag", async () => {

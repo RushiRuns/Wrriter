@@ -1,6 +1,6 @@
 import { parseFrontmatter, stripBom } from '../domain/frontmatter';
 import { extractNotePreviewAndImage, extractTitleFromBody, noteTitle } from '../domain/titles';
-import { cleanTag, isValidTag, normalizeTag } from '../domain/tags';
+import { noteTags } from '../domain/inline-tags';
 import { extractWikilinksWithLines } from '../domain/wikilinks';
 import { extractImageAttachments } from '../domain/attachments';
 
@@ -103,21 +103,8 @@ export function lightIndexNote(relPath: string, text: string): LightIndexResult 
   const fm = parseFrontmatter(text);
   const hasValidFrontmatter = fm.hasFrontmatter && !fm.isBroken;
 
-  // Tags: not case sensitive, first spelling preserved, deduplicated
-  const tags: string[] = [];
-  const seenTagNormalized = new Set<string>();
-  if (hasValidFrontmatter && fm.tags.length > 0) {
-    for (const rawTag of fm.tags) {
-      const cleaned = cleanTag(rawTag);
-      if (cleaned && isValidTag(cleaned)) {
-        const norm = normalizeTag(cleaned);
-        if (!seenTagNormalized.has(norm)) {
-          seenTagNormalized.add(norm);
-          tags.push(cleaned);
-        }
-      }
-    }
-  }
+  // Tags: those in the properties block and those typed in the text
+  const tags = noteTags(text);
 
   const status = hasValidFrontmatter ? fm.status : null;
   const created = hasValidFrontmatter ? fm.created : null;

@@ -130,7 +130,9 @@ const api: WrriterApi = {
   },
   tag: {
     rename: (args) => invoke('tag.rename', args),
-    countNotes: (args) => invoke('tag.countNotes', args)
+    countNotes: (args) => invoke('tag.countNotes', args),
+    delete: (args) => invoke('tag.delete', args),
+    addToNote: (args) => invoke('tag.addToNote', args)
   },
   capture: {
     openQuickCapture: () => invoke('capture.openQuickCapture', {}),

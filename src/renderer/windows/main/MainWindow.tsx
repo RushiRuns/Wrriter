@@ -8,7 +8,6 @@ import {
   MoreDotsIcon,
   SortIcon,
   PinIcon,
-  ChevronRightIcon,
   SettingsIcon,
   MoveToFolderIcon,
   FolderClosedIcon,
@@ -18,8 +17,10 @@ import {
   DuplicateIcon,
   PopOutIcon,
   ArrowUpIcon,
-  ArrowDownIcon
+  ArrowDownIcon,
+  HashIcon
 } from '../../components/icons';
+import { tagColorClass } from '../../editor/tag-color';
 import { Dialog } from '../../components/Dialog';
 import { FirstRunScreen } from '../../components/FirstRunScreen';
 import { VaultMenu } from '../../components/VaultMenu';
@@ -2106,7 +2107,6 @@ export const MainWindow: React.FC = () => {
   // Compute folder title in notes pane header
   const getFolderHeaderName = () => {
     if (activeTile === 'tags') {
-      if (selectedTag) return `#${selectedTag}`;
       return 'All Tags';
     }
     if (activeTile === 'search') {
@@ -2167,22 +2167,7 @@ export const MainWindow: React.FC = () => {
           <div className="sep" />
 
           {/* Lower Pane: Tag Tree or Folder Tree based on active tile */}
-          {activeTile === 'tags' ? (
-            <TagTree
-              tagsWithCounts={tagsWithCounts}
-              selectedTag={selectedTag}
-              onSelectTag={(tag) => {
-                setSelectedTag(tag);
-                selectedTagRef.current = tag;
-                void refreshNotes(null, sortBy, tag);
-              }}
-              onRefresh={async () => {
-                await refreshTags();
-                await refreshNotes(null, sortBy, selectedTagRef.current);
-              }}
-              onNotice={(msg) => setNoticeMessage(msg)}
-            />
-          ) : (
+          {activeTile !== 'tags' && (
             <FolderTree
               onNotice={(msg) => setNoticeMessage(msg)}
               folders={folders}
@@ -2201,6 +2186,33 @@ export const MainWindow: React.FC = () => {
               onImportNotes={(folder) => void handleImportNotes('files', folder)}
             />
           )}
+
+          {/* Always here, so that renaming from a note's tag works from any view */}
+          <TagTree
+            hidden={activeTile !== 'tags'}
+            openNote={
+              selectedNotePath
+                ? {
+                    path: selectedNotePath,
+                    title:
+                      notes.find((n) => n.path === selectedNotePath)?.title ??
+                      selectedNotePath.slice(selectedNotePath.lastIndexOf('/') + 1).replace(/\.md$/i, '')
+                  }
+                : null
+            }
+            tagsWithCounts={tagsWithCounts}
+            selectedTag={selectedTag}
+            onSelectTag={(tag) => {
+              setSelectedTag(tag);
+              selectedTagRef.current = tag;
+              if (activeTile === 'tags') void refreshNotes(null, sortBy, tag);
+            }}
+            onRefresh={async () => {
+              await refreshTags();
+              if (activeTile === 'tags') await refreshNotes(null, sortBy, selectedTagRef.current);
+            }}
+            onNotice={(msg) => setNoticeMessage(msg)}
+          />
 
           {/* Bottom Vault Button, Settings Gear and Popup Menu */}
           <div className="vaults" style={{ position: 'relative' }}>
@@ -2290,27 +2302,30 @@ export const MainWindow: React.FC = () => {
             borderBottom: '1px solid var(--div)'
           }}
         >
-          {/* Pane toggle icon (chevron left when open, right when shut) */}
-          <button
-            type="button"
-            className="ib pnl"
-            onClick={() => setSidebarOpen((open) => !open)}
-            title="Toggle first pane"
-            aria-expanded={sidebarOpen}
-            style={{ width: 28, height: 28, cursor: 'pointer', background: 'none', border: 'none' }}
-          >
-            <ChevronRightIcon
-              style={{
-                transform: sidebarOpen ? 'rotate(180deg)' : 'rotate(0deg)',
-                transition: 'transform var(--t-base) var(--ease-move)'
-              }}
-            />
-          </button>
-
           {/* Folder Name */}
-          <span className="lname" style={{ flex: 1 }}>
-            {getFolderHeaderName()}
-          </span>
+          {activeTile === 'tags' && selectedTag ? (
+            <>
+              <span className={`lname tagname ${tagColorClass(selectedTag)}`} style={{ flex: 1, minWidth: 0 }}>
+                <HashIcon />
+                <span>{selectedTag}</span>
+              </span>
+              <button
+                type="button"
+                className="show-all"
+                onClick={() => {
+                  setSelectedTag(null);
+                  selectedTagRef.current = null;
+                  void refreshNotes(null, sortBy, null);
+                }}
+              >
+                Show all
+              </button>
+            </>
+          ) : (
+            <span className="lname" style={{ flex: 1 }}>
+              {getFolderHeaderName()}
+            </span>
+          )}
 
           {/* Sort Icon (shown only if Show sort icon is toggled on) */}
           {showSortIcon && (

@@ -89,6 +89,13 @@ export const TagItemIcon: React.FC<IconProps> = ({ className = 'ic sm', style })
   </svg>
 );
 
+// The "#" beside a tag: heavier and square ended, unlike the other icons
+export const HashIcon: React.FC<IconProps> = ({ className = 'ic', style }) => (
+  <svg className={`${className} hash`} style={style} viewBox="0 0 24 24" aria-hidden="true">
+    <path d="M10 3L7.5 21M17.5 3L15 21M4 8.5h17M3 15.5h17" />
+  </svg>
+);
+
 // 11. Search tile
 export const SearchTileIcon: React.FC<IconProps> = ({ className = 'ic xl', style }) => (
   <svg className={className} style={style} viewBox="0 0 24 24" aria-hidden="true">

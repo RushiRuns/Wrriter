@@ -751,6 +751,16 @@ export class WindowService {
         ? this.tagService.renameTag(this.activeVault.id, this.activeVault.path, args.oldTag, args.newTag)
         : err({ kind: 'vaultUnavailable' })
     );
+    this.ipcRouter.register('tag.delete', async (args) =>
+      this.activeVault
+        ? this.tagService.deleteTag(this.activeVault.id, this.activeVault.path, args.tag)
+        : err({ kind: 'vaultUnavailable' })
+    );
+    this.ipcRouter.register('tag.addToNote', async (args) =>
+      this.activeVault
+        ? this.tagService.addToNote(this.activeVault.path, args.path, args.tag)
+        : err({ kind: 'vaultUnavailable' })
+    );
     this.ipcRouter.register('tag.countNotes', async (args) =>
       this.activeVault
         ? ok({ count: await this.tagService.getNotesCountForTag(this.activeVault.path, args.tag) })

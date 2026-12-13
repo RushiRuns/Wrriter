@@ -81,7 +81,7 @@ test('a parent tag shows the number of different notes under it, with or without
   const { page } = t;
   await page.getByTitle('Tags').click();
 
-  const count = (name: string) => page.locator('.fr', { hasText: `#${name}` }).first().locator('.ct');
+  const count = (name: string) => page.locator('.fr', { hasText: name }).first().locator('.ct');
   await expect(count('work')).toHaveText('3', { timeout: 20_000 }); // n1, n2, n3: the note with two tags once
   await expect(count('proj')).toHaveText('2'); // a parent with no notes of its own
 });

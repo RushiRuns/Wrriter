@@ -40,7 +40,7 @@ Every store has a scope. The scope decides who writes it and whether it travels 
 | `.wrriter` files | 1 (nothing written yet) | Read older versions, upgrade on the next write. Never overwrite a file from a newer version |
 | App data files (`vaults.json`, `settings.json`, `window-state.json`, `capture-window-state.json`, `first-paint/<vault>.json`) | 1 | Same. The version is read on every load; MIGRATIONS in `src/main/store/app-data-store.ts` holds one step per version (none yet, as version 1 is the first) |
 | Pending jobs list | 1 | Same. A list from an older version is finished, never dropped |
-| Search index | 6 | A change bumps the version. The old index is deleted and rebuilt. No migrations. Version 4: markdown links to notes, `[text](Note.md)`, are stored with the links. Version 5: the full-text row of a note has the row number of the note, so rewriting a note does not read the whole full-text table Version 6: a renamed note is stored under its file name (`INDEX_SCHEMA_VERSION` in `src/workers/index/db.ts` is the number; a test keeps this table and the code in step) |
+| Search index | 7 | A change bumps the version. The old index is deleted and rebuilt. No migrations. Version 4: markdown links to notes, `[text](Note.md)`, are stored with the links. Version 5: the full-text row of a note has the row number of the note, so rewriting a note does not read the whole full-text table Version 6: a renamed note is stored under its file name. Version 7: tags typed in the text are stored with the tags of the `tags` key (`INDEX_SCHEMA_VERSION` in `src/workers/index/db.ts` is the number; a test keeps this table and the code in step) |
 | Encrypted note file (Version 2) | 1 | Written down in `docs/encrypted-format.md`. Readers keep every old version |
 
 Note files have no Wrriter version. They are the user's markdown.
@@ -129,7 +129,7 @@ The block between two `---` lines at the very top of the file. A note with no pr
 - Modified is the file's modified time. It is never stored in a note.
 
 **Tags**
-- Come only from the `tags` key. A `#word` typed in the text is plain text, not a tag.
+- A note's tags are those in the `tags` key and those typed in its text as `#word`. A typed tag starts a line or follows a space or `(` and has at least one letter, so `#1`, headings and web addresses are not tags; code, comments, formulas and links are left alone. The word stays in the text. Removing a typed tag drops its `#` and keeps the word. The phone app reads them the same way.
 - No spaces. Letters, numbers, hyphens, underscores and slashes. A slash nests: `work/project`.
 - Not case sensitive. `Work` and `work` are one tag. The first spelling used is shown.
 - A tag's colour (one of five) is Open (UI hand-off decision 3). The recommendation stores nothing.

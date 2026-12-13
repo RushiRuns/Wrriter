@@ -177,3 +177,5 @@
 [2026-12-13] - The app is "Wrriter" again (trial over; first start copies the trial settings across), has the Daylight icon, and shows pins that arrive from another device. (APPROVED by Krishna: name, icon) - Install it and uninstall wrriter123.
 
 [2026-12-13] - Long web addresses wrap; a click on blank space places the caret; block handles show only under the pointer; empty lines survive reopening; saved state and word count are hidden unless turned on in Settings. (APPROVED by Krishna) - None.
+
+[2026-12-13] - Tags typed as #word in a note's text are tags. They are added as they are finished, shown under the title with a "+" once there is one, removed or changed from there, and added, renamed, merged and deleted from the tag list. - New stored meaning: a note's tags are its `tags` key and its typed words (shared/domain/inline-tags.ts, mirrored by the Android app), index version 7; new IPC tag.delete and tag.addToNote; new job tag.delete; SCHEMA.md changed. (APPROVED by Krishna) - follow-up: words already written as #word, hex colours such as #fff included, now count as tags.

@@ -92,11 +92,14 @@ import type { AppError } from '../../shared/result';
 import { encodeUtf8 } from '../../shared/markdown/save';
 import { formatCreatedDate } from '../../shared/domain/frontmatter';
 import { parseTagsInput, tagEquals } from '../../shared/domain/tags';
+import { uniqueTags } from '../../shared/domain/inline-tags';
+import { hashString } from './tag-color';
+export { hashString };
 import { createMissingLinkDecorator } from './link-targets';
 import { planTabOpen, moveToIndex } from './tab-navigation';
 import { WikilinkSuggestExtension, closeWikilinkSuggest, type WikilinkSuggestState } from './extensions/wikilink-suggest';
 import { extractTitleFromDoc } from './note-title';
-import { PropertiesLineExtension, propertiesLinePluginKey } from './extensions/properties-line';
+import { PropertiesLineExtension, propertiesLinePluginKey, typedTagRanges } from './extensions/properties-line';
 import { Dialog } from '../components/Dialog';
 import type { BacklinkRecord } from '../../shared/ipc/contracts';
 import {
@@ -122,15 +125,6 @@ export function formatNoteDate(d: Date | number): string {
   const hours = String(date.getHours()).padStart(2, '0');
   const minutes = String(date.getMinutes()).padStart(2, '0');
   return `${day} ${month} ${year} at ${hours}:${minutes}`;
-}
-
-export function hashString(str: string): number {
-  let hash = 0;
-  for (let i = 0; i < str.length; i++) {
-    hash = (hash << 5) - hash + str.charCodeAt(i);
-    hash |= 0;
-  }
-  return Math.abs(hash);
 }
 
 export interface FindBarState {
@@ -429,9 +423,8 @@ export const EditorHost: React.FC<EditorHostProps> = ({
   const [activeTags, setActiveTags] = useState<readonly string[]>([]);
   const [activeStatus, setActiveStatus] = useState<string | null>(null);
 
-  // Properties dialog states (Add tag and Set status)
-  const [isAddTagOpen, setIsAddTagOpen] = useState(false);
-  const [newTagInput, setNewTagInput] = useState('');
+  // Properties: the menu of a tag under the title, and the status dialog
+  const [tagMenu, setTagMenu] = useState<{ tag: string; x: number; y: number } | null>(null);
   const [isSetStatusOpen, setIsSetStatusOpen] = useState(false);
   const [newStatusInput, setNewStatusInput] = useState('');
   const [suggestedStatuses, setSuggestedStatuses] = useState<readonly string[]>([]);
@@ -1021,10 +1014,24 @@ export const EditorHost: React.FC<EditorHostProps> = ({
   checkRenameOnLeaveRef.current = checkRenameOnLeave;
 
   // Properties Line actions (Add tag, Set status)
-  const handleOpenAddTag = useCallback(() => {
-    setNewTagInput('');
-    setIsAddTagOpen(true);
+  const showAdder = useCallback((adding: { replacing: string | null } | null) => {
+    const view = editorRef.current?.view;
+    if (view) view.dispatch(view.state.tr.setMeta(propertiesLinePluginKey, { adding }));
   }, []);
+
+  /** The note on screen, when its properties can be changed */
+  const tagTab = useCallback(() => {
+    const activeTab = tabsRef.current.get(activePathRef.current ?? '');
+    if (activeTab?.isBrokenFrontmatter) {
+      onNoticeRef.current?.('Fix the broken frontmatter at the top of the note before changing tags');
+      return undefined;
+    }
+    return activeTab;
+  }, []);
+
+  const handleOpenAddTag = useCallback(() => {
+    if (tagTab()) showAdder({ replacing: null });
+  }, [showAdder, tagTab]);
 
   const handleOpenSetStatus = useCallback(async () => {
     const activeTab = tabsRef.current.get(activePathRef.current ?? '');
@@ -1038,54 +1045,84 @@ export const EditorHost: React.FC<EditorHostProps> = ({
     setIsSetStatusOpen(true);
   }, []);
 
-  const handleConfirmAddTag = useCallback(() => {
-    const activeTab = tabsRef.current.get(activePathRef.current ?? '');
-    if (!activeTab || activeTab.isBrokenFrontmatter) {
-      setIsAddTagOpen(false);
-      if (activeTab) onNoticeRef.current?.('Fix the broken frontmatter at the top of the note before adding tags');
-      return;
-    }
-
-    const raw = newTagInput.trim();
-    if (!raw) {
-      setIsAddTagOpen(false);
-      return;
-    }
-
-    // A space while adding a tag starts the next one (M3 Tags specification)
-    const parts = parseTagsInput(raw);
-
-    const currentTags = [...(activeTab.tags || [])];
-    let changed = false;
-
-    for (const tag of parts) {
-      // Tags are case-insensitive with the first spelling shown (M3 Tags specification)
-      if (!currentTags.some((existing) => tagEquals(existing, tag))) {
-        currentTags.push(tag);
-        changed = true;
+  /**
+   * Changes a note's tags, both those in its properties and those typed in its text.
+   * `retype` gets a typed tag and returns how it should now read, or null to leave it.
+   */
+  const applyTags = useCallback(
+    (
+      tab: TabSession,
+      listed: readonly string[],
+      retype: (tag: string) => string | null,
+      adding: { replacing: string | null } | null
+    ) => {
+      const editor = editorRef.current;
+      if (!editor) return;
+      const tr = editor.state.tr;
+      // From the end, so earlier places stay right
+      for (const found of typedTagRanges(editor.state.doc).reverse()) {
+        const next = retype(found.tag);
+        if (next !== null) tr.insertText(next, found.from, found.to);
       }
-    }
-
-    if (changed) {
-      activeTab.tags = currentTags;
-      setActiveTags(currentTags);
-      if (!activeTab.created) {
-        activeTab.created = formatCreatedDate();
+      const listChanged =
+        listed.length !== (tab.tags ?? []).length || listed.some((tag, i) => tag !== tab.tags?.[i]);
+      if (listChanged) {
+        tab.tags = [...listed];
+        setActiveTags(listed);
+        if (!tab.created) tab.created = formatCreatedDate();
       }
-      activeTab.isDirty = true;
-      if (editorRef.current) {
-        editorRef.current.view.dispatch(
-          editorRef.current.state.tr.setMeta(propertiesLinePluginKey, {
-            tags: currentTags,
-            status: activeTab.status || null
-          })
-        );
+      editor.view.dispatch(tr.setMeta(propertiesLinePluginKey, { tags: tab.tags ?? [], adding }));
+      tab.editorState = editor.state;
+      if (listChanged || tr.docChanged) {
+        tab.isDirty = true;
+        void saveTabSession(tab);
       }
-      void saveTabSession(activeTab);
-    }
+    },
+    [saveTabSession]
+  );
 
-    setIsAddTagOpen(false);
-  }, [newTagInput, saveTabSession]);
+  const handleAddTag = useCallback(
+    (value: string, keepOpen: boolean, replacing: string | null) => {
+      const tab = tagTab();
+      const editor = editorRef.current;
+      if (!tab || !editor) return;
+      // A space while adding a tag starts the next one (M3 Tags specification)
+      const parts = parseTagsInput(value);
+      const adding = keepOpen ? { replacing: null } : null;
+
+      if (replacing) {
+        const next = parts[0];
+        if (!next || next === replacing) return showAdder(null);
+        const listed = uniqueTags((tab.tags ?? []).map((t) => (tagEquals(t, replacing) ? next : t)));
+        applyTags(tab, listed, (t) => (tagEquals(t, replacing) ? `#${next}` : null), null);
+        return;
+      }
+
+      const typed = propertiesLinePluginKey.getState(editor.state)?.typed ?? [];
+      const listed = [...(tab.tags ?? [])];
+      for (const tag of parts) {
+        // Tags are case-insensitive with the first spelling shown (M3 Tags specification)
+        if (![...listed, ...typed].some((existing) => tagEquals(existing, tag))) listed.push(tag);
+      }
+      applyTags(tab, listed, () => null, adding);
+    },
+    [applyTags, showAdder, tagTab]
+  );
+
+  // Takes a tag off the note on screen. A typed one keeps its word, without the "#".
+  const handleRemoveTag = useCallback(
+    (tag: string) => {
+      const tab = tagTab();
+      if (!tab) return;
+      const listed = (tab.tags ?? []).filter((t) => !tagEquals(t, tag));
+      applyTags(tab, listed, (t) => (tagEquals(t, tag) ? t : null), null);
+    },
+    [applyTags, tagTab]
+  );
+
+  // The editor is made once, so it reaches the current handlers through these
+  const tagActionsRef = useRef({ add: handleAddTag, remove: handleRemoveTag, open: handleOpenAddTag, close: showAdder });
+  tagActionsRef.current = { add: handleAddTag, remove: handleRemoveTag, open: handleOpenAddTag, close: showAdder };
 
   const handleConfirmSetStatus = useCallback(
     (chosenStatus?: string) => {
@@ -1314,7 +1351,15 @@ export const EditorHost: React.FC<EditorHostProps> = ({
         }),
         PropertiesLineExtension.configure({
           onStatusClick: () => void handleOpenSetStatus(),
-          onAddTagClick: () => handleOpenAddTag()
+          onAddTagClick: () => tagActionsRef.current.open(),
+          onAddTag: (value, keepOpen, replacing) => tagActionsRef.current.add(value, keepOpen, replacing),
+          onRemoveTag: (tag) => tagActionsRef.current.remove(tag),
+          onCloseAdder: () => tagActionsRef.current.close(null),
+          onTagMenu: (tag, x, y) => setTagMenu({ tag, x, y }),
+          suggestTags: async () => {
+            const res = await window.wrriter?.index?.getTags?.();
+            return res?.ok ? res.value : [];
+          }
         }),
         Extension.create({
           name: 'history',
@@ -2983,55 +3028,36 @@ export const EditorHost: React.FC<EditorHostProps> = ({
           charCount={charCount}
         />
       )}
-      {/* Add Tag Dialog */}
-      <Dialog
-        isOpen={isAddTagOpen}
-        onClose={() => setIsAddTagOpen(false)}
-        title="Add tag"
-        width={360}
-      >
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            handleConfirmAddTag();
-          }}
-          style={{ display: 'flex', flexDirection: 'column', gap: 'var(--s-3)' }}
-        >
-          <input
-            autoFocus
-            type="text"
-            className="find-input"
-            style={{
-              width: '100%',
-              height: 'var(--wc-d)',
-              padding: '0 var(--s-2)',
-              borderRadius: 'var(--r-s)',
-              border: '1px solid var(--line)',
-              background: 'var(--bg)',
-              color: 'var(--tx)'
-            }}
-            placeholder="Tag name (e.g. project, work/plan)"
-            value={newTagInput}
-            onChange={(e) => setNewTagInput(e.target.value)}
-          />
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 'var(--s-2)', marginTop: 'var(--s-2)' }}>
-            <button
-              type="button"
-              className="fb"
-              onClick={() => setIsAddTagOpen(false)}
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              className="fb"
-              style={{ background: 'var(--accent)', color: 'var(--accent-fg)' }}
-            >
-              Add tag
-            </button>
-          </div>
-        </form>
-      </Dialog>
+      {/* Right-click menu of a tag under the title */}
+      {tagMenu && (
+        <ContextMenu
+          menuId="note-tag-menu"
+          isOpen={true}
+          x={tagMenu.x}
+          y={tagMenu.y}
+          items={[
+            {
+              id: 'tag-change-here',
+              label: 'Change in this note',
+              onClick: () => {
+                if (tagTab()) showAdder({ replacing: tagMenu.tag });
+              }
+            },
+            {
+              id: 'tag-rename-everywhere',
+              label: 'Rename everywhere…',
+              onClick: () =>
+                window.dispatchEvent(new CustomEvent('wrriter:rename-tag', { detail: { tag: tagMenu.tag } }))
+            },
+            {
+              id: 'tag-remove-here',
+              label: 'Remove from this note',
+              onClick: () => handleRemoveTag(tagMenu.tag)
+            }
+          ]}
+          onClose={() => setTagMenu(null)}
+        />
+      )}
 
       {/* Set Status Dialog */}
       <Dialog

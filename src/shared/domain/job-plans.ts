@@ -3,6 +3,7 @@
  * Pure domain functions calculating what changes across notes.
  */
 
+import { isUnderTag, renamedTag, rewriteInlineTags } from './inline-tags';
 import { parseWikilinkContent, formatWikilink, isUnknownWikilink } from './wikilinks';
 import { rewriteFolderPrefix, normalizeSlashes } from './image-paths';
 import { rewriteLinkAddresses, type LinkMove, type PathExists } from './link-moves';
@@ -137,6 +138,10 @@ export interface NoteMoveJobParams {
 export interface TagRenameJobParams {
   readonly oldTag: string;
   readonly newTag: string;
+}
+
+export interface TagDeleteJobParams {
+  readonly tag: string;
 }
 
 /**
@@ -312,7 +317,7 @@ export function planNoteMoveLinks(
 }
 
 /**
- * Rewrites tags in note frontmatter for tag.rename jobs.
+ * Rewrites a note for tag.rename jobs: the tags in its properties block and those typed in its text.
  */
 export function planTagRename(
   text: string,
@@ -323,10 +328,29 @@ export function planTagRename(
     return { changed: false, newText: text };
   }
 
-  const updatedTags = renameTagInList(fm.tags, params.oldTag, params.newTag);
-  const newText = updateFrontmatter(text, { tags: updatedTags });
-  return {
-    changed: newText !== text,
-    newText
-  };
+  // Only the tags key and the typed tags change; every other byte stays
+  const listed = fm.tags.some((t) => isUnderTag(t, params.oldTag))
+    ? updateFrontmatter(text, { tags: renameTagInList(fm.tags, params.oldTag, params.newTag) })
+    : text;
+  const newText = rewriteInlineTags(listed, (t) => renamedTag(t, params.oldTag, params.newTag));
+  return { changed: newText !== text, newText };
+}
+
+/**
+ * Takes a tag, and the tags inside it, off a note for tag.delete jobs. A typed tag keeps its word.
+ */
+export function planTagDelete(
+  text: string,
+  params: TagDeleteJobParams
+): { changed: boolean; newText: string } {
+  const fm = parseFrontmatter(text);
+  if (fm.isBroken) {
+    return { changed: false, newText: text };
+  }
+
+  const listed = fm.tags.some((t) => isUnderTag(t, params.tag))
+    ? updateFrontmatter(text, { tags: fm.tags.filter((t) => !isUnderTag(t, params.tag)) })
+    : text;
+  const newText = rewriteInlineTags(listed, (t) => (isUnderTag(t, params.tag) ? null : t));
+  return { changed: newText !== text, newText };
 }

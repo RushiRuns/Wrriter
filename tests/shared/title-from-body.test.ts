@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  extractTitleFromBody,
+  extractTitleFromBody, noteTitle,
   extractNotePreviewAndImage,
   isSeparatorLine
 } from '../../src/shared/domain/titles';
@@ -50,12 +50,12 @@ describe('index and preview agree on the title line', () => {
 
   it('gives a note with a properties block the title from its body (bug 25)', () => {
     const md = '---\ntags: [a]\n---\n# Real title\n\nBody';
-    expect(lightIndexNote('Notes/x.md', md).title).toBe('Real title');
+    expect(lightIndexNote('Notes/Real title.md', md).title).toBe('Real title');
   });
 
   it('gives a note that starts with a separator the title of its next line', () => {
-    expect(lightIndexNote('Notes/x.md', '---\nReal title\n').title).not.toBe('---');
-    expect(lightIndexNote('Notes/x.md', '***\nReal title\nmore').title).toBe('Real title');
+    expect(lightIndexNote('Notes/Real title.md', '---\nReal title\n').title).not.toBe('---');
+    expect(lightIndexNote('Notes/Real title.md', '***\nReal title\nmore').title).toBe('Real title');
   });
 });
 
@@ -65,5 +65,17 @@ describe('isSeparatorLine', () => {
     expect(isSeparatorLine('*****')).toBe(true);
     expect(isSeparatorLine('--')).toBe(false);
     expect(isSeparatorLine('--- a')).toBe(false);
+  });
+});
+
+describe('the name a note is shown under', () => {
+  it('is the first line while the file is named after it', () => {
+    expect(noteTitle('Plan: today?', 'Work/Plan today.md')).toBe('Plan: today?');
+    expect(noteTitle('Groceries', 'Groceries 2.md')).toBe('Groceries');
+  });
+
+  it('is the file name of a note that was renamed, or has no first line', () => {
+    expect(noteTitle('Openings, sorted by experience', 'Career/Openings.md')).toBe('Openings');
+    expect(noteTitle('', 'Untitled 2.md')).toBe('Untitled 2');
   });
 });

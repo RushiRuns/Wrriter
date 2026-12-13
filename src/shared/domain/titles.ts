@@ -117,6 +117,28 @@ export function formatDefaultTitle(existingTitles: readonly string[]): string {
   return `Untitled ${counter}`;
 }
 
+/**
+ * Whether the file is named after this title (case-insensitive). A number added to avoid a clash
+ * counts as a match (SCHEMA.md, Title).
+ */
+export function fileFollowsTitle(fileName: string, title: string): boolean {
+  const base = fileName.replace(/\.md$/i, '').toLowerCase();
+  const sanitized = sanitizeFileName(title).toLowerCase();
+  if (base === sanitized) return true;
+  const suffix = base.startsWith(`${sanitized} `) ? base.slice(sanitized.length + 1) : '';
+  return /^[1-9]\d*$/.test(suffix) && suffix !== '1';
+}
+
+/**
+ * The name a note is shown under. Its first line, while the file is named after it (the line can
+ * hold characters a file name cannot). Otherwise the file name: the note was renamed.
+ */
+export function noteTitle(firstLine: string, pathOrName: string): string {
+  const base = pathOrName.slice(pathOrName.lastIndexOf('/') + 1).replace(/\.md$/i, '');
+  if (!firstLine) return base;
+  return fileFollowsTitle(base, firstLine) ? firstLine : base;
+}
+
 export interface TitleRenameCheckParams {
   readonly initialFileName: string;
   readonly initialTitle: string;
@@ -146,11 +168,8 @@ export function shouldRenameFileOnLeave(params: TitleRenameCheckParams): boolean
   const initialBase = params.initialFileName.replace(/\.md$/i, '').toLowerCase();
   const sanitizedInitial = sanitizeFileName(params.initialTitle).toLowerCase();
 
-  // Names must have matched when opened (case-insensitive). A number added to avoid a clash
-  // counts as a match (SCHEMA.md, Title).
-  const suffix = initialBase.startsWith(`${sanitizedInitial} `) ? initialBase.slice(sanitizedInitial.length + 1) : '';
-  const isNumbered = /^[1-9]\d*$/.test(suffix) && suffix !== '1';
-  if (initialBase !== sanitizedInitial && !isNumbered) {
+  // Names must have matched when opened
+  if (!fileFollowsTitle(params.initialFileName, params.initialTitle)) {
     return false;
   }
 

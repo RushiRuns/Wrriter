@@ -58,7 +58,7 @@ describe('5: the properties of a note that changed on disk are not undone by the
   });
 
   it('reads the fields, and treats frontmatter that cannot be read as text', () => {
-    expect(readNoteFields(OUTSIDE, 'x')).toMatchObject({ title: 'Plan', tags: ['newtag'], status: 'done' });
+    expect(readNoteFields(OUTSIDE, 'x')).toMatchObject({ title: 'x', heading: 'Plan', tags: ['newtag'], status: 'done' });
     const broken = readNoteFields('---\ntags: [a\n---\nText\n', 'x');
     expect(broken).toMatchObject({ isBrokenFrontmatter: true, tags: [], frontmatterRaw: '' });
   });

@@ -66,12 +66,12 @@ test('58: typing while the first save of a quick note is running makes one note,
 // ---------------------------------------------------------------- 61: card titles
 
 test('61: a heading changed outside to "Untitled ideas" shows on the card', async () => {
-  const page = await start({ notes: { 'Plan.md': '# Plan\n\nbody\n', 'other.md': '# other\n' } });
+  const page = await start({ notes: { 'Untitled ideas.md': '# Plan\n\nbody\n', 'other.md': '# other\n' } });
   await row(page, 'other.md').click();
-  await expect(row(page, 'Plan.md').locator('.rtx')).toContainText('Plan');
+  await expect(row(page, 'Untitled ideas.md').locator('.rtx')).toContainText('Untitled ideas');
   await page.waitForTimeout(1500);
-  fs.writeFileSync(at('Plan.md'), '# Untitled ideas\n\nbody\n');
-  await expect(row(page, 'Plan.md')).toContainText('Untitled ideas', { timeout: 15_000 });
+  fs.writeFileSync(at('Untitled ideas.md'), '# Untitled ideas?\n\nbody\n');
+  await expect(row(page, 'Untitled ideas.md')).toContainText('Untitled ideas?', { timeout: 15_000 });
 });
 
 test("61: a new note's card never falls back to Untitled once it has its title", async () => {

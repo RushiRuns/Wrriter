@@ -4,10 +4,13 @@
  * ever written back.
  */
 import { parseFrontmatter } from '../../shared/domain/frontmatter';
-import { extractTitleFromBody } from '../../shared/domain/titles';
+import { extractTitleFromBody, noteTitle } from '../../shared/domain/titles';
 
 export interface NoteFields {
+  /** The name the tab and the list show */
   title: string;
+  /** The first line, which a change of renames the file when the two matched */
+  heading: string;
   tags: readonly string[];
   status: string | null;
   created: string | null;
@@ -21,12 +24,15 @@ export function readNoteFields(rawText: string, fallbackTitle: string): NoteFiel
   const fm = parseFrontmatter(rawText);
   // The title is the first line of the note itself, not of the properties block above it
   // (an opening --- that is never closed is not a properties block: all of it is text)
-  const title = extractTitleFromBody(fm.isUnclosed ? rawText : fm.body) || fallbackTitle;
+  const firstLine = extractTitleFromBody(fm.isUnclosed ? rawText : fm.body);
+  const heading = firstLine || fallbackTitle;
+  const title = noteTitle(firstLine, fallbackTitle);
   if (fm.isBroken) {
-    return { title, tags: [], status: null, created: null, isBrokenFrontmatter: true, frontmatterRaw: '' };
+    return { title, heading, tags: [], status: null, created: null, isBrokenFrontmatter: true, frontmatterRaw: '' };
   }
   return {
     title,
+    heading,
     tags: fm.tags,
     status: fm.status,
     created: fm.created,
@@ -56,13 +62,13 @@ const sameList = (a: readonly string[], b: readonly string[]): boolean =>
 export function mergeOutsideProperties(
   tab: PropertiesOfTab,
   outsideText: string
-): Omit<NoteFields, 'title'> | null {
+): Omit<NoteFields, 'title' | 'heading'> | null {
   if (tab.lastSavedText === undefined || tab.isBrokenFrontmatter) return null;
   const before = parseFrontmatter(tab.lastSavedText);
   const after = parseFrontmatter(outsideText);
   if (before.isBroken || after.isBroken || before.isUnclosed || after.isUnclosed) return null;
   if (before.body !== after.body) return null;
   if (!sameList(tab.tags ?? [], before.tags) || (tab.status ?? null) !== before.status) return null;
-  const { title: _title, ...fields } = readNoteFields(outsideText, '');
+  const { title: _title, heading: _heading, ...fields } = readNoteFields(outsideText, '');
   return { ...fields, created: fields.created ?? tab.created ?? null };
 }

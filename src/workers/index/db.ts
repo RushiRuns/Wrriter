@@ -11,7 +11,7 @@ import { cleanTag, isValidTag, splitTagSegments, type RolledUpTagCount } from '.
 // index, which read the whole table for every note written: indexing a vault took time that grew with
 // the square of the number of notes (minutes for 50,000).
 // An index saved by an older version is deleted and rebuilt, so notes already in a vault get the new layout.
-export const INDEX_SCHEMA_VERSION = '5';
+export const INDEX_SCHEMA_VERSION = '6';
 
 export interface NoteRecord {
   readonly path: string;

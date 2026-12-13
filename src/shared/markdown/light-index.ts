@@ -1,5 +1,5 @@
 import { parseFrontmatter, stripBom } from '../domain/frontmatter';
-import { extractNotePreviewAndImage, extractTitleFromBody } from '../domain/titles';
+import { extractNotePreviewAndImage, extractTitleFromBody, noteTitle } from '../domain/titles';
 import { cleanTag, isValidTag, normalizeTag } from '../domain/tags';
 import { extractWikilinksWithLines } from '../domain/wikilinks';
 import { extractImageAttachments } from '../domain/attachments';
@@ -126,8 +126,8 @@ export function lightIndexNote(relPath: string, text: string): LightIndexResult 
   // one, or whose opening --- is never closed, is all body text (the editor reads it the same way).
   const body = fm.isUnclosed || !fm.hasFrontmatter ? stripBom(text) : fm.body;
 
-  // 2. Title: the same rule the editor uses (separators and lone images passed over, markers removed)
-  const title = extractTitleFromBody(body) || fallbackTitle;
+  // 2. Title: the first line as the editor reads it, or the file name of a note renamed since
+  const title = noteTitle(extractTitleFromBody(body), fallbackTitle);
 
   // 3. Preview and cover image
   const previewInfo = extractNotePreviewAndImage(body);

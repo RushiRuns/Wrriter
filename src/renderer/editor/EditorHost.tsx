@@ -101,7 +101,9 @@ import type { BacklinkRecord } from '../../shared/ipc/contracts';
 import {
   shouldRenameFileOnLeave,
   deriveFileNameFromTitle,
-  extractNotePreviewAndImage
+  extractNotePreviewAndImage,
+  fileFollowsTitle,
+  noteTitle
 } from '../../shared/domain/titles';
 
 /** Links that open on a click: to a note, or to the web */
@@ -1488,7 +1490,13 @@ export const EditorHost: React.FC<EditorHostProps> = ({
           tab.editVersion = (tab.editVersion ?? 0) + 1;
 
           // Live title update
-          const currentTitle = extractTitleFromDoc(currentEditor.state.doc) || (isQuickCapture ? 'Quick note' : tab.title);
+          const firstLine = extractTitleFromDoc(currentEditor.state.doc);
+          // A note renamed by hand is shown under its file name, whatever its first line says
+          const currentTitle = isQuickCapture
+            ? firstLine || 'Quick note'
+            : fileFollowsTitle(tab.initialFileName, tab.initialTitle)
+              ? firstLine || tab.title
+              : noteTitle(firstLine, tab.initialFileName);
           if (currentTitle !== tab.title) {
             tab.title = currentTitle;
             flushSync(() => {
@@ -1769,6 +1777,7 @@ export const EditorHost: React.FC<EditorHostProps> = ({
         const fileName = activeNotePath.split('/').pop() ?? activeNotePath;
         const initialBase = fileName.replace(/\.md$/i, '');
         let title = initialBase;
+        let heading = initialBase;
         let tags: readonly string[] = [];
         let status: string | null = null;
         let created: string | null = null;
@@ -1784,7 +1793,10 @@ export const EditorHost: React.FC<EditorHostProps> = ({
             const mtime = res.value.modified || Date.now();
             dateLine = formatNoteDate(mtime);
 
-            ({ title, tags, status, created, isBrokenFrontmatter, frontmatterRaw } = readNoteFields(rawText, initialBase));
+            ({ title, heading, tags, status, created, isBrokenFrontmatter, frontmatterRaw } = readNoteFields(
+              rawText,
+              initialBase
+            ));
             if (isBrokenFrontmatter) {
               onNoticeRef.current?.('Broken frontmatter: shown as text and kept as it is unless you edit it');
             }
@@ -1808,7 +1820,7 @@ export const EditorHost: React.FC<EditorHostProps> = ({
           originalBytes,
           lastSavedText: rawText,
           initialFileName: fileName,
-          initialTitle: title,
+          initialTitle: heading,
           tags,
           status,
           created,
@@ -1984,11 +1996,12 @@ export const EditorHost: React.FC<EditorHostProps> = ({
           if (fields.isBrokenFrontmatter && !tab.isBrokenFrontmatter) {
             onNoticeRef.current?.('Broken frontmatter: shown as text and kept as it is unless you edit it');
           }
-          const retitled = fields.title !== tab.title;
-          Object.assign(tab, fields);
+          const { heading, ...read } = fields;
+          const retitled = read.title !== tab.title || heading !== tab.initialTitle;
+          Object.assign(tab, read);
           if (retitled) {
             // As if the note had just been opened: the new title is not a reason to rename the file
-            tab.initialTitle = fields.title;
+            tab.initialTitle = heading;
             if (tab.path === shownPathRef.current) onTitleChangeRef.current?.(fields.title);
             notifyTabs();
           }
@@ -2662,7 +2675,11 @@ export const EditorHost: React.FC<EditorHostProps> = ({
         if (!tab) continue;
         tab.path = next;
         // A note renamed by hand keeps the name it was given: it is not renamed back to its title
-        if (move.kind === 'note') tab.initialFileName = next.slice(next.lastIndexOf('/') + 1);
+        if (move.kind === 'note') {
+          tab.initialFileName = next.slice(next.lastIndexOf('/') + 1);
+          tab.title = noteTitle(tab.initialTitle, next);
+          if (path === shownPathRef.current) onTitleChangeRef.current?.(tab.title);
+        }
       }
       tabsRef.current = rekeyTabMap(tabsRef.current, renames);
       const shown = shownPathRef.current;

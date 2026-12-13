@@ -17,14 +17,14 @@ describe('a UTF-8 byte order mark in front of the properties (bug 17)', () => {
   });
 
   it('gives the list the real title, tags and preview', () => {
-    const res = lightIndexNote('n.md', note);
+    const res = lightIndexNote('Heading.md', note);
     expect(res.title).toBe('Heading');
     expect(res.tags).toEqual(['keep']);
     expect(res.preview).toBe('Body text');
   });
 
   it('gives a BOM note without properties a title with no BOM character in it', () => {
-    expect(lightIndexNote('n.md', `${BOM}Plain title\nmore`).title).toBe('Plain title');
+    expect(lightIndexNote('Plain title.md', `${BOM}Plain title\nmore`).title).toBe('Plain title');
   });
 
   it('keeps the BOM and adds no second properties block when updating', () => {
@@ -60,7 +60,7 @@ describe('an opening --- that is never closed (bug 60)', () => {
   });
 
   it('is ordinary body text for the list: title, preview and links', () => {
-    const res = lightIndexNote('n.md', `${note}See [[Other]]\n`);
+    const res = lightIndexNote('Hello world.md', `${note}See [[Other]]\n`);
     expect(res.title).toBe('Hello world');
     expect(res.preview).toBe('Second paragraph');
     expect(res.wikilinks).toEqual(['Other']);
@@ -73,7 +73,7 @@ describe('an opening --- that is never closed (bug 60)', () => {
   it('does not change a closed properties block', () => {
     const closed = '---\ntags: [a]\n---\n# Title\n\nBody\n';
     expect(parseFrontmatter(closed).isUnclosed).toBe(false);
-    const res = lightIndexNote('n.md', closed);
+    const res = lightIndexNote('Title.md', closed);
     expect(res.title).toBe('Title');
     expect(res.tags).toEqual(['a']);
   });

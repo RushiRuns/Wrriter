@@ -52,11 +52,11 @@ describe('Indexer (src/workers/index/indexer.ts)', () => {
     expect(titles.size()).toBe(3);
 
     const alpha = db.getNote('Work/Alpha.md');
-    expect(alpha?.title).toBe('Alpha Project');
+    expect(alpha?.title).toBe('Alpha');
     expect(alpha?.preview).toBe('Notes for alpha');
 
     const budget = db.getNote('Personal/Budget.md');
-    expect(budget?.title).toBe('Monthly Budget');
+    expect(budget?.title).toBe('Budget');
     expect(budget?.preview).toBe('Preview of budget');
 
     // Folder counts
@@ -114,7 +114,7 @@ describe('Indexer (src/workers/index/indexer.ts)', () => {
     expect(summary.deleted).toBe(1);
 
     expect(db.totalNotes()).toBe(2);
-    expect(db.getNote('Work/Alpha.md')?.title).toBe('Alpha Project Renamed');
+    expect(db.getNote('Work/Alpha.md')?.preview).toBe('Updated preview content');
     expect(db.getNote('RootNote.md')).toBeNull();
 
     db.close();
@@ -137,8 +137,8 @@ describe('Indexer (src/workers/index/indexer.ts)', () => {
     // Wait for debounced flush
     await new Promise((r) => setTimeout(r, 150));
 
-    expect(db.getNote('Work/Alpha.md')?.title).toBe('Alpha Live Synced');
-    expect(db.getNote('Personal/Budget.md')?.title).toBe('Budget Live Synced');
+    expect(db.getNote('Work/Alpha.md')?.preview).toBe('Body');
+    expect(db.getNote('Personal/Budget.md')?.preview).toBe('Body');
 
     db.close();
   });

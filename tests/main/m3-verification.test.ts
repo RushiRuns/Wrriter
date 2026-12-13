@@ -398,7 +398,7 @@ End of note ${i}.
       expect(titles.size()).toBe(20);
 
       const first = db.getNote('synced/Note_0.md');
-      expect(first?.title).toBe('Synced Note 0');
+      expect(first?.title).toBe('Note_0');
     } finally {
       db.close();
     }

@@ -77,13 +77,13 @@ describe('IndexClient Integration (src/main/services/index-client.ts)', () => {
       expect(notesRes.value.length).toBe(2);
       const roadmap = notesRes.value.find((n) => n.path === 'Work/Roadmap.md');
       expect(roadmap).toBeDefined();
-      expect(roadmap?.title).toBe('Product Roadmap');
+      expect(roadmap?.title).toBe('Roadmap');
       expect(roadmap?.preview).toBe('Q4 deliverables and launch schedule.');
       expect(roadmap?.cover_path).toBe('attachments/banner.png');
 
       const goals = notesRes.value.find((n) => n.path === 'Life/Goals.md');
       expect(goals).toBeDefined();
-      expect(goals?.title).toBe('Life Goals');
+      expect(goals?.title).toBe('Goals');
       expect(goals?.created).toBe('2026-10-01');
     }
 
@@ -104,8 +104,8 @@ describe('IndexClient Integration (src/main/services/index-client.ts)', () => {
     expect(titlesRes.ok).toBe(true);
     if (titlesRes.ok) {
       expect(titlesRes.value.length).toBe(2);
-      expect(titlesRes.value.map((t) => t.title)).toContain('Product Roadmap');
-      expect(titlesRes.value.map((t) => t.title)).toContain('Life Goals');
+      expect(titlesRes.value.map((t) => t.title)).toContain('Roadmap');
+      expect(titlesRes.value.map((t) => t.title)).toContain('Goals');
     }
 
     // 4b. Query unique statuses and tags for suggestions (M3 Properties)
@@ -127,7 +127,7 @@ describe('IndexClient Integration (src/main/services/index-client.ts)', () => {
     if (searchRes.ok) {
       expect(searchRes.value.length).toBe(1);
       expect(searchRes.value[0]?.path).toBe('Work/Roadmap.md');
-      expect(searchRes.value[0]?.title).toBe('Product Roadmap');
+      expect(searchRes.value[0]?.title).toBe('Roadmap');
     }
 
     // 5b. Query Backlinks
@@ -149,7 +149,7 @@ describe('IndexClient Integration (src/main/services/index-client.ts)', () => {
     const updatedNotes = await client.getNotes();
     if (updatedNotes.ok) {
       const roadmap = updatedNotes.value.find((n) => n.path === 'Work/Roadmap.md');
-      expect(roadmap?.title).toBe('Product Roadmap Updated');
+      expect(roadmap?.title).toBe('Roadmap');
     }
 
     // 7. Test note deletion

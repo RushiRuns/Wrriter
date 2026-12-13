@@ -40,7 +40,7 @@ Every store has a scope. The scope decides who writes it and whether it travels 
 | `.wrriter` files | 1 (nothing written yet) | Read older versions, upgrade on the next write. Never overwrite a file from a newer version |
 | App data files (`vaults.json`, `settings.json`, `window-state.json`, `capture-window-state.json`, `first-paint/<vault>.json`) | 1 | Same. The version is read on every load; MIGRATIONS in `src/main/store/app-data-store.ts` holds one step per version (none yet, as version 1 is the first) |
 | Pending jobs list | 1 | Same. A list from an older version is finished, never dropped |
-| Search index | 5 | A change bumps the version. The old index is deleted and rebuilt. No migrations. Version 4: markdown links to notes, `[text](Note.md)`, are stored with the links. Version 5: the full-text row of a note has the row number of the note, so rewriting a note does not read the whole full-text table (`INDEX_SCHEMA_VERSION` in `src/workers/index/db.ts` is the number; a test keeps this table and the code in step) |
+| Search index | 6 | A change bumps the version. The old index is deleted and rebuilt. No migrations. Version 4: markdown links to notes, `[text](Note.md)`, are stored with the links. Version 5: the full-text row of a note has the row number of the note, so rewriting a note does not read the whole full-text table Version 6: a renamed note is stored under its file name (`INDEX_SCHEMA_VERSION` in `src/workers/index/db.ts` is the number; a test keeps this table and the code in step) |
 | Encrypted note file (Version 2) | 1 | Written down in `docs/encrypted-format.md`. Readers keep every old version |
 
 Note files have no Wrriter version. They are the user's markdown.
@@ -97,7 +97,7 @@ File names marked `.json` are proposals (see Status).
 - Antigravity tests the Windows path length limit with long titles and deep folders.
 
 **Title**
-- The title is the first line with any heading marks removed.
+- The title is the first line with any heading marks removed. A note whose file name no longer matches that line (renamed by hand, or from another app or device) is shown under its file name; the line stays as it is.
 - An empty first line gives `Untitled`, then `Untitled 2` and so on.
 - The file follows the first line only if the file name matched the title when the note was opened. A number added to avoid a clash counts as a match. A note renamed by hand, or a note from another app whose name differs from its first line, keeps its name until renamed by hand.
 - The file is renamed when the note is left (switching notes, closing the tab or window, quitting), never while typing.

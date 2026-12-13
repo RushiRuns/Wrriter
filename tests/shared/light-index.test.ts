@@ -18,7 +18,7 @@ Check out [[Architecture]] and [[Ideas|Great Ideas]] as well as [[Work/Meeting#D
 Also embed ![[logo.png]] should not count as note wikilink.
 `;
 
-    const res = lightIndexNote('Work/Launch.md', markdown);
+    const res = lightIndexNote('Work/Launch Strategy.md', markdown);
 
     expect(res.title).toBe('Launch Strategy');
     expect(res.folder).toBe('Work');
@@ -42,7 +42,7 @@ Also embed ![[logo.png]] should not count as note wikilink.
 Just some text without any heading.
 Link to [[Daily Notes]].
 `;
-    const res = lightIndexNote('Notes/Untitled.md', markdown);
+    const res = lightIndexNote('Notes/Just some text without any heading.md', markdown);
     expect(res.title).toBe('Just some text without any heading.');
     expect(res.folder).toBe('Notes');
     expect(res.tags).toEqual([]);
@@ -60,7 +60,7 @@ status: wip
 # Note with Broken Frontmatter
 Content here.
 `;
-    const res = lightIndexNote('broken.md', markdown);
+    const res = lightIndexNote('Note with Broken Frontmatter.md', markdown);
     expect(res.hasFrontmatter).toBe(true);
     // Broken frontmatter treated as having empty tags and status per SCHEMA.md
     expect(res.tags).toEqual([]);

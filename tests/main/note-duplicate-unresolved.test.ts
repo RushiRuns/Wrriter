@@ -73,7 +73,8 @@ describe('Note duplication, deleted note links, and index rebuild', () => {
       if (!res.ok) return;
 
       expect(res.value.path).toBe('Project 2.md');
-      expect(res.value.title).toBe('Project Alpha');
+      // The file is not named after the first line, so its name is the title
+      expect(res.value.title).toBe('Project 2');
 
       const dupDiskContent = await fs.promises.readFile(path.join(tmpVault, 'Project 2.md'), 'utf8');
       const parsed = parseFrontmatter(dupDiskContent);
@@ -287,7 +288,7 @@ See [[TargetNote]] and [Target Note](TargetNote.md) for background.
       expect(tags).toContain('research');
 
       const noteA = rebuiltDb.getNote('NoteA.md');
-      expect(noteA?.title).toBe('Note Alpha');
+      expect(noteA?.title).toBe('NoteA');
       expect(noteA?.status).toBe('done');
 
       rebuiltDb.close();

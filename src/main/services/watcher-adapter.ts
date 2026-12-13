@@ -39,6 +39,8 @@ function canBeFolder(e: WatcherEvent): boolean {
 export interface WatcherCallbacks {
   onEvents: (events: WatcherEvent[]) => void;
   onRescanNeeded: () => void;
+  /** .wrriter/pins.json was written by something else, such as a sync from another device */
+  onPinsChanged?: () => void;
 }
 
 export interface FileSnapshot {
@@ -87,7 +89,6 @@ export class WatcherAdapter {
             '**/.obsidian/**',
             '**/.stfolder/**',
             '**/.stversions/**',
-            '**/.wrriter/**',
             '**/*.tmp'
           ]
         }
@@ -121,6 +122,13 @@ export class WatcherAdapter {
 
       // Skip Wrriter's own recent writes (ARCHITECTURE.md rule 20)
       if (this.safeWriter.isRecentlyWritten(ev.path)) continue;
+
+      // Of Wrriter's own folder only the pins are of interest; the rest is never a note or folder
+      const slashed = relPath.replace(/\\/g, '/').toLowerCase();
+      if (slashed === '.wrriter' || slashed.startsWith('.wrriter/')) {
+        if (slashed === '.wrriter/pins.json') this.callbacks.onPinsChanged?.();
+        continue;
+      }
 
       this.eventBatch.push({
         type: ev.type,

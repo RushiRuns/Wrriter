@@ -85,6 +85,7 @@ export const FAKE_SETTINGS: AppSettingsContract = {
   motion: 'follow-windows',
   noteMargin: 24,
   tableOverflow: 'scroll',
+  showNoteInfo: false,
   keepRunningInBackground: true,
   startWithWindows: false,
   captureHotkey: 'Ctrl+Alt+N',

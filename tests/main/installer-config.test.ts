@@ -11,7 +11,7 @@ describe('M5 Finish: Installer and Repository Configuration', () => {
     const content = fs.readFileSync(configPath, 'utf8');
 
     it('defines the appId, and takes the name from package.json (Open Item 18)', () => {
-      expect(content).toMatch(/^appId: app\.wrriter123$/m);
+      expect(content).toMatch(/^appId: app\.wrriter$/m);
       expect(content).not.toMatch(/^productName:/m);
     });
 

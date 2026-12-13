@@ -178,34 +178,33 @@ describe('Handles reach list items and blocks inside callouts and quotes', () =>
     expect(getHandleTargets(d).filter((t) => t.kind === 'grip')).toHaveLength(1);
   });
 
-  it('draws a grip only for the list item holding the caret, none for the list or the other items', () => {
+  it('draws a grip only for the list item under the pointer, none for the list or the other items', () => {
     const d = doc(ul(li('one'), li('two', ul(li('two-a'))), li('three')));
-    const { keys } = handles(d, startOf(d, 'two') + 1);
+    const { keys } = handles(d, startOf(d, 'one') + 1, itemPos(d, 'two'));
     expect(keys).toEqual([`grip-${itemPos(d, 'two')}`]);
   });
 
-  it('draws the grip of the item under the pointer as well', () => {
+  it('draws no grip for the line with the caret while the pointer is elsewhere', () => {
     const d = doc(ul(li('one'), li('two'), li('three')));
-    const { keys } = handles(d, startOf(d, 'two') + 1, itemPos(d, 'one'));
-    expect(keys.sort()).toEqual([`grip-${itemPos(d, 'one')}`, `grip-${itemPos(d, 'two')}`].sort());
+    expect(handles(d, startOf(d, 'two') + 1).keys).toEqual([]);
   });
 
-  it('inside a callout: its margin strip and the grip of the block holding the caret', () => {
+  it('inside a callout: its margin strip and the grip of the block under the pointer', () => {
     const d = doc(callout([p('first'), p('second')]));
-    const { keys } = handles(d, startOf(d, 'first') + 1);
+    const { keys } = handles(d, 1, startOf(d, 'first') - 1);
     expect(keys).toContain('comargin-0');
     expect(keys.filter((k) => k.startsWith('grip-'))).toEqual([`grip-${startOf(d, 'first') - 1}`]);
   });
 
-  it('inside a quote: the quote\'s own grip and the grip of the block holding the caret', () => {
+  it('inside a quote: the quote\'s own grip and the grip of the block under the pointer', () => {
     const d = doc(quote([p('q1'), p('q2')]));
-    const { keys } = handles(d, startOf(d, 'q2') + 1);
+    const { keys } = handles(d, 1, startOf(d, 'q2') - 1);
     expect(keys.filter((k) => k.startsWith('grip-')).sort()).toEqual(['grip-0', `grip-${startOf(d, 'q2') - 1}`].sort());
   });
 
   it('a heading gets only its fold arrow, never a grip', () => {
     const d = doc(h('Title'), p('text'));
-    const { keys } = handles(d, startOf(d, 'Title') + 1);
+    const { keys } = handles(d, 1, 0);
     expect(keys).toEqual(['hfold-0-o']);
   });
 

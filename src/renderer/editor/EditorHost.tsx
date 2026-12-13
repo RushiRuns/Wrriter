@@ -75,6 +75,7 @@ import { ContextMenu } from '../components/menu/ContextMenu';
 import { TabStrip } from '../components/TabStrip';
 import { PopOutIcon } from '../components/icons';
 import { markdownToTipTapDoc, tipTapDocToMarkdown } from './markdown-converter';
+import { placeCaretNear } from './click-empty-space';
 import { buildEditorMarkdown, planEditorSave } from './note-save';
 import {
   SaveRetryScheduler,
@@ -271,6 +272,8 @@ export interface TabSession {
 export interface EditorHostProps {
   activeNotePath: string | null;
   noteMargin?: number;
+  /** Saved state and word count in the tab strip (Settings) */
+  showNoteInfo?: boolean;
   availableNotes?: readonly { path: string; title: string; modified: number }[];
   onTitleChange?: (newTitle: string) => void;
   onNotice?: (message: string) => void;
@@ -298,6 +301,7 @@ export interface EditorHostProps {
 export const EditorHost: React.FC<EditorHostProps> = ({
   activeNotePath,
   noteMargin = 24,
+  showNoteInfo = false,
   availableNotes,
   onTitleChange,
   onNotice,
@@ -2796,6 +2800,17 @@ export const EditorHost: React.FC<EditorHostProps> = ({
       <div
         ref={scrollRef}
         className="edscroll"
+        onMouseDownCapture={(e) => {
+          const view = editorRef.current?.view;
+          const scroller = e.currentTarget;
+          if (!view || e.button !== 0 || e.shiftKey) return;
+          // A press on the scrollbar scrolls
+          if (e.target === scroller && (e.nativeEvent.offsetX >= scroller.clientWidth || e.nativeEvent.offsetY >= scroller.clientHeight)) return;
+          if (placeCaretNear(view, scroller, e.nativeEvent)) {
+            e.preventDefault();
+            e.stopPropagation();
+          }
+        }}
         style={{
           flex: 1,
           overflowY: 'auto',
@@ -2955,6 +2970,7 @@ export const EditorHost: React.FC<EditorHostProps> = ({
       {/* 32px TabStrip along the bottom of the editor pane */}
       {!hideTabStrip && (
         <TabStrip
+          showNoteInfo={showNoteInfo}
           tabs={tabsList.map((t) => ({ path: t.path, title: t.title }))}
           activeTabPath={activeTabPath}
           onSelectTab={handleSelectTab}

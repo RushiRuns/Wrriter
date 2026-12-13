@@ -57,6 +57,7 @@ export interface AppSettings {
   noteMargin: number; // 16 to 96, default 24
   /** A table wider than the note: 'scroll' scrolls that table sideways; 'narrow' squeezes it to fit */
   tableOverflow: 'scroll' | 'narrow';
+  showNoteInfo: boolean;
   keepRunningInBackground: boolean;
   startWithWindows: boolean;
   captureHotkey: string;
@@ -81,6 +82,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   motion: 'follow-windows',
   noteMargin: 24,
   tableOverflow: 'scroll',
+  showNoteInfo: false,
   keepRunningInBackground: true,
   startWithWindows: false,
   captureHotkey: 'Ctrl+Alt+N',

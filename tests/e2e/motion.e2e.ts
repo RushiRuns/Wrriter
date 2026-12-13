@@ -67,7 +67,7 @@ test('with reduced motion a tab closes at once, without fading', async () => {
 
 test('changing the alignment of an image glides it to its new place at Base', async () => {
   t = await launchApp({
-    settings: { motion: 'full' },
+    settings: { motion: 'full', showNoteInfo: true },
     notes: { 'Pic.md': '# Pic\n\n![pic|200|left](attachments/pic.png)\n\nText below.\n' }
   });
   fs.mkdirSync(path.join(t.vaultDir, 'attachments'), { recursive: true });

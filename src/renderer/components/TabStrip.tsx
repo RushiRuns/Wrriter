@@ -17,6 +17,8 @@ export interface TabStripProps {
   onContextMenu?: (e: React.MouseEvent, tabPath: string) => void;
   savedState?: 'saved' | 'saving' | 'failed';
   wordCount?: number;
+  /** Saved state and word count. A failed save is shown either way */
+  showNoteInfo?: boolean;
   charCount?: number;
 }
 
@@ -41,6 +43,7 @@ export const TabStrip: React.FC<TabStripProps> = ({
   onContextMenu,
   savedState = 'saved',
   wordCount = 0,
+  showNoteInfo = false,
   charCount = 0
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -214,6 +217,7 @@ export const TabStrip: React.FC<TabStripProps> = ({
       </div>
 
       {/* Right End: Saved status & word count with character count tooltip */}
+      {(showNoteInfo || savedState === 'failed') && (
       <div className="tstr-stats">
         <span
           className={savedState === 'failed' ? 'tstr-saved tstr-saved-failed' : 'tstr-saved'}
@@ -227,6 +231,7 @@ export const TabStrip: React.FC<TabStripProps> = ({
           </span>
         </Tooltip>
       </div>
+      )}
     </div>
   );
 };

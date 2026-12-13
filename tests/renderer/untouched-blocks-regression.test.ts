@@ -23,7 +23,7 @@ function saveAfterEdit(original: string, edit: (doc: TipTapDocJSON) => void) {
   let full = body;
   if (fm.hasFrontmatter) {
     const eol = original.includes('\r\n') ? '\r\n' : '\n';
-    full = updateFrontmatter(fm.raw, {}).trimEnd() + eol + body;
+    full = updateFrontmatter(fm.raw, {}).trimEnd() + eol + (/^\r?\n/.test(body) ? eol : '') + body;
   }
   return planSave(original, full, { canonicalize: canonicalizeMarkdownBlock });
 }
@@ -129,12 +129,18 @@ describe('editing one paragraph leaves other blocks byte-for-byte', () => {
     const added = saveAfterEdit(original, (doc) => {
       doc.content.splice(1, 0, { type: 'paragraph', content: [{ type: 'text', text: 'New' }] });
     });
-    expect(added.text).toBe('One\n\nNew\n\nTwo\n\n***\n');
+    // The empty line that was there stays, below the new block
+    expect(added.text).toBe('One\n\nNew\n\n\nTwo\n\n***\n');
 
     const removed = saveAfterEdit(original, (doc) => {
+      doc.content.splice(2, 1);
+    });
+    expect(removed.text).toBe('One\n\n\n***\n');
+
+    const emptyLineRemoved = saveAfterEdit(original, (doc) => {
       doc.content.splice(1, 1);
     });
-    expect(removed.text).toBe('One\n\n***\n');
+    expect(emptyLineRemoved.text).toBe('One\n\nTwo\n\n***\n');
   });
 
   it('is stable: planning the planned text again changes nothing', () => {

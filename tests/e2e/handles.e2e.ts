@@ -2,8 +2,8 @@ import { test, expect } from '@playwright/test';
 import { launchApp, cleanUp, type TestApp } from './app';
 
 /**
- * Block handles in the real window. They are drawn only for the block under the pointer, the block
- * holding the caret and folded headings (so big notes stay fast), and must still be there when the
+ * Block handles in the real window. They are drawn only for the block under the pointer and folded
+ * headings (so big notes stay fast), and must still be there when the
  * pointer goes for them in the margin, and still drag.
  */
 
@@ -25,25 +25,24 @@ const paragraph = (text: string) => t.page.locator('.wrriter-prosemirror p', { h
 
 test('only the block under the pointer has a grip, and it stays while the pointer goes to it', async () => {
   const { page } = t;
-  // The caret is in the first block, so that block has a grip; the others have none
-  await expect(page.locator('.grip-handle')).toHaveCount(1);
+  // No grip until the pointer is on a block, the one with the caret included
+  await expect(page.locator('.grip-handle')).toHaveCount(0);
 
   const bravo = (await paragraph('Bravo').boundingBox())!;
   await page.mouse.move(bravo.x + 30, bravo.y + bravo.height / 2);
-  await expect(page.locator('.grip-handle')).toHaveCount(2);
-  const gripAt = async (index: number) => (await page.locator('.grip-handle').nth(index).boundingBox())!;
-  const bravoGrip = (await gripAt(0)).y > bravo.y - 10 ? await gripAt(0) : await gripAt(1);
+  await expect(page.locator('.grip-handle')).toHaveCount(1);
+  const bravoGrip = (await page.locator('.grip-handle').boundingBox())!;
   expect(Math.abs(bravoGrip.y - bravo.y)).toBeLessThan(20);
 
   // The grip is in the margin: going to it must not lose it
   await page.mouse.move(bravoGrip.x + bravoGrip.width / 2, bravoGrip.y + bravoGrip.height / 2, { steps: 8 });
-  await expect(page.locator('.grip-handle')).toHaveCount(2);
-  await expect(page.locator('.grip-handle').filter({ visible: true })).toHaveCount(2);
+  await expect(page.locator('.grip-handle')).toHaveCount(1);
+  await expect(page.locator('.grip-handle').filter({ visible: true })).toHaveCount(1);
 
   // Another block: the grip moves there and Bravo's goes
   const charlie = (await paragraph('Charlie').boundingBox())!;
   await page.mouse.move(charlie.x + 30, charlie.y + charlie.height / 2);
-  await expect(page.locator('.grip-handle')).toHaveCount(2);
+  await expect(page.locator('.grip-handle')).toHaveCount(1);
   const ys = await page.locator('.grip-handle').evaluateAll((els) => els.map((e) => e.getBoundingClientRect().y));
   expect(Math.max(...ys)).toBeGreaterThan(bravoGrip.y + 10);
 });
@@ -67,11 +66,11 @@ test('the grip moves the block when it is dragged', async () => {
   expect(texts.slice(0, 3)).toEqual(['Bravo paragraph.', 'Charlie paragraph.', 'Alpha paragraph.']);
 });
 
-test('the block holding the caret has its grip without the pointer', async () => {
+test('the block holding the caret has no grip while the pointer is elsewhere', async () => {
   const { page } = t;
   await paragraph('Bravo').click();
   await page.mouse.move(5, 5); // the pointer is elsewhere
-  await expect(page.locator('.grip-handle')).toHaveCount(1);
+  await expect(page.locator('.grip-handle')).toHaveCount(0);
 });
 
 test('a folded heading keeps its arrow', async () => {
@@ -104,5 +103,5 @@ test('a click that lands in the same instant the pointer reaches a line keeps th
   // After clicks the grip still follows the pointer
   const charlie = (await paragraph('Charlie').boundingBox())!;
   await page.mouse.move(charlie.x + 30, charlie.y + charlie.height / 2);
-  await expect(page.locator('.grip-handle')).toHaveCount(2);
+  await expect(page.locator('.grip-handle')).toHaveCount(1);
 });

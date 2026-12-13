@@ -143,8 +143,8 @@ interface BlockHandlesState {
 }
 
 /**
- * Handles are drawn only for the block under the pointer and the block holding the caret (and for
- * folded headings, whose arrow stays visible). They used to be drawn for every block, which made
+ * Handles are drawn only for the block under the pointer (and for folded headings, whose arrow
+ * stays visible). They used to be drawn for every block, which made
  * twenty thousand decorations in a note of ten thousand blocks and slowed every key press and every
  * Replace all (ProseMirror looks through all of them for each block it draws). Only one handle is ever
  * visible, so nothing is lost.
@@ -191,7 +191,9 @@ export function createBlockHandlesPlugin(options?: BlockHandlesOptions): Plugin<
         if (!event || held) return;
         const rect = view.dom.getBoundingClientRect();
         const left = Math.min(Math.max(event.clientX, rect.left + 2), rect.right - 2);
-        const hit = view.posAtCoords({ left, top: event.clientY });
+        // Above or below the text there is no block under the pointer
+        const outside = event.clientY < rect.top || event.clientY > rect.bottom;
+        const hit = outside ? null : view.posAtCoords({ left, top: event.clientY });
         if (!hit) {
           setHover(null);
           return;
@@ -254,16 +256,14 @@ export function createBlockHandlesPlugin(options?: BlockHandlesOptions): Plugin<
         const pluginState = blockHandlesPluginKey.getState(state) as BlockHandlesState | undefined;
         const hoveredPos = pluginState?.hoveredPos ?? null;
         const foldedPositions = headingFoldingPluginKey.getState(state)?.foldedPositions ?? new Set<number>();
-        const caret = state.selection.from;
 
         // Nothing changed that the handles depend on: the same decorations as last time
-        const key = `${caret}|${hoveredPos}|${[...foldedPositions].join(',')}`;
+        const key = `${hoveredPos}|${[...foldedPositions].join(',')}`;
         if (state.doc === lastDoc && key === lastKey) return lastSet;
 
         const wanted = new Map<number, HandleTarget>();
         const add = (targets: HandleTarget[]) => targets.forEach((t) => wanted.set(t.pos, t));
 
-        add(getHandleTargetsAt(state.doc, caret));
         if (hoveredPos !== null) {
           add(getHandleTargetsAt(state.doc, hoveredPos));
         }

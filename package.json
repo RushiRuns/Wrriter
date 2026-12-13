@@ -1,6 +1,6 @@
 {
   "name": "wrriter",
-  "productName": "wrriter123",
+  "productName": "Wrriter",
   "version": "0.1.0",
   "description": "Wrriter - fast, offline markdown note-taking app",
   "main": "./out/main/index.js",

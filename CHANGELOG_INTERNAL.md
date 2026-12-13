@@ -173,3 +173,7 @@
 [2026-12-04] - A click that landed in the same instant the pointer reached a line was lost: the block handle redraw wrote the old cursor position back over it. The grips are now redrawn only after a click has been read (block-handles.ts). - none.
 
 [2026-12-04] - Trial name wrriter123 so the app can sit beside the older installed "wrriter": own settings folder, appId, installer names and a W icon (APPROVED by Krishna: name; temporary, docs/trial-name.md). - Switching back still needs a settings move to be written.
+
+[2026-12-13] - The app is "Wrriter" again (trial over; first start copies the trial settings across), has the Daylight icon, and shows pins that arrive from another device. (APPROVED by Krishna: name, icon) - Install it and uninstall wrriter123.
+
+[2026-12-13] - Long web addresses wrap; a click on blank space places the caret; block handles show only under the pointer; empty lines survive reopening; saved state and word count are hidden unless turned on in Settings. (APPROVED by Krishna) - None.

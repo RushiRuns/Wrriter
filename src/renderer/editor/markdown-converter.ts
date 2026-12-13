@@ -530,13 +530,26 @@ export function splitBrokenFrontmatter(doc: TipTapDocJSON): {
 /**
  * Converts a markdown string into TipTap document JSON.
  */
-export function markdownToTipTapDoc(source: string): TipTapDocJSON {
+export function markdownToTipTapDoc(source: string, keepEmptyLines = true): TipTapDocJSON {
   const blocks = blockSplitter(source);
   const content: TipTapNodeJSON[] = [];
+  // Blank lines not yet shown. One of them only separates two blocks; each one more is an empty line
+  let blank = 0;
+  let afterFrontmatter = false;
+  const addEmptyLines = (count: number) => {
+    if (!keepEmptyLines) return;
+    for (let i = 0; i < count; i++) content.push({ type: 'paragraph', content: [] });
+  };
 
   for (const block of blocks) {
     if (block.type === 'blank_lines') {
+      blank += block.raw.match(/\r\n|\r|\n/g)?.length ?? 1;
       continue;
+    }
+
+    if (block.type !== 'frontmatter') {
+      addEmptyLines(content.length > 0 || afterFrontmatter ? blank - 1 : blank);
+      blank = 0;
     }
 
     if (block.type === 'frontmatter') {
@@ -550,6 +563,7 @@ export function markdownToTipTapDoc(source: string): TipTapDocJSON {
         });
       }
       // Valid frontmatter is preserved in raw format and rendered in Properties line under title
+      afterFrontmatter = true;
       continue;
     }
 
@@ -640,7 +654,7 @@ export function markdownToTipTapDoc(source: string): TipTapDocJSON {
         // what they are. The leading line break keeps a body that starts with --- from being read
         // as the note's frontmatter.
         const bodyBlocks: TipTapNodeJSON[] = bodyText
-          ? markdownToTipTapDoc(`\n${bodyText}`).content
+          ? markdownToTipTapDoc(`\n${bodyText}`, false).content
           : [{ type: 'paragraph', content: [] }];
 
         content.push({
@@ -822,6 +836,10 @@ export function markdownToTipTapDoc(source: string): TipTapDocJSON {
     });
   }
 
+  // Blank lines at the end of the note are all empty lines
+  if (content.length > 0) addEmptyLines(blank);
+  else addEmptyLines(blank - 1);
+
   if (content.length === 0) {
     content.push({
       type: 'paragraph',
@@ -946,7 +964,7 @@ function readListLines(lines: readonly string[], column: number): TipTapNodeJSON
     const strip = isCode ? column : indentOf(line);
     const chunk = lines.slice(i, end).map((l) => dedent(l, strip));
     // The leading line break keeps a chunk that starts with --- from being read as frontmatter
-    out.push(...markdownToTipTapDoc(`\n${chunk.join('\n')}`).content);
+    out.push(...markdownToTipTapDoc(`\n${chunk.join('\n')}`, false).content);
     i = end;
   }
 
@@ -1199,7 +1217,22 @@ export function tipTapDocToMarkdown(doc: TipTapDocJSON): string {
     }
   }
 
-  return blocks.join('\n\n') + '\n';
+  return joinBlocks(blocks);
+}
+
+/** Blank line between blocks, and one more for each empty line the user left there */
+function joinBlocks(blocks: readonly string[]): string {
+  let out = '';
+  let empty = 0;
+  for (const block of blocks) {
+    if (block === '') {
+      empty++;
+      continue;
+    }
+    out += (out ? '\n\n' : '') + '\n'.repeat(empty) + block;
+    empty = 0;
+  }
+  return out ? out + '\n'.repeat(empty + 1) : '\n'.repeat(Math.max(1, empty));
 }
 
 /**

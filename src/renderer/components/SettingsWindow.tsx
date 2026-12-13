@@ -378,6 +378,26 @@ export const SettingsWindow: React.FC<SettingsWindowProps> = ({
                 </div>
               </div>
 
+              {/* Note information */}
+              <div className="wr-settings-section">
+                <div className="wr-settings-label">Note information</div>
+                <div className="wr-settings-desc">
+                  Saved state and word count at the bottom. A failed save is always shown
+                </div>
+                <div className="wr-settings-pills">
+                  {[false, true].map((show) => (
+                    <button
+                      key={String(show)}
+                      type="button"
+                      className={`wr-settings-pill ${(currentSettings.showNoteInfo === true) === show ? 'on' : ''}`}
+                      onClick={() => void onSaveSettings({ showNoteInfo: show })}
+                    >
+                      {show ? 'Show' : 'Hide'}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
               {/* Wide tables */}
               <div className="wr-settings-section">
                 <div className="wr-settings-label">Wide tables</div>

@@ -395,7 +395,15 @@ function mergeEditedText(
     return type === 'frontmatter' ? normalized === '' : normalized === '\n';
   };
 
-  let out = pair[0] === 0 ? orig.lead : normalizeLineEndings(edit.lead, lineEnding);
+  const blankLines = (gap: string): number => gap.match(/\r\n|\r|\n/g)?.length ?? 0;
+  // The editor (which gives canonicalize) shows each extra blank line as an empty line, so a gap
+  // that is now smaller was made smaller by the user
+  const fromEditor = canonicalize !== undefined;
+
+  let out =
+    pair[0] === 0 && (!fromEditor || blankLines(orig.lead) === blankLines(edit.lead))
+      ? orig.lead
+      : normalizeLineEndings(edit.lead, lineEnding);
 
   for (let j = 0; j < edit.items.length; j++) {
     const item = edit.items[j];
@@ -417,12 +425,17 @@ function mergeEditedText(
       // Blocks that were neighbours in the original keep the original gap. The editor
       // writes one blank line between every pair of blocks, so any other gap was typed.
       gap =
-        origItem && pair[j + 1] === p + 1 && isDefaultGap(item.gap, item.block.type)
+        origItem &&
+        pair[j + 1] === p + 1 &&
+        (blankLines(origItem.gap) === blankLines(item.gap) ||
+          (isDefaultGap(item.gap, item.block.type) && (!fromEditor || blankLines(origItem.gap) <= 1)))
           ? origItem.gap
           : normalizeLineEndings(item.gap, lineEnding);
     } else {
       gap =
-        origItem && p === orig.items.length - 1 && item.gap === ''
+        origItem &&
+        p === orig.items.length - 1 &&
+        (blankLines(origItem.gap) === blankLines(item.gap) || (!fromEditor && item.gap === ''))
           ? origItem.gap
           : normalizeLineEndings(item.gap, lineEnding);
     }

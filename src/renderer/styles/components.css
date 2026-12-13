@@ -1395,6 +1395,14 @@
   white-space: nowrap;
 }
 
+/* A long address wraps inside the note instead of making it scroll sideways */
+.wl.web {
+  display: inline;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  box-decoration-break: clone;
+}
+
 .wl.web svg {
   display: inline-block;
   vertical-align: -3px;

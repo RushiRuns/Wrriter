@@ -48,7 +48,8 @@ export function buildEditorMarkdown(input: EditorSaveInput): string {
     status: input.status,
     created: input.created
   });
-  return updatedFm.trimEnd() + eol + body;
+  // Empty lines at the top of the note need the separating blank line before them, or one is lost
+  return updatedFm.trimEnd() + eol + (/^\r?\n/.test(body) ? eol : '') + body;
 }
 
 /**

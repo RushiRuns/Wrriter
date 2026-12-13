@@ -46,15 +46,17 @@ describe('The app icon shows something', () => {
   const stats = (size: number) => {
     const png = decodePng(renderAppIconPng(size));
     let opaque = 0;
-    let yellowish = 0;
-    let dark = 0;
+    let cream = 0;
+    let warm = 0;
+    let dot = 0;
     for (let i = 0; i < png.pixels.length; i += 4) {
       const [r, g, b, a] = [png.pixels[i]!, png.pixels[i + 1]!, png.pixels[i + 2]!, png.pixels[i + 3]!];
       if (a > 200) opaque++;
-      if (a > 200 && r > 220 && g > 190 && b < 150) yellowish++;
-      if (a > 200 && r < 90 && g < 90 && b < 60) dark++;
+      if (a > 200 && r > 240 && g > 235 && b > 225) cream++;
+      if (a > 200 && r > 200 && g < 190 && b < 150) warm++;
+      if (a > 200 && r < 100 && g < 90 && b < 110) dot++;
     }
-    return { png, total: size * size, opaque, yellowish, dark };
+    return { total: size * size, opaque, cream, warm, dot };
   };
 
   it.each([16, 32, 256])('at %i px most of the picture is solid, not blank or see-through', (size) => {
@@ -63,11 +65,12 @@ describe('The app icon shows something', () => {
     expect(s.opaque / s.total).toBeGreaterThan(0.6);
   });
 
-  it.each([16, 32, 256])('at %i px has the yellow square and the dark letter on it', (size) => {
+  it.each([16, 20, 24, 32, 256])('at %i px has the cream square, the lines of the sun and the dot', (size) => {
     const s = stats(size);
 
-    expect(s.yellowish / s.total).toBeGreaterThan(0.3);
-    expect(s.dark).toBeGreaterThanOrEqual(Math.max(6, Math.round(size * size * 0.03)));
+    expect(s.cream / s.total).toBeGreaterThan(0.3);
+    expect(s.warm / s.total).toBeGreaterThan(0.12);
+    expect(s.dot).toBeGreaterThan(0);
   });
 
   it('has rounded corners: the very corner is see-through and the middle is solid', () => {

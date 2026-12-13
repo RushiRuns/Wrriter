@@ -254,6 +254,7 @@ export const MainWindow: React.FC = () => {
     motion: 'follow-windows',
     noteMargin: 24,
     tableOverflow: 'scroll',
+    showNoteInfo: false,
     keepRunningInBackground: true,
     startWithWindows: false,
     captureHotkey: 'Ctrl+Alt+N',
@@ -2690,6 +2691,7 @@ export const MainWindow: React.FC = () => {
           key={editorKey}
           activeNotePath={selectedNotePath}
           noteMargin={noteMargin}
+          showNoteInfo={currentSettings.showNoteInfo === true}
           availableNotes={linkTargets}
           onFollowLink={handleFollowLink}
           onOpenNote={(path) => handleSelectNote(undefined, path)}

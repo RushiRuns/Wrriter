@@ -257,6 +257,7 @@ export interface AppSettingsContract {
   readonly noteMargin: number;
   /** A table wider than the note: 'scroll' keeps readable columns and scrolls that table; 'narrow' squeezes it to fit */
   readonly tableOverflow: 'scroll' | 'narrow';
+  readonly showNoteInfo: boolean;
   readonly keepRunningInBackground: boolean;
   readonly startWithWindows: boolean;
   readonly captureHotkey: string;

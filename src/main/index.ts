@@ -1,9 +1,10 @@
 import { app } from 'electron';
-import { join } from 'path';
-import { APP_ID } from '../shared/app-identity';
+import { basename, join } from 'path';
+import { APP_ID, APP_NAME } from '../shared/app-identity';
 import { ok } from '../shared/result';
 import { IpcRouter } from './ipc/router';
 import { AppDataStore } from './store/app-data-store';
+import { moveSettingsFromTrial } from './store/move-settings';
 import { WindowService } from './services/window-service';
 import { VaultReader } from './services/vault-reader';
 import { WatcherAdapter, affectsFolderTree, folderPathsIn } from './services/watcher-adapter';
@@ -40,6 +41,19 @@ app.setAppUserModelId(APP_ID);
 registerVaultProtocolPrivileges();
 
 const appDataDir = app.getPath('userData');
+
+/**
+ * Only for the app's own folder, so a run pointed at another one (the tests) leaves the real settings
+ * alone. A failure loses nothing: the trial folder is only read, and the next start tries again.
+ */
+const bringTrialSettings = async (): Promise<void> => {
+  if (basename(appDataDir).toLowerCase() !== APP_NAME.toLowerCase()) return;
+  try {
+    await moveSettingsFromTrial(appDataDir);
+  } catch (error) {
+    console.error('Moving the settings from the trial name failed:', error);
+  }
+};
 const safeWriter = new SafeWriter();
 const appDataStore = new AppDataStore(appDataDir, safeWriter);
 const ipcRouter = new IpcRouter();
@@ -121,7 +135,9 @@ const windowService = new WindowService({
       },
       onRescanNeeded: () => {
         void indexClient.reindex('');
-      }
+      },
+      // A pin made on another device: the lists read the pins again when told a file changed
+      onPinsChanged: () => windowService.broadcastNotesChanged(['.wrriter/pins.json'])
     }),
   jobService,
   htmlPath: join(__dirname, '../renderer/windows/main/index.html')
@@ -187,6 +203,9 @@ app.whenReady().then(async () => {
     app.quit();
     return;
   }
+
+  // Before anything reads the settings
+  await bringTrialSettings();
 
   ipcRouter.initialize();
   setupVaultProtocolHandler(vaultService);

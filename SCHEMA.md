@@ -54,6 +54,7 @@ Note files have no Wrriter version. They are the user's markdown.
 | Note files (`*.md`) | The notes | note | V1 |
 | `attachments/` | Files copied in by drop or paste | note | V1 |
 | `Inbox/` | Quick captures | note | V1 |
+| `Archive/` | Archived notes | note | V1 |
 | `Journal/` | One note per day | note | V2 |
 | `Templates/` | Templates | note | V2 |
 | `Archive/` | Archived notes | note | Open (decision 4) |
@@ -184,6 +185,7 @@ The editor shows these formatted. On disk they are standard markdown. Only edite
 | Folder or file | Rule | From |
 |---|---|---|
 | `Inbox/` | At the vault root. Created at the first quick capture. An existing folder of that name is used as it is. Created again if deleted | V1 |
+| `Archive/` | At the vault root. Created the first time a note is archived. An existing folder of that name, however it is capitalised, is used as it is. Notes in it stay in All notes and in search | V1 |
 | `Journal/` | Notes named `YYYY-MM-DD.md`, for example `2026-10-15.md`. The PC's local date | V2 |
 | `Templates/` | At the vault root, name changeable in settings. Placeholders `{{title}}`, `{{date}}` as `YYYY-MM-DD`, `{{time}}`. Templater tags are inserted as plain text | V2 |
 | `Archive/` | Open (decision 4) | Open |
@@ -323,6 +325,7 @@ Vault folder (synced by Syncthing)
                    (V2: folder views, device label, handled reminders, encryption)
   attachments/     copied files, hidden from the tree
   Inbox/           quick captures
+  Archive/         archived notes
   Journal/         daily notes (V2)
   Templates/       templates (V2)
   any folder/      notes (.md), PDFs (listed in V2), encrypted notes (V2)

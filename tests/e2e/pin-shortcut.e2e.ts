@@ -24,6 +24,8 @@ test('Ctrl+D pins and unpins the open note, also while typing in it, and leaves 
   await page.locator('.wrriter-prosemirror p', { hasText: 'body' }).click();
   await page.keyboard.press('Control+d');
   await expect.poll(pins).toContain('Note.md');
+  // The list shows the pin before the key is pressed again
+  await expect(page.locator('.grp', { hasText: 'PINNED' })).toBeVisible();
 
   await page.keyboard.press('Control+d');
   await expect.poll(pins).not.toContain('Note.md');

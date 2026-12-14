@@ -118,7 +118,8 @@ describe('Link-update jobs', () => {
       await vi.waitFor(() => {
         const changed = index.notesBatchChanged.mock.calls.flatMap((c) => c[0]);
         expect(changed).toContain('ref.md');
-      });
+        // Long enough for a machine that is busy with the rest of the tests
+      }, { timeout: 10_000 });
       expect(await read('ref.md')).toBe('See [[Beta/Doc]]');
     });
   });

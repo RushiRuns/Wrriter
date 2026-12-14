@@ -8,6 +8,8 @@
 
 ---
 
+[2026-12-14] - V1 gaps, step 2b: Archive (decision 4). A fifth tile lists the Archive folder; Archive in the editor menu, the right-click menu and the palette moves the note there with its links; Move to folder added to the editor menu, where the hand-off draws it. Unit and e2e tests (tests/e2e/archive.e2e.ts). Not yet shown beside the mockup. - Architecturally: a new vault folder, Archive/ (SCHEMA.md); sidebar place may be 'archive'.
+
 [2026-12-14] - V1 gaps, step 2a: Ctrl+D pins and unpins the open note (shortcut list, palette, both menus). A shortcut the Features docs do not list. - Architecturally: none.
 
 [2026-12-14] - V1 gaps, step 1c: npm audit fix without --force; the critical finding is gone, one high (tar) and 18 moderate remain inside electron-builder, none in shipped code (docs/verification/audit-2026-12-14.md). - Architecturally: none.

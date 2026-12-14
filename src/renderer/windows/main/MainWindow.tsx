@@ -8,6 +8,7 @@ import {
   MoreDotsIcon,
   SortIcon,
   PinIcon,
+  ArchiveTileIcon,
   SettingsIcon,
   MoveToFolderIcon,
   FolderClosedIcon,
@@ -79,6 +80,7 @@ import {
   type TabHistory
 } from '../../editor/tab-navigation';
 import { matchesShortcut } from '../../../shared/shortcuts';
+import { archiveFolderName, isArchived } from '../../../shared/domain/archive';
 import { deriveFileNameFromTitle } from '../../../shared';
 import { mergeLinkTargets, createLinkLookup, type LinkTarget } from '../../editor/link-targets';
 import {
@@ -1029,6 +1031,10 @@ export const MainWindow: React.FC = () => {
     }
   };
 
+  // Archiving is a move into the archive folder, so links are kept working the same way
+  const handleArchiveNote = (note: NoteListItem) =>
+    handleMoveNoteToFolder(note, archiveFolderName(folders.map((f) => f.name)));
+
   // Move note to folder action
   const handleMoveNoteToFolder = async (note: NoteListItem, targetFolderRelPath: string) => {
     setNoteContextMenu(null);
@@ -1169,6 +1175,12 @@ export const MainWindow: React.FC = () => {
         setSelectedTag(null);
         selectedTagRef.current = null;
         void refreshNotes('Inbox', sortBy, null);
+      } else if (id === 'archive') {
+        const archive = archiveFolderName(folders.map((f) => f.name));
+        setSelectedFolder(archive);
+        setSelectedTag(null);
+        selectedTagRef.current = null;
+        void refreshNotes(archive, sortBy, null);
       } else if (id === 'tags') {
         setSelectedFolder(null);
         void refreshTags();
@@ -1179,7 +1191,7 @@ export const MainWindow: React.FC = () => {
         }, 0);
       }
     },
-    [refreshNotes, refreshTags, sortBy, markListSwap]
+    [refreshNotes, refreshTags, sortBy, markListSwap, folders]
   );
 
   // A tag under a note's title shows the notes that have it, as choosing it in the tag list does.
@@ -1984,6 +1996,17 @@ export const MainWindow: React.FC = () => {
         }
       },
       {
+        id: 'wrriter:archive-note',
+        title: 'Archive note',
+        category: 'File',
+        keywords: ['archive', 'put away', 'done'],
+        run: () => {
+          const note = notes.find((n) => n.path === selectedNotePath);
+          if (note && !isArchived(note.path)) void handleArchiveNote(note);
+          else setNoticeMessage(note ? 'This note is already archived' : 'No note selected to archive');
+        }
+      },
+      {
         id: 'wrriter:move-note-to-folder',
         title: 'Move note to folder...',
         category: 'File',
@@ -2125,6 +2148,7 @@ export const MainWindow: React.FC = () => {
     if (activeTile === 'inbox' || selectedFolder === 'Inbox') {
       return 'Inbox';
     }
+    if (activeTile === 'archive') return 'Archive';
     if (!selectedFolder) return 'Notes';
     const parts = selectedFolder.split('/');
     return parts[parts.length - 1] || 'Notes';
@@ -2604,6 +2628,19 @@ export const MainWindow: React.FC = () => {
                   })(),
                   onClick: () => void handleMoveNoteDown(noteContextMenu.note)
                 },
+                ...(isArchived(noteContextMenu.note.path)
+                  ? []
+                  : [
+                      {
+                        id: 'archive',
+                        label: 'Archive',
+                        icon: <ArchiveTileIcon style={{ width: 14, height: 14 }} />,
+                        onClick: () => {
+                          setNoteContextMenu(null);
+                          void handleArchiveNote(noteContextMenu.note);
+                        }
+                      }
+                    ]),
                 {
                   id: 'duplicate',
                   label: 'Duplicate note',
@@ -2694,6 +2731,12 @@ export const MainWindow: React.FC = () => {
                 onClose={() => setEditorMenuOpen(false)}
                 isPinned={selectedNote.pinned ?? false}
                 onTogglePin={() => void handleTogglePinNote(selectedNote)}
+                onMoveToFolder={() => {
+                  setEditorMenuOpen(false);
+                  setMoveNoteModalTarget(selectedNote);
+                  setMoveNoteSearch('');
+                }}
+                onArchive={isArchived(selectedNote.path) ? undefined : () => void handleArchiveNote(selectedNote)}
                 onFindInNote={() => window.dispatchEvent(new CustomEvent('wrriter:find-in-note'))}
                 onPopOut={() => handlePopOutNote(selectedNote.path)}
                 onShowInExplorer={() => {

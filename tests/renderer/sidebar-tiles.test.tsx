@@ -24,18 +24,17 @@ const rule = (selector: string): string => {
 };
 
 describe('The tiles come from one list', () => {
-  it('lists Notes, Inbox, Tags and Search', () => {
-    expect(SIDEBAR_TILES.map((t) => t.id)).toEqual(['notes', 'inbox', 'tags', 'search']);
+  it('lists Notes, Inbox, Tags, Search and Archive', () => {
+    expect(SIDEBAR_TILES.map((t) => t.id)).toEqual(['notes', 'inbox', 'tags', 'search', 'archive']);
   });
 
-  it('does not list Archive or Trash, which do nothing until open item 9 is decided', () => {
+  it('does not list Trash: deleted notes are in the Windows Recycle Bin (decision 4)', () => {
     const ids = SIDEBAR_TILES.map((t) => t.id as string);
-    expect(ids).not.toContain('archive');
     expect(ids).not.toContain('trash');
   });
 
   it('gives each tile its name as a tooltip, and Search its shortcut', () => {
-    expect(SIDEBAR_TILES.map((t) => t.title)).toEqual(['Notes', 'Inbox', 'Tags', 'Search (Ctrl+Shift+F)']);
+    expect(SIDEBAR_TILES.map((t) => t.title)).toEqual(['Notes', 'Inbox', 'Tags', 'Search (Ctrl+Shift+F)', 'Archive']);
   });
 
   it('draws one button for each tile in the list, and no other buttons', () => {
@@ -43,7 +42,7 @@ describe('The tiles come from one list', () => {
 
     expect((html.match(/<button/g) ?? []).length).toBe(SIDEBAR_TILES.length);
     expect(html).toContain('title="Notes"');
-    expect(html).not.toContain('title="Archive"');
+    expect(html).toContain('title="Archive"');
     expect(html).not.toContain('title="Trash"');
   });
 

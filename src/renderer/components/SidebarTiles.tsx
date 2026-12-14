@@ -1,5 +1,5 @@
 import React from 'react';
-import { NotesTileIcon, InboxTileIcon, TagsTileIcon, SearchTileIcon } from './icons';
+import { NotesTileIcon, InboxTileIcon, TagsTileIcon, SearchTileIcon, ArchiveTileIcon } from './icons';
 
 /**
  * The icon tiles at the top of the first pane (UI hand-off section 5): one list in code, three to
@@ -9,7 +9,7 @@ import { NotesTileIcon, InboxTileIcon, TagsTileIcon, SearchTileIcon } from './ic
  * their icons stay in icons.tsx for when that is decided, and the tile is added here as one more entry.
  */
 
-export type SidebarTileId = 'notes' | 'inbox' | 'tags' | 'search';
+export type SidebarTileId = 'notes' | 'inbox' | 'tags' | 'search' | 'archive';
 
 export interface SidebarTile {
   readonly id: SidebarTileId;
@@ -22,7 +22,8 @@ export const SIDEBAR_TILES: readonly SidebarTile[] = [
   { id: 'notes', title: 'Notes', icon: <NotesTileIcon /> },
   { id: 'inbox', title: 'Inbox', icon: <InboxTileIcon /> },
   { id: 'tags', title: 'Tags', icon: <TagsTileIcon /> },
-  { id: 'search', title: 'Search (Ctrl+Shift+F)', icon: <SearchTileIcon /> }
+  { id: 'search', title: 'Search (Ctrl+Shift+F)', icon: <SearchTileIcon /> },
+  { id: 'archive', title: 'Archive', icon: <ArchiveTileIcon /> }
 ];
 
 /** Tiles to a row */

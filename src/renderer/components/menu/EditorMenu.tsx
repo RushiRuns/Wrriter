@@ -5,7 +5,9 @@ import {
   SearchTileIcon,
   PopOutIcon,
   ShowInExplorerIcon,
-  TrashTileIcon
+  TrashTileIcon,
+  ArchiveTileIcon,
+  MoveToFolderIcon
 } from '../icons';
 import { shortcutTextFor } from '../../palette/app-commands';
 import { Menu, MenuItem, MenuDivider } from './Menu';
@@ -20,6 +22,9 @@ export interface EditorMenuProps {
   onDeleteNote: () => void;
   onDuplicateNote?: () => void;
   onPopOut?: () => void;
+  onMoveToFolder?: () => void;
+  /** Left out for a note that is archived already */
+  onArchive?: (() => void) | undefined;
 }
 
 export const EditorMenu: React.FC<EditorMenuProps> = ({
@@ -31,7 +36,9 @@ export const EditorMenu: React.FC<EditorMenuProps> = ({
   onShowInExplorer,
   onDeleteNote,
   onDuplicateNote,
-  onPopOut
+  onPopOut,
+  onMoveToFolder,
+  onArchive
 }) => (
   <Menu isOpen={isOpen} onClose={onClose} menuId="editor-menu" className="ed" ariaLabel="Editor note options">
     <MenuItem
@@ -41,6 +48,7 @@ export const EditorMenu: React.FC<EditorMenuProps> = ({
       onSelect={onTogglePin}
     />
     <MenuItem icon={<DuplicateIcon />} label="Duplicate" onSelect={() => onDuplicateNote?.()} />
+    {onMoveToFolder && <MenuItem icon={<MoveToFolderIcon />} label="Move to folder" onSelect={onMoveToFolder} />}
     <MenuItem
       icon={<SearchTileIcon className="ic m" />}
       label="Find in note"
@@ -50,6 +58,7 @@ export const EditorMenu: React.FC<EditorMenuProps> = ({
     <MenuItem icon={<PopOutIcon />} label="Pop out" isDisabled={!onPopOut} onSelect={() => onPopOut?.()} />
     <MenuItem icon={<ShowInExplorerIcon />} label="Show in File Explorer" onSelect={onShowInExplorer} />
     <MenuDivider />
+    {onArchive && <MenuItem icon={<ArchiveTileIcon className="ic m" />} label="Archive" onSelect={onArchive} />}
     <MenuItem
       icon={<TrashTileIcon className="ic m" style={{ color: 'var(--dgr)' }} />}
       label="Delete note"

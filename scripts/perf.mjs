@@ -29,7 +29,7 @@ const QUICK = process.argv.includes('--quick');
 const RUNS = Number(option('runs', QUICK ? 3 : 20));
 const ONLY = option('only', QUICK ? 'start,open,search,list,replace,jobs' : '').split(',').filter(Boolean);
 const SOAK_HOURS = Number(option('soak', 0));
-const EXE = option('exe', path.join(root, 'dist', 'win-unpacked', 'Wrriter.exe'));
+const EXE = path.resolve(option('exe', path.join(root, 'dist', 'win-unpacked', 'Wrriter.exe')));
 const SOURCE_VAULT = path.join(root, 'tests', 'vault-gen', 'sample-run');
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -261,7 +261,9 @@ function memory() {
   const out = spawnSync('powershell', ['-NoProfile', '-NonInteractive', '-Command',
     `$p = Get-Process Wrriter -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq '${EXE.replace(/'/g, "''")}' }; $w = Get-CimInstance Win32_PerfRawData_PerfProc_Process | Where-Object { $p.Id -contains $_.IDProcess }; "$(($p | Measure-Object WorkingSet64 -Sum).Sum) $(($p | Measure-Object PrivateMemorySize64 -Sum).Sum) $(($w | Measure-Object WorkingSetPrivate -Sum).Sum)"`
   ], { encoding: 'utf8' }).stdout.trim().split(' ').map((n) => Number(n) / 2 ** 20);
-  return { workingSet: out[0] ?? 0, private: out[1] ?? 0, privateWorkingSet: out[2] ?? 0 };
+  // None found is a fault of the measurement, never a use of nothing
+  if (!(out[0] > 0)) throw new Error('No running Wrriter process was found to measure');
+  return { workingSet: out[0], private: out[1] ?? 0, privateWorkingSet: out[2] ?? 0 };
 }
 
 /** Waits for a window that was not there before to show a note row, and says when it did */
@@ -604,6 +606,7 @@ const groups = {
         continue;
       }
       row(`Memory idle in the tray, ${label}`, idle, { target: 200, unit: 'MB', note: `Working set of all processes, added up. Private working set, as Task Manager shows it: median ${Math.round(at(idlePrivate, 0.5))} MB` });
+      console.log(`     each reopen, ms: ${fromRequest.map(Math.round).join(' ')}`);
       if (fromRequest.length) row(`Opening from the tray, request to notes on screen, ${label}`, fromRequest, { target: 500, note: 'As a click on the tray icon' });
       row(`Opening from the tray by starting Wrriter again, ${label}`, reopen, { target: 500, note: 'As the desktop shortcut: includes starting the second copy' });
       const ready = readLog(before, /main window ready in (\d+) ms/);
@@ -667,12 +670,10 @@ const groups = {
       fs.readdirSync(path.join(vault, folder)).filter((n) => n.endsWith('.md') && fs.readFileSync(path.join(vault, folder, n), 'utf8').includes(text)).length;
     await job('Rename a note with 5,000 links', 'note.rename',
       `window.wrriter.note.rename({ oldPath: 'Knowledge/Engineering/Architecture/hub-target-note.md', newPath: 'Knowledge/Engineering/Architecture/hub-renamed.md' })`);
-    // The index is still re-reading the notes the rename rewrote, and Windows refuses to move a folder with a
-    // file open inside it: a fault of the app, reported in docs/reports. Waited out here, to time the move
-    await sleep(60_000);
+    // Asked for at once: the index is still re-reading the notes the rename rewrote
     const moved = await job('Move a folder of 5,000 notes', 'folder.rename',
       `window.wrriter.folder.rename({ oldPath: '${MOVED_FROM}', newPath: '${MOVED_TO}' })`,
-      '. Asked 60 s after the rename ended: sooner than that it can be refused');
+      '. Asked as soon as the rename had ended');
     if (moved) {
       const left = still(LINKS_FROM, `[[${MOVED_FROM}/`);
       row('Links left pointing at the old folder', left, { target: 0, unit: 'notes', note: `${still(LINKS_FROM, `[[${MOVED_TO}/`)} now point at the new one` });

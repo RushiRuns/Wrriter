@@ -60,39 +60,39 @@
   "results": [
     {
       "metric": "First index of 50,000 notes (from app start)",
-      "median": 145.8,
-      "high": 145.8,
+      "median": 124.7,
+      "high": 124.7,
       "tail": 0.95,
       "unit": "s",
       "target": 120,
       "runs": 1,
       "verdict": "MISS",
-      "note": "Once. Indexing itself began 2 s after the start and took 144 s",
-      "run": "2026-12-14T11-54-37"
+      "note": "Once. Indexing itself began 2 s after the start and took 123 s",
+      "run": "2026-12-14T16-11-14"
     },
     {
       "metric": "Start to a usable window (warm)",
-      "median": 2130,
-      "high": 2292,
+      "median": 490,
+      "high": 524,
       "tail": 0.95,
       "unit": "ms",
       "target": 2000,
       "runs": 20,
-      "verdict": "MISS",
+      "verdict": "pass",
       "note": "To the first notes in the list. Cold and first after install need a reboot and a clean PC",
-      "run": "2026-12-14T11-54-37"
+      "run": "2026-12-14T16-11-14"
     },
     {
       "metric": "Relaunch with nothing changed, index up to date",
-      "median": 13.5,
-      "high": 14.3,
+      "median": 13.3,
+      "high": 14.4,
       "tail": 0.95,
       "unit": "s",
       "target": 3,
       "runs": 20,
       "verdict": "MISS",
       "note": "From app start",
-      "run": "2026-12-14T11-54-37"
+      "run": "2026-12-14T16-11-14"
     },
     {
       "metric": "Open a 10 KB note",
@@ -294,15 +294,15 @@
     },
     {
       "metric": "Rename a note with 5,000 links",
-      "median": 37.5,
-      "high": 37.5,
+      "median": 34.7,
+      "high": 34.7,
       "tail": 0.95,
       "unit": "s",
       "target": 30,
       "runs": 1,
       "verdict": "MISS",
-      "note": "Once. Control back after 23 ms",
-      "run": "2026-12-14T11-23-47"
+      "note": "Once. Control back after 29 ms",
+      "run": "2026-12-14T16-11-14"
     },
     {
       "metric": "Links left pointing at the old folder",
@@ -314,19 +314,19 @@
       "runs": 1,
       "verdict": "pass",
       "note": "5000 now point at the new one",
-      "run": "2026-12-14T11-23-47"
+      "run": "2026-12-14T16-11-14"
     },
     {
       "metric": "Import 5,000 notes",
-      "median": 25.8,
-      "high": 25.8,
+      "median": 19.8,
+      "high": 19.8,
       "tail": 0.95,
       "unit": "s",
       "target": 60,
       "runs": 1,
       "verdict": "pass",
       "note": "Once",
-      "run": "2026-12-14T11-23-47"
+      "run": "2026-12-14T16-11-14"
     },
     {
       "metric": "Memory, main window open on 50,000 notes",
@@ -342,218 +342,218 @@
     },
     {
       "metric": "Move a folder of 5,000 notes",
-      "median": 42.7,
-      "high": 42.7,
+      "median": 51,
+      "high": 51,
       "tail": 0.95,
       "unit": "s",
       "target": 30,
       "runs": 1,
       "verdict": "MISS",
-      "note": "Once. Control back after 74 ms. Asked 60 s after the rename ended: sooner than that it can be refused",
-      "run": "2026-12-14T11-23-47"
-    },
-    {
-      "metric": "Memory idle in the tray, index worker kept, capture window made at the shortcut",
-      "median": 618.1,
-      "high": 708.5,
-      "tail": 0.95,
-      "unit": "MB",
-      "target": 200,
-      "runs": 10,
-      "verdict": "MISS",
-      "note": "Working set of all processes, added up. Private working set, as Task Manager shows it: median 355 MB",
-      "run": "2026-12-14T12-53-15"
+      "note": "Once. Control back after 2448 ms. Asked as soon as the rename had ended",
+      "run": "2026-12-14T16-11-14"
     },
     {
       "metric": "Opening from the tray, request to notes on screen, index worker kept, capture window made at the shortcut",
-      "median": 1884,
-      "high": 2028,
+      "median": 322,
+      "high": 336,
       "tail": 0.95,
       "unit": "ms",
       "target": 500,
       "runs": 10,
-      "verdict": "MISS",
+      "verdict": "pass",
       "note": "As a click on the tray icon",
-      "run": "2026-12-14T12-53-15"
+      "run": "2026-12-14T16-11-14"
     },
     {
       "metric": "Opening from the tray by starting Wrriter again, index worker kept, capture window made at the shortcut",
-      "median": 1967,
-      "high": 2113,
+      "median": 409,
+      "high": 424,
       "tail": 0.95,
       "unit": "ms",
       "target": 500,
       "runs": 10,
-      "verdict": "MISS",
+      "verdict": "pass",
       "note": "As the desktop shortcut: includes starting the second copy",
-      "run": "2026-12-14T12-53-15"
+      "run": "2026-12-14T16-11-14"
     },
     {
       "metric": "Opening from the tray, window ready as the app logs it, index worker kept, capture window made at the shortcut",
-      "median": 175,
-      "high": 201,
+      "median": 176,
+      "high": 186,
       "tail": 0.95,
       "unit": "ms",
       "target": 500,
       "runs": 10,
       "verdict": "pass",
       "note": "",
-      "run": "2026-12-14T12-53-15"
-    },
-    {
-      "metric": "Memory idle in the tray, index worker shut down, capture window made at the shortcut",
-      "median": 312.7,
-      "high": 398.5,
-      "tail": 0.95,
-      "unit": "MB",
-      "target": 200,
-      "runs": 10,
-      "verdict": "MISS",
-      "note": "Working set of all processes, added up. Private working set, as Task Manager shows it: median 129 MB",
-      "run": "2026-12-14T12-53-15"
+      "run": "2026-12-14T16-11-14"
     },
     {
       "metric": "Opening from the tray, request to notes on screen, index worker shut down, capture window made at the shortcut",
-      "median": 1943,
-      "high": 2163,
+      "median": 306,
+      "high": 352,
       "tail": 0.95,
       "unit": "ms",
       "target": 500,
       "runs": 10,
-      "verdict": "MISS",
+      "verdict": "pass",
       "note": "As a click on the tray icon",
-      "run": "2026-12-14T12-53-15"
+      "run": "2026-12-14T16-11-14"
     },
     {
       "metric": "Opening from the tray by starting Wrriter again, index worker shut down, capture window made at the shortcut",
-      "median": 2022,
-      "high": 2244,
+      "median": 390,
+      "high": 440,
       "tail": 0.95,
       "unit": "ms",
       "target": 500,
       "runs": 10,
-      "verdict": "MISS",
+      "verdict": "pass",
       "note": "As the desktop shortcut: includes starting the second copy",
-      "run": "2026-12-14T12-53-15"
+      "run": "2026-12-14T16-11-14"
     },
     {
       "metric": "Opening from the tray, window ready as the app logs it, index worker shut down, capture window made at the shortcut",
-      "median": 164,
-      "high": 196,
+      "median": 167,
+      "high": 191,
       "tail": 0.95,
       "unit": "ms",
       "target": 500,
       "runs": 10,
       "verdict": "pass",
       "note": "",
-      "run": "2026-12-14T12-53-15"
+      "run": "2026-12-14T16-11-14"
     },
     {
       "metric": "Index worker start after an idle shutdown",
-      "median": 774,
-      "high": 793,
+      "median": 792,
+      "high": 812,
       "tail": 0.95,
       "unit": "ms",
       "runs": 10,
       "verdict": "",
       "note": "",
-      "run": "2026-12-14T12-53-15"
-    },
-    {
-      "metric": "Memory idle in the tray, index worker kept, capture window kept ready",
-      "median": 694.4,
-      "high": 743.8,
-      "tail": 0.95,
-      "unit": "MB",
-      "target": 200,
-      "runs": 10,
-      "verdict": "MISS",
-      "note": "Working set of all processes, added up. Private working set, as Task Manager shows it: median 361 MB",
-      "run": "2026-12-14T12-53-15"
+      "run": "2026-12-14T16-11-14"
     },
     {
       "metric": "Opening from the tray, request to notes on screen, index worker kept, capture window kept ready",
-      "median": 1876,
-      "high": 1934,
+      "median": 318,
+      "high": 344,
       "tail": 0.95,
       "unit": "ms",
       "target": 500,
       "runs": 10,
-      "verdict": "MISS",
+      "verdict": "pass",
       "note": "As a click on the tray icon",
-      "run": "2026-12-14T12-53-15"
+      "run": "2026-12-14T16-11-14"
     },
     {
       "metric": "Opening from the tray by starting Wrriter again, index worker kept, capture window kept ready",
-      "median": 1962,
-      "high": 2017,
+      "median": 405,
+      "high": 442,
       "tail": 0.95,
       "unit": "ms",
       "target": 500,
       "runs": 10,
-      "verdict": "MISS",
+      "verdict": "pass",
       "note": "As the desktop shortcut: includes starting the second copy",
-      "run": "2026-12-14T12-53-15"
+      "run": "2026-12-14T16-11-14"
     },
     {
       "metric": "Opening from the tray, window ready as the app logs it, index worker kept, capture window kept ready",
-      "median": 170,
-      "high": 175,
+      "median": 174,
+      "high": 191,
       "tail": 0.95,
       "unit": "ms",
       "target": 500,
       "runs": 10,
       "verdict": "pass",
       "note": "",
-      "run": "2026-12-14T12-53-15"
+      "run": "2026-12-14T16-11-14"
     },
     {
-      "metric": "Memory idle in the tray, index worker shut down, capture window kept ready",
-      "median": 410.9,
-      "high": 549.7,
+      "metric": "Opening from the tray, request to notes on screen, index worker shut down, capture window kept ready",
+      "median": 308,
+      "high": 4153,
+      "tail": 0.95,
+      "unit": "ms",
+      "target": 500,
+      "runs": 10,
+      "verdict": "pass",
+      "note": "As a click on the tray icon",
+      "run": "2026-12-14T16-11-14"
+    },
+    {
+      "metric": "Opening from the tray by starting Wrriter again, index worker shut down, capture window kept ready",
+      "median": 394,
+      "high": 4238,
+      "tail": 0.95,
+      "unit": "ms",
+      "target": 500,
+      "runs": 10,
+      "verdict": "pass",
+      "note": "As the desktop shortcut: includes starting the second copy",
+      "run": "2026-12-14T16-11-14"
+    },
+    {
+      "metric": "Opening from the tray, window ready as the app logs it, index worker shut down, capture window kept ready",
+      "median": 164,
+      "high": 176,
+      "tail": 0.95,
+      "unit": "ms",
+      "target": 500,
+      "runs": 10,
+      "verdict": "pass",
+      "note": "",
+      "run": "2026-12-14T16-11-14"
+    },
+    {
+      "metric": "Memory idle in the tray, index worker kept, capture window made at the shortcut",
+      "median": 553.3,
+      "high": 635,
       "tail": 0.95,
       "unit": "MB",
       "target": 200,
       "runs": 10,
       "verdict": "MISS",
-      "note": "Working set of all processes, added up. Private working set, as Task Manager shows it: median 158 MB",
-      "run": "2026-12-14T12-53-15"
+      "note": "Working set of all processes, added up. Private working set, as Task Manager shows it: median 301 MB",
+      "run": "2026-12-14T16-35-38"
     },
     {
-      "metric": "Opening from the tray, request to notes on screen, index worker shut down, capture window kept ready",
-      "median": 1922,
-      "high": 2030,
+      "metric": "Memory idle in the tray, index worker shut down, capture window made at the shortcut",
+      "median": 428.6,
+      "high": 463.5,
       "tail": 0.95,
-      "unit": "ms",
-      "target": 500,
+      "unit": "MB",
+      "target": 200,
       "runs": 10,
       "verdict": "MISS",
-      "note": "As a click on the tray icon",
-      "run": "2026-12-14T12-53-15"
+      "note": "Working set of all processes, added up. Private working set, as Task Manager shows it: median 236 MB",
+      "run": "2026-12-14T16-35-38"
     },
     {
-      "metric": "Opening from the tray by starting Wrriter again, index worker shut down, capture window kept ready",
-      "median": 2003,
-      "high": 2115,
+      "metric": "Memory idle in the tray, index worker kept, capture window kept ready",
+      "median": 682.2,
+      "high": 821.5,
       "tail": 0.95,
-      "unit": "ms",
-      "target": 500,
+      "unit": "MB",
+      "target": 200,
       "runs": 10,
       "verdict": "MISS",
-      "note": "As the desktop shortcut: includes starting the second copy",
-      "run": "2026-12-14T12-53-15"
+      "note": "Working set of all processes, added up. Private working set, as Task Manager shows it: median 342 MB",
+      "run": "2026-12-14T16-35-38"
     },
     {
-      "metric": "Opening from the tray, window ready as the app logs it, index worker shut down, capture window kept ready",
-      "median": 159,
-      "high": 168,
+      "metric": "Memory idle in the tray, index worker shut down, capture window kept ready",
+      "median": 515,
+      "high": 561.1,
       "tail": 0.95,
-      "unit": "ms",
-      "target": 500,
+      "unit": "MB",
+      "target": 200,
       "runs": 10,
-      "verdict": "pass",
-      "note": "",
-      "run": "2026-12-14T12-53-15"
+      "verdict": "MISS",
+      "note": "Working set of all processes, added up. Private working set, as Task Manager shows it: median 257 MB",
+      "run": "2026-12-14T16-35-38"
     }
   ]
 }

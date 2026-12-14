@@ -71,7 +71,7 @@ Each of these gets a real number in the milestone that builds it, with the same 
 
 ## Measured Baselines
 
-*14 December 2026. Packaged build (`dist/win-unpacked/Wrriter.exe`), 50,000-note test vault, Windows Defender on, 120 Hz screen, made with `npm run perf`. Causes and first fixes of the misses are in `docs/reports/speed-report.md`; the numbers are in `docs/perf/2026-12-14.json`. No target was changed.*
+*14 December 2026. Packaged installer builds, 50,000-note test vault, Windows Defender on, 120 Hz screen, made with `npm run perf`. Causes and first fixes of the misses are in `docs/reports/speed-report.md`; the numbers are in `docs/perf/2026-12-14.json`. No target was changed.*
 
 ### Reference Machine
 - **OS:** 64-bit Windows 11 Home Single Language, Build 26300 (26200 before 14 December)
@@ -84,7 +84,7 @@ Each of these gets a real number in the milestone that builds it, with the same 
 
 | Row | Limit | Median | p95 | Runs | Result |
 |---|---|---|---|---|---|
-| Start to the first notes, warm | 2 s | 2.13 s | 2.29 s | 20 | **Miss** |
+| Start to the first notes, warm (the saved first page; the whole list follows) | 2 s | 490 ms | 524 ms | 20 | Pass |
 | Frames: panes hiding and showing | none lost | 7 lost |  | 10 | **Miss** |
 | Back to the list of all 50,000 notes | 100 ms | 554 ms | 565 ms | 20 | **Miss** |
 | Open a 10 KB note | 50 ms | 74 ms | 89 ms | 20 | **Miss** |
@@ -99,25 +99,25 @@ Each of these gets a real number in the milestone that builds it, with the same 
 | First search results | 200 ms | 63 ms | 76 ms | 20 | Pass |
 | Quick switcher | 30 ms | 13 ms | 17 ms | 20 | Pass |
 | Frames: quick switcher | none lost | 15 lost |  | 10 | **Miss** |
-| First index (other runs today: 124 to 143 s) | 2 min | 145.8 s |  | 1 | **Miss** |
-| Relaunch, index up to date | 3 s | 13.5 s | 14.3 s | 20 | **Miss** |
-| Rename a note with 5,000 links (other runs today: 39, 39 and 54 s) | 30 s | 37.5 s |  | 1 | **Miss** |
-| Move a folder of 5,000 notes, links done (control back in under 0.1 s; other runs today: 41 and 66 s) | 30 s | 42.7 s |  | 1 | **Miss** |
+| First index (other runs today: 124 to 146 s) | 2 min | 124.7 s |  | 1 | **Miss** |
+| Relaunch, index up to date | 3 s | 13.3 s | 14.4 s | 20 | **Miss** |
+| Rename a note with 5,000 links (other runs today: 37 to 54 s) | 30 s | 34.7 s |  | 1 | **Miss** |
+| Move a folder of 5,000 notes, links done (asked as the rename ended: control back after 2.4 s, against under 0.1 s when idle; other runs today: 41 to 66 s) | 30 s | 51 s |  | 1 | **Miss** |
 | Links left wrong after that move | 0 | 0 |  | 1 | Pass |
-| Import 5,000 notes | 60 s | 25.8 s |  | 1 | Pass |
+| Import 5,000 notes | 60 s | 19.8 s |  | 1 | Pass |
 | Quick capture, window made at the shortcut | 300 ms | 140 ms | 155 ms | 20 | Pass |
 | Quick capture, window kept ready | 300 ms | 9 ms | 10 ms | 20 | Pass |
 | Quick Note start, app closed | none | 390 ms | 407 ms | 20 | Report |
-| Memory in the tray, index kept, capture at shortcut (355 MB in Task Manager) | 200 MB | 618 MB | 709 MB | 10 | **Miss** |
-| Open from the tray to notes, index kept, capture at shortcut | 500 ms | 1.88 s | 2.03 s | 10 | **Miss** |
-| Memory in the tray, index kept, capture ready (361 MB in Task Manager) | 200 MB | 694 MB | 744 MB | 10 | **Miss** |
-| Open from the tray to notes, index kept, capture ready | 500 ms | 1.88 s | 1.93 s | 10 | **Miss** |
-| Memory in the tray, index shut down, capture at shortcut (129 MB in Task Manager) | 200 MB | 313 MB | 399 MB | 10 | **Miss** |
-| Open from the tray to notes, index shut down, capture at shortcut | 500 ms | 1.94 s | 2.16 s | 10 | **Miss** |
-| Memory in the tray, index shut down, capture ready (158 MB in Task Manager) | 200 MB | 411 MB | 550 MB | 10 | **Miss** |
-| Open from the tray to notes, index shut down, capture ready | 500 ms | 1.92 s | 2.03 s | 10 | **Miss** |
-| Open from the tray, window ready | 500 ms | 175 ms | 201 ms | 10 | Pass |
-| Index worker start after a shut down | none | 774 ms | 793 ms | 10 | Report |
+| Memory in the tray, index kept, capture at shortcut (301 MB in Task Manager) | 200 MB | 553 MB | 635 MB | 10 | **Miss** |
+| Open from the tray to notes, index kept, capture at shortcut (the saved first page) | 500 ms | 322 ms | 336 ms | 10 | Pass |
+| Memory in the tray, index kept, capture ready (342 MB in Task Manager) | 200 MB | 682 MB | 822 MB | 10 | **Miss** |
+| Open from the tray to notes, index kept, capture ready (the saved first page) | 500 ms | 318 ms | 344 ms | 10 | Pass |
+| Memory in the tray, index shut down, capture at shortcut (236 MB in Task Manager) | 200 MB | 429 MB | 464 MB | 10 | **Miss** |
+| Open from the tray to notes, index shut down, capture at shortcut (the saved first page) | 500 ms | 306 ms | 352 ms | 10 | Pass |
+| Memory in the tray, index shut down, capture ready (257 MB in Task Manager) | 200 MB | 515 MB | 561 MB | 10 | **Miss** |
+| Open from the tray to notes, index shut down, capture ready (the saved first page) | 500 ms | 308 ms | 4.15 s | 10 | Pass |
+| Open from the tray, window ready | 500 ms | 176 ms | 186 ms | 10 | Pass |
+| Index worker start after a shut down | none | 792 ms | 812 ms | 10 | Report |
 | Memory, window open on 50,000 notes (302 MB in Task Manager) | 600 MB | 638 MB |  | 1 | **Miss** |
 | Installer size | 120 MB | 103.14 MB |  | 1 | Pass |
 | Main process blocked over 50 ms (one run of every row; longest 399 ms, 523 ms in another run) | never | 199 times |  | 1 | **Miss** |
@@ -146,7 +146,7 @@ The table that stood here before timed single file reads, a search of 500 notes 
 
 **2. Show when ready.** The window is shown only when its first frame is ready, so there is no white flash.
 
-**3. First paint from saved state.** Open tabs, pane widths and the first page of the note list come from the app data folder. Nothing waits for the index, the watcher, the settings window or the vault list. **Not yet:** the first page of the list is saved and sent to the window, and not shown (`docs/reports/speed-report.md`).
+**3. First paint from saved state.** Open tabs, pane widths and the first page of the note list come from the app data folder. Nothing waits for the index, the watcher, the settings window or the vault list.
 
 **4. Idle loading.** After the first paint: the index worker, the watcher, the command palette (prepared at once so Ctrl+Shift+P is instant), interrupted jobs. On first use only: the settings window, extra code block languages, and in Version 2 the PDF viewer and other Version 2 parts.
 
@@ -285,7 +285,7 @@ The running app writes these lines to `logs/performance.log`:
 
 To measure: on the reference machine, packaged build, Windows Defender on, close the window to the tray, wait a minute, open it from the tray, and read the lines. Do it with the setting off and on, several times each. Record the numbers in `CHANGELOG_INTERNAL.md` with the machine and the Defender state, then record the choice here.
 
-**Measured 14 December:** shut down, Wrriter in the tray used 313 MB instead of 618 MB (Task Manager: 129 instead of 355), and the worker starts again in 0.8 s.
+**Measured 14 December:** shut down, Wrriter in the tray used 429 MB instead of 553 MB (Task Manager: 236 instead of 301), and the worker starts again in 0.8 s (1.4 s on battery).
 
 **Choice:** not recorded yet. Krishna decides. Until then the setting is off.
 
@@ -317,7 +317,7 @@ Run on the reference machine, packaged build, Windows Defender on, before every 
 - [ ] (run on installer builds; see the speed report for how much the folder move varies) Every quick-set row passes against the stored baseline
 - [ ] (rename and folder move are over; no slow-disk times) Rename, move and import within budget on the SSD, with the slow-disk times reported
 - [ ] (measured, a miss) Main process never blocked over 50 ms during the full set
-- [ ] (tray 313 to 694 MB as the app counts it, over 200) Memory under target idle in the tray and with the 50,000-note vault open
+- [ ] (tray 429 to 682 MB as the app counts it, over 200) Memory under target idle in the tray and with the 50,000-note vault open
 - [ ] (not run) The 8-hour run shows no steady memory growth
 - [ ] (no saved result) No white flash in either theme on start
 - [x] Installer under 120 MB, size report attached

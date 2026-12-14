@@ -8,6 +8,8 @@
 
 ---
 
+[2026-12-14] - Reports: start-up, tray and long-job rows measured again after the two fixes. npm run perf now asks for the folder move as soon as the rename ends, and fails when it finds no process to read memory from (one run had reported 0 MB as a pass). Stored gate numbers changed for two rows: start-up 2215 to 490 ms, folder move 42.7 to 51 s (now asked sooner)
+
 [2026-12-14] - Start-up: the first page of the note list, saved and never shown, is now drawn at once when the same folder, tag and order open. On 50,000 notes the first notes show in 0.49 s instead of 2.13 s (reference machine, packaged build, warm, Defender on). Architecturally: the first-paint file gains firstPageView, the list request saves the page instead of a background re-read, and saves of that file are queued
 
 [2026-12-14] - Folder rename and move: the index worker stops reading files while a folder is renamed, so Windows no longer refuses it right after a large rename; a refusal that remains says the folder is in use. Architecturally: two new messages to the index worker, holdReading and releaseReading

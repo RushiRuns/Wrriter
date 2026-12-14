@@ -162,7 +162,7 @@ Nothing that depends on a row is built until it is decided. Rows 15 to 17 are ne
 
 - [x] Before the first window: read settings and create the window hidden, in the theme's background colour. Nothing else. The single-instance lock joins in M4
 - [x] The window is shown when its first frame is ready. The right theme is applied before the first frame with no fade, and there is no white flash
-- [ ] (the first page is saved and sent to the window, and never shown) First paint from saved state: pane widths and the first page of the note list. Open tabs join in M2
+- [x] First paint from saved state: pane widths and the first page of the note list. Open tabs join in M2 (tests/e2e/reopen-place.e2e.ts; docs/reports/speed-report.md)
 - [x] After the first paint, when idle: start the watcher and bring the list up to date. The index worker joins in M3
 
 ### Vaults
@@ -421,7 +421,7 @@ Nothing that depends on a row is built until it is decided. Rows 15 to 17 are ne
 
 - [x] `SingleInstance`: the lock is taken first at startup. A second launch from the Start menu, a shortcut or login hands its request to the running copy and starts no second engine
 - [x] `Tray`: the icon and its menu (New quick note, Open Wrriter, Quit), and a click on the icon opens the main window. Keep running in the background is on by default, with no question on first launch
-- [ ] (the notes take about 2 s to appear, over 500 ms) Closing the main window to the tray destroys it. Only the main process, the tray, the hotkey and the quick capture window stay alive. Opening from the tray rebuilds it from saved state, with tabs and the first page of the list in under 500 ms
+- [x] Closing the main window to the tray destroys it. Only the main process, the tray, the hotkey and the quick capture window stay alive. Opening from the tray rebuilds it from saved state, with tabs and the first page of the list in under 500 ms (docs/reports/speed-report.md)
 - [x] With keep running in the background off, closing the last window quits Wrriter fully
 - [x] `LoginItem`: Start with Windows is off by default, starts Wrriter hidden, and is offered only while keep running in the background is on
 - [x] `Hotkey`: Ctrl+Alt+N by default, changeable without a restart, confirms it was registered, and says plainly when the combination is taken

@@ -7,6 +7,8 @@ import {
   LinkIcon,
   MoreFloatingIcon
 } from './icons';
+import { applyColourCommand } from '../editor/colour-commands';
+import { HIGHLIGHT_NAMES, TEXT_COLOUR_NAMES } from '../palette/editor-commands';
 
 /** Longer than the slowest fade (slow-motion mode), so the toolbar never stays on screen by mistake */
 const FADE_OUT_FALLBACK_MS = 600;
@@ -178,6 +180,42 @@ export const FloatingToolbar: React.FC<FloatingToolbarProps> = ({
   const handleClearFormatting = () => {
     setActiveDropdown(null);
     (editor.chain().focus() as any).unsetAllMarks().clearNodes().run();
+  };
+
+  const handleColour = (id: string) => {
+    setActiveDropdown(null);
+    applyColourCommand(editor, id);
+  };
+
+  const colourRow = (label: string, command: 'highlight' | 'text-colour', names: readonly string[]) => {
+    const mark = command === 'highlight' ? 'highlight' : 'textColor';
+    return (
+      <div className="ftb-colours" role="group" aria-label={label}>
+        <span className="ftb-colours-name">{label}</span>
+        <div className="ftb-swatches">
+          {names.map((name, i) => (
+            <button
+              key={name}
+              type="button"
+              className={`ftb-swatch ${command}-${i + 1}`}
+              title={`${label}: ${name}`}
+              aria-label={`${label} ${name}`}
+              aria-pressed={editor.isActive(mark, { color: i + 1 })}
+              onClick={() => handleColour(`wrriter:${command}-${i + 1}`)}
+            >
+              {command === 'text-colour' ? 'A' : ''}
+            </button>
+          ))}
+          <button
+            type="button"
+            className="ftb-swatch none"
+            title={`No ${label.toLowerCase()}`}
+            aria-label={`No ${label.toLowerCase()}`}
+            onClick={() => handleColour(`wrriter:${command}-none`)}
+          />
+        </div>
+      </div>
+    );
   };
 
   return (
@@ -396,6 +434,8 @@ export const FloatingToolbar: React.FC<FloatingToolbarProps> = ({
             <button type="button" className={`ftb-dd-item ${isCode ? 'active' : ''}`} onClick={handleToggleCode}>
               Inline code
             </button>
+            {colourRow('Highlight', 'highlight', HIGHLIGHT_NAMES)}
+            {colourRow('Text colour', 'text-colour', TEXT_COLOUR_NAMES)}
             <button type="button" className="ftb-dd-item" onClick={handleClearFormatting}>
               Clear formatting
             </button>

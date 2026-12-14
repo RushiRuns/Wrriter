@@ -266,6 +266,7 @@ Record every query here as it is written.
 | `planBatchMoveLinks` | Keeps links right when several notes move at once, in one pass (`src/shared/domain/job-plans.ts`) | M5 | Built |
 | `moveOpenNotes`, `deleteOpenNotes` | Save and hold open notes around an action on several (`windows/main/batch-notes.ts`) | M5 | Built |
 | `BatchDeleteService` | Several notes to the Recycle Bin as one saved job | M5 | Built |
+| `applyColourCommand` | Sets or removes a highlight or text colour, for the toolbar and palette (`editor/colour-commands.ts`) | M5 | Built |
 | `RecycleBin` | Delete to the Windows Recycle Bin (`src/main/platform/recycle-bin.ts`) | M1 | Built |
 | `ShellOpen` | Open in the default app, show in File Explorer, web links after checking | M4 | Planned |
 | `VaultProtocol` | The one app protocol serving files inside open vaults (`src/main/platform/vault-protocol.ts`) | M2 | Built |

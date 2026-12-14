@@ -19,6 +19,25 @@ interface EditorCommandSpec {
   readonly keywords: readonly string[];
 }
 
+/** The names of the five highlight fills and five text colours, in the order of their numbers */
+export const HIGHLIGHT_NAMES = ['yellow', 'green', 'blue', 'pink', 'purple'] as const;
+export const TEXT_COLOUR_NAMES = ['red', 'teal', 'blue', 'purple', 'amber'] as const;
+
+export const COLOUR_PALETTE_COMMANDS: readonly EditorCommandSpec[] = [
+  ...HIGHLIGHT_NAMES.map((name, i) => ({
+    id: `wrriter:highlight-${i + 1}`,
+    title: `Highlight ${name}`,
+    keywords: ['highlight', 'mark', 'colour', 'color', name]
+  })),
+  { id: 'wrriter:highlight-none', title: 'Remove highlight', keywords: ['highlight', 'mark', 'clear'] },
+  ...TEXT_COLOUR_NAMES.map((name, i) => ({
+    id: `wrriter:text-colour-${i + 1}`,
+    title: `Text colour ${name}`,
+    keywords: ['text', 'colour', 'color', 'font', name]
+  })),
+  { id: 'wrriter:text-colour-none', title: 'Remove text colour', keywords: ['text', 'colour', 'color', 'clear'] }
+];
+
 /** The marks on the formatting toolbar, plus clearing them */
 export const FORMAT_PALETTE_COMMANDS: readonly EditorCommandSpec[] = [
   { id: 'wrriter:format-bold', title: 'Bold', keywords: ['bold', 'strong', 'format', 'text'] },
@@ -70,7 +89,7 @@ export function buildEditorPaletteCommands(options: EditorPaletteOptions = {}): 
       'slash'
     ])
   );
-  const formatCommands = FORMAT_PALETTE_COMMANDS.map((c) => make(c.id, c.title, 'Format', c.keywords));
+  const formatCommands = [...FORMAT_PALETTE_COMMANDS, ...COLOUR_PALETTE_COMMANDS].map((c) => make(c.id, c.title, 'Format', c.keywords));
   const turnIntoCommands = TURN_INTO_PALETTE_COMMANDS.map((c) => make(c.id, c.title, 'Turn into', c.keywords));
 
   return [...insertCommands, ...formatCommands, ...turnIntoCommands];

@@ -1,3 +1,5 @@
+import { COLOUR_PALETTE_COMMANDS } from '../palette/editor-commands';
+import { applyColourCommand } from './colour-commands';
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { onMenusClosed } from '../components/menu/menu-manager';
 import { flushSync } from 'react-dom';
@@ -2597,6 +2599,9 @@ export const EditorHost: React.FC<EditorHostProps> = ({
         }
       }],
       ['wrriter:format-clear', () => editorRef.current?.chain().focus().unsetAllMarks().clearNodes().run()],
+      ...COLOUR_PALETTE_COMMANDS.map(
+        ({ id }) => [id, () => editorRef.current && applyColourCommand(editorRef.current, id)] as [string, () => void]
+      ),
       ['wrriter:turn-into-paragraph', () => (editorRef.current?.chain().focus() as any)?.setParagraph().run()],
       ['wrriter:turn-into-heading-1', () => (editorRef.current?.chain().focus() as any)?.setHeading({ level: 1 }).run()],
       ['wrriter:turn-into-heading-2', () => (editorRef.current?.chain().focus() as any)?.setHeading({ level: 2 }).run()],

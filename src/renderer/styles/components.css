@@ -3891,3 +3891,50 @@
   color: var(--white);
   font-weight: 600;
 }
+
+/* Highlight and text colour, in the More menu of the floating toolbar */
+.ftb-colours {
+  padding: var(--s-1) var(--s-2);
+}
+
+.ftb-colours-name {
+  display: block;
+  margin-bottom: var(--s-1);
+  color: var(--tx2);
+  font-size: var(--fs-caption);
+}
+
+.ftb-swatches {
+  display: flex;
+  gap: var(--s-1);
+}
+
+.ftb-swatch {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  font-weight: var(--fw-bold);
+  cursor: pointer;
+}
+
+.ftb-swatch[aria-pressed="true"] {
+  border: 2px solid var(--tx);
+}
+.ftb-swatch.highlight-1 { background: var(--mk1); }
+.ftb-swatch.highlight-2 { background: var(--mk2); }
+.ftb-swatch.highlight-3 { background: var(--mk3); }
+.ftb-swatch.highlight-4 { background: var(--mk4); }
+.ftb-swatch.highlight-5 { background: var(--mk5); }
+.wr .ftb-swatch.text-colour-1 { color: var(--tc1); }
+.wr .ftb-swatch.text-colour-2 { color: var(--tc2); }
+.wr .ftb-swatch.text-colour-3 { color: var(--tc3); }
+.wr .ftb-swatch.text-colour-4 { color: var(--tc4); }
+.wr .ftb-swatch.text-colour-5 { color: var(--tc5); }
+
+/* None: an empty box with a line through it */
+.ftb-swatch.none {
+  background: linear-gradient(to top right, transparent 46%, var(--tx3) 46% 54%, transparent 54%);
+}

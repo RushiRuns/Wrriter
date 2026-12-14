@@ -332,12 +332,9 @@ export class NoteService {
       }
     }
 
-    // 2. Fallback to direct vault scan if index not initialized or empty
-    const scanRes = await this.vaultReader.listNotes(vaultRoot, {
-      // Only the notes of the folder being listed are opened for a preview
-      previewFor: (relPath) =>
-        folderFilter === null || folderFilter === '' || path.posix.dirname(relPath.replace(/\\/g, '/')) === folderFilter
-    });
+    // 2. The index has nothing for this view: it is not ready, or the view has no note. A folder is
+    // read on its own, so that an empty one does not cost a read of the whole vault
+    const scanRes = await this.vaultReader.listNotes(vaultRoot, { folder: folderFilter || undefined });
     if (!scanRes.ok) return scanRes;
 
     const filtered = scanRes.value.filter((note) => {

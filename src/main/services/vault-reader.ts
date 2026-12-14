@@ -106,6 +106,7 @@ export class VaultReader {
    *   the notes themselves)
    * - previewFor: a test for the notes that get a preview, for a list that shows one folder
    * - limit: at most this many notes, the newest
+   * - folder: only the notes directly in this folder. Nothing else in the vault is read
    * A vault that cannot be read is an error, not an empty list. A folder or note that cannot be read
    * inside it is skipped.
    */
@@ -131,7 +132,7 @@ export class VaultReader {
         const relPath = relPrefix ? `${relPrefix}/${entry.name}` : entry.name;
 
         if (entry.isDirectory()) {
-          await scan(fullPath, relPath, false);
+          if (!options.folder) await scan(fullPath, relPath, false);
         } else if (entry.isFile() && entry.name.endsWith('.md')) {
           let stat: fs.Stats;
           try {
@@ -164,7 +165,22 @@ export class VaultReader {
       return ok(undefined);
     };
 
-    const scanned = await scan(vaultRoot, '', true);
+    let scanned: Result<void>;
+    if (options.folder) {
+      // The vault itself must still be there, or an unplugged drive would read as an empty folder
+      try {
+        await fs.promises.stat(vaultRoot);
+      } catch {
+        return err({ kind: 'notFound' });
+      }
+      // A folder the whole scan would never enter has no notes, and a path cannot leave the vault
+      const parts = options.folder.split('/');
+      const hidden = parts.some((p) => p === '' || p.startsWith('.') || p.includes(':') || p.toLowerCase() === 'attachments');
+      if (hidden) return ok([]);
+      scanned = await scan(path.join(vaultRoot, ...parts), options.folder, false);
+    } else {
+      scanned = await scan(vaultRoot, '', true);
+    }
     if (!scanned.ok) return scanned;
 
     results.sort((a, b) => b.modified - a.modified);
@@ -185,6 +201,8 @@ export interface ScannedNote {
 }
 
 export interface ListNotesOptions {
+  /** Only the notes directly in this folder, as a path from the vault root with forward slashes */
+  folder?: string | undefined;
   /** Read the start of each note for a preview (default). False reads no note at all. */
   previews?: boolean;
   /** Only the notes this returns true for get a preview */

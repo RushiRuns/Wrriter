@@ -8,6 +8,8 @@
 
 ---
 
+[2026-12-14] - Tests: the pinned-note test skips the temporary file of a save in progress, which made it fail now and then. Architecturally: none
+
 [2026-12-14] - Note list: a view with no note reads only its own folder. It read the whole vault, so on 50,000 notes an emptied Inbox or an empty Archive took 14 s to open; now 2 ms (reference machine, packaged build, warm, Defender on). Architecturally: the list's fallback scan can be limited to one folder
 
 [2026-12-14] - Start-up: the index and the watcher now start when the saved notes are on screen, not after every file of the vault has been read, and requests that arrive together share one index worker. On 50,000 notes, packaged: first index 403 s to 143 s, relaunch with nothing changed 57 s to 15.5 s. Both are still over their targets (120 s and 3 s). 182 end-to-end tests pass, 1 skipped.

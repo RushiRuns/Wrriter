@@ -117,7 +117,8 @@ test('13: a pinned note that could not be deleted keeps its pin', async () => {
   await page.getByText('Pin note', { exact: true }).click();
   const pins = () => {
     const meta = path.join(t.vaultDir, '.wrriter');
-    return fs.readdirSync(meta).map((name) => fs.readFileSync(path.join(meta, name), 'utf8')).join('');
+    // A save in progress has a temporary file there, gone before it can be read
+    return fs.readdirSync(meta).filter((name) => !name.endsWith('.tmp')).map((name) => fs.readFileSync(path.join(meta, name), 'utf8')).join('');
   };
   await expect.poll(pins).toContain('Note.md');
   lock = await holdFile(file());

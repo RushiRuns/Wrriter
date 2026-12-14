@@ -187,7 +187,7 @@ Nothing that depends on a row is built until it is decided. Rows 15 to 17 are ne
 - [x] A folder created, renamed or moved outside Wrriter appears without a restart
 - [x] Notes pane: 320 px, the header with the pane toggle and folder name, the three-dot menu with Sort by, Show sort icon, Show previews, Show dates, Show images (remembered) and New folder. Select notes is in version 1 (decision 4)
 - [x] `VirtualList` and `NoteRow`: virtualised, paged by "continue after this row", 80 px rows. In M1 titles and dates are read from the folder. Preview lines and thumbnails arrive with the index in M3. TanStack Virtual or own code is picked on a 50,000-row scroll test
-- [ ] (no shortcut yet) Pinned group: pin and unpin from the right-click menu and a shortcut, stored in `.wrriter/pins.json` and never in the note
+- [x] Pinned group: pin and unpin from the right-click menu and a shortcut, stored in `.wrriter/pins.json` and never in the note (Ctrl+D, tests/e2e/pin-shortcut.e2e.ts)
 - [x] Sort: manual (fractional keys in `.wrriter/order.json`), modified and title. Created joins in M3. Notes with no key show at the top by modified time
 - [x] Note right-click menu: pin and delete to the Recycle Bin. Open in new tab joins in M2, duplicate in M3, pop out in M4
 - [x] Pane width limits and the smallest window size: Antigravity proposes, Krishna approves (UI hand-off section 13)

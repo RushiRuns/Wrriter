@@ -15,6 +15,7 @@ export const COMMAND_SHORTCUT_IDS: Readonly<Record<string, string>> = {
   'wrriter:new-note': 'file:new-note',
   'wrriter:close-tab': 'file:close-tab',
   'wrriter:rename-note': 'file:rename',
+  'wrriter:pin-note': 'file:pin-note',
   'wrriter:next-tab': 'nav:next-tab',
   'wrriter:prev-tab': 'nav:prev-tab',
   'wrriter:go-back': 'nav:go-back',

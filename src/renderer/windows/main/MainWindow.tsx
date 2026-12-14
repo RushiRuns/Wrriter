@@ -1552,6 +1552,13 @@ export const MainWindow: React.FC = () => {
   const handleMoveNoteDown = useCallback((noteToMove?: NoteListItem) => stepNote(1, noteToMove), [stepNote]);
 
   // Global Keyboard Shortcuts handler
+  // The open note's pin, for the shortcut and the palette: the latest list and folder are used
+  const togglePinOpenNoteRef = useRef(() => {});
+  togglePinOpenNoteRef.current = () => {
+    const open = notes.find((n) => n.path === selectedNotePath);
+    if (open) void handleTogglePinNote(open);
+  };
+
   useEffect(() => {
     const isTypingInNote = (e: KeyboardEvent) =>
       (e.target as Element | null)?.closest?.('.wrriter-prosemirror') != null;
@@ -1579,6 +1586,12 @@ export const MainWindow: React.FC = () => {
         setTimeout(() => {
           window.dispatchEvent(new CustomEvent('wrriter:focus-search'));
         }, 0);
+        return;
+      }
+      if (matchesShortcut(e, 'Ctrl+D')) {
+        e.preventDefault();
+        // A held key does not flip the pin again and again
+        if (!e.repeat) togglePinOpenNoteRef.current();
         return;
       }
       if (matchesShortcut(e, 'Ctrl+N')) {
@@ -1729,10 +1742,7 @@ export const MainWindow: React.FC = () => {
         title: 'Pin or unpin note',
         category: 'File',
         keywords: ['pin', 'star', 'favorite'],
-        run: () => {
-          const sel = notes.find((n) => n.path === selectedNotePath);
-          if (sel) void handleTogglePinNote(sel);
-        }
+        run: () => togglePinOpenNoteRef.current()
       },
       {
         id: 'wrriter:copy-wikilink',
@@ -2568,6 +2578,7 @@ export const MainWindow: React.FC = () => {
                   id: 'pin',
                   label: noteContextMenu.note.pinned ? 'Unpin note' : 'Pin note',
                   icon: <PinIcon style={{ width: 14, height: 14 }} />,
+                  ...shortcutOf('wrriter:pin-note'),
                   onClick: () => void handleTogglePinNote(noteContextMenu.note)
                 },
                 {

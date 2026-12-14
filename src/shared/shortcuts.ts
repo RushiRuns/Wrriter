@@ -40,6 +40,13 @@ export const SHORTCUTS: readonly ShortcutDefinition[] = [
     category: 'File',
     description: 'Rename the active note or selected folder'
   },
+  {
+    id: 'file:pin-note',
+    key: 'Ctrl+D',
+    title: 'Pin or unpin note',
+    category: 'File',
+    description: 'Pin the open note to the top of the list, or unpin it'
+  },
 
   // 2. Navigation & Tabs
   {

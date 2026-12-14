@@ -7,6 +7,7 @@ import {
   ShowInExplorerIcon,
   TrashTileIcon
 } from '../icons';
+import { shortcutTextFor } from '../../palette/app-commands';
 import { Menu, MenuItem, MenuDivider } from './Menu';
 
 export interface EditorMenuProps {
@@ -33,7 +34,12 @@ export const EditorMenu: React.FC<EditorMenuProps> = ({
   onPopOut
 }) => (
   <Menu isOpen={isOpen} onClose={onClose} menuId="editor-menu" className="ed" ariaLabel="Editor note options">
-    <MenuItem icon={<PinIcon className="ic m" />} label={isPinned ? 'Unpin note' : 'Pin note'} onSelect={onTogglePin} />
+    <MenuItem
+      icon={<PinIcon className="ic m" />}
+      label={isPinned ? 'Unpin note' : 'Pin note'}
+      shortcut={shortcutTextFor('wrriter:pin-note') ?? ''}
+      onSelect={onTogglePin}
+    />
     <MenuItem icon={<DuplicateIcon />} label="Duplicate" onSelect={() => onDuplicateNote?.()} />
     <MenuItem
       icon={<SearchTileIcon className="ic m" />}

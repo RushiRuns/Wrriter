@@ -12,10 +12,10 @@ import type { NoteService } from './note-service';
 
 const JOB_TYPE = 'notes.delete';
 
-interface DeleteParams {
+type DeleteParams = {
   readonly batchId: string;
   readonly paths: readonly string[];
-}
+};
 
 export class BatchDeleteService {
   private readonly jobService: JobService;

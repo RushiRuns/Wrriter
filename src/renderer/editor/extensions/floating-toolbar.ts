@@ -105,7 +105,7 @@ export const FloatingToolbarExtension = Extension.create<FloatingToolbarOptions>
             }
 
             // Determine active formatting marks
-            const state = tr.doc ? (tr as any) : null;
+            const state = tr.doc ? tr : null;
             let isBold = false;
             let isItalic = false;
             let isStrike = false;

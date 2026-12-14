@@ -187,9 +187,10 @@ export class AppDataStore {
     let content: string;
     try {
       content = await fs.promises.readFile(file, 'utf8');
-    } catch (error: any) {
-      if (error?.code === 'ENOENT') return { status: 'missing' };
-      await this.setAside(file, kind, `could not be read (${error?.code ?? error?.message ?? 'unknown error'})`);
+    } catch (error) {
+      const failure = error as NodeJS.ErrnoException | undefined;
+      if (failure?.code === 'ENOENT') return { status: 'missing' };
+      await this.setAside(file, kind, `could not be read (${failure?.code ?? failure?.message ?? 'unknown error'})`);
       return { status: 'corrupt' };
     }
 

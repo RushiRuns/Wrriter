@@ -33,10 +33,10 @@ export async function createDragExportCopy(
     const stat = await fs.promises.stat(sourceFullPath);
     await fs.promises.utimes(dest, stat.atime, stat.mtime);
     return ok(dest);
-  } catch (error: any) {
+  } catch (error) {
     await fs.promises.rm(dir, { recursive: true, force: true }).catch(() => {});
-    if (error?.code === 'ENOENT') return err({ kind: 'notFound' });
-    return err({ kind: 'unexpected', message: error?.message || 'Could not copy the note for the drag' });
+    if ((error as NodeJS.ErrnoException | undefined)?.code === 'ENOENT') return err({ kind: 'notFound' });
+    return err({ kind: 'unexpected', message: (error as Error | undefined)?.message || 'Could not copy the note for the drag' });
   }
 }
 

@@ -1,4 +1,4 @@
-import { type Node as PMNode, type Schema, Slice, Fragment } from '@tiptap/pm/model';
+import { type Node as PMNode, type Mark, type Schema, Slice, Fragment } from '@tiptap/pm/model';
 import { ReplaceStep, Transform } from '@tiptap/pm/transform';
 import { findPassThroughSpans } from '../../shared/markdown/pass-through';
 
@@ -12,7 +12,7 @@ export interface FindMatch {
   readonly to: number;
   readonly text: string;
   readonly isProtected: boolean;
-  readonly marks?: readonly any[] | undefined;
+  readonly marks?: readonly Mark[] | undefined;
 }
 
 export interface FindResult {
@@ -194,7 +194,7 @@ export function findMatchesInDoc(
       textStart: number;
       textEnd: number;
       posStart: number;
-      marks: readonly any[];
+      marks: readonly Mark[];
     }> | null = null;
 
     if (!isSingleTextChild) {
@@ -235,7 +235,7 @@ export function findMatchesInDoc(
 
       let absoluteFrom: number;
       let absoluteTo: number;
-      let marks: readonly any[];
+      let marks: readonly Mark[];
 
       if (isSingleTextChild) {
         absoluteFrom = pos + 1 + matchStartInBlock;
@@ -298,7 +298,7 @@ export function findMatchesInDoc(
  * Refuses replacement if the match is protected.
  */
 export function replaceOneMatch(
-  tr: any,
+  tr: Transform,
   schema: Schema,
   match: FindMatch,
   replacementText: string
@@ -310,7 +310,7 @@ export function replaceOneMatch(
   const marks = match.marks ?? tr.doc.resolve(match.from).marks();
 
   if (replacementText) {
-    const newNode = schema.text(replacementText, marks as any);
+    const newNode = schema.text(replacementText, marks);
     tr.replaceWith(match.from, match.to, newNode);
   } else {
     tr.delete(match.from, match.to);
@@ -325,7 +325,7 @@ export function replaceOneMatch(
  * If all replacements result in identical text or nothing changes, returns changed: false.
  */
 export function replaceAllMatches(
-  tr: any,
+  tr: Transform,
   schema: Schema,
   matches: readonly FindMatch[],
   replacementText: string
@@ -347,14 +347,14 @@ export function replaceAllMatches(
   const defaultSlice = replacementText
     ? new Slice(Fragment.from(schema.text(replacementText)), 0, 0)
     : Slice.empty;
-  const sliceCache = new Map<any, Slice>();
+  const sliceCache = new Map<readonly Mark[], Slice>();
   const sliceFor = (match: FindMatch): Slice => {
     if (!replacementText) return Slice.empty;
     const marks = match.marks;
     if (!marks || marks.length === 0) return defaultSlice;
     let cached = sliceCache.get(marks);
     if (!cached) {
-      cached = new Slice(Fragment.from(schema.text(replacementText, marks as any)), 0, 0);
+      cached = new Slice(Fragment.from(schema.text(replacementText, marks)), 0, 0);
       sliceCache.set(marks, cached);
     }
     return cached;

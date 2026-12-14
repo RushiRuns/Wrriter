@@ -40,9 +40,9 @@ export const FirstRunScreen: React.FC<FirstRunScreenProps> = ({ onVaultOpened })
       }
 
       onVaultOpened(openRes.value);
-    } catch (err: any) {
+    } catch (err) {
       setLoading(false);
-      setErrorMessage(err?.message || 'Failed to open vault.');
+      setErrorMessage((err as Partial<Error> | null | undefined)?.message || 'Failed to open vault.');
     }
   };
 
@@ -84,9 +84,9 @@ export const FirstRunScreen: React.FC<FirstRunScreenProps> = ({ onVaultOpened })
         return;
       }
       onVaultOpened(createRes.value);
-    } catch (err: any) {
+    } catch (err) {
       setLoading(false);
-      setErrorMessage(err?.message || 'Failed to create vault.');
+      setErrorMessage((err as Partial<Error> | null | undefined)?.message || 'Failed to create vault.');
     }
   };
 
@@ -102,8 +102,8 @@ export const FirstRunScreen: React.FC<FirstRunScreenProps> = ({ onVaultOpened })
         return;
       }
       await handleCreateVault(selectRes.value);
-    } catch (err: any) {
-      setErrorMessage(err?.message || 'Failed to select location.');
+    } catch (err) {
+      setErrorMessage((err as Partial<Error> | null | undefined)?.message || 'Failed to select location.');
     }
   };
 

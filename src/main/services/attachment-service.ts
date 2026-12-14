@@ -155,8 +155,8 @@ export class AttachmentService {
     const attachmentsDir = path.join(vaultRoot, 'attachments');
     try {
       await fs.promises.mkdir(attachmentsDir, { recursive: true });
-    } catch (error: any) {
-      return err({ kind: 'unexpected', message: error?.message || 'Failed to create attachments folder' });
+    } catch (error) {
+      return err({ kind: 'unexpected', message: (error as Error | undefined)?.message || 'Failed to create attachments folder' });
     }
 
     // The folder is hidden on disk too, once per vault. If that fails the attachment is still saved.
@@ -335,8 +335,8 @@ export class AttachmentService {
         await electronShell.openPath(absPath);
       }
       return ok(undefined);
-    } catch (error: any) {
-      return err({ kind: 'unexpected', message: error?.message || 'Failed to open attachment' });
+    } catch (error) {
+      return err({ kind: 'unexpected', message: (error as Error | undefined)?.message || 'Failed to open attachment' });
     }
   }
 
@@ -364,8 +364,8 @@ export class AttachmentService {
     try {
       await this.copyFileToClipboard(absPath);
       return ok(undefined);
-    } catch (error: any) {
-      return err({ kind: 'unexpected', message: error?.message || 'Failed to copy the file' });
+    } catch (error) {
+      return err({ kind: 'unexpected', message: (error as Error | undefined)?.message || 'Failed to copy the file' });
     }
   }
 
@@ -393,8 +393,8 @@ export class AttachmentService {
         electronShell.showItemInFolder(absPath);
       }
       return ok(undefined);
-    } catch (error: any) {
-      return err({ kind: 'unexpected', message: error?.message || 'Failed to reveal in explorer' });
+    } catch (error) {
+      return err({ kind: 'unexpected', message: (error as Error | undefined)?.message || 'Failed to reveal in explorer' });
     }
   }
 
@@ -412,8 +412,8 @@ export class AttachmentService {
         size: stat.size,
         name: path.basename(sourcePath)
       });
-    } catch (error: any) {
-      return err({ kind: 'unexpected', message: error?.message || 'File not found on disk' });
+    } catch (error) {
+      return err({ kind: 'unexpected', message: (error as Error | undefined)?.message || 'File not found on disk' });
     }
   }
 
@@ -444,8 +444,8 @@ export class AttachmentService {
         });
       }
       size = stat.size;
-    } catch (error: any) {
-      return err({ kind: 'unexpected', message: error?.message || 'Failed to read dropped file' });
+    } catch (error) {
+      return err({ kind: 'unexpected', message: (error as Error | undefined)?.message || 'Failed to read dropped file' });
     }
     if (options.signal?.aborted) return cancelled();
 
@@ -473,10 +473,10 @@ export class AttachmentService {
         fs.createWriteStream(tempPath),
         options.signal ? { signal: options.signal } : {}
       );
-    } catch (error: any) {
+    } catch (error) {
       await fs.promises.rm(tempPath, { force: true }).catch(() => {});
-      if (options.signal?.aborted || error?.name === 'AbortError') return cancelled();
-      return err({ kind: 'unexpected', message: error?.message || 'Failed to copy dropped file' });
+      if (options.signal?.aborted || (error as Error | undefined)?.name === 'AbortError') return cancelled();
+      return err({ kind: 'unexpected', message: (error as Error | undefined)?.message || 'Failed to copy dropped file' });
     }
 
     // The file is complete. If a cancel came in at the very end, nothing is left behind.
@@ -566,9 +566,9 @@ export class AttachmentService {
       // The file watcher ignores Wrriter's own writes
       this.safeWriter.rememberWrite(finalPath, 5000);
       return ok(describe(finalFileName));
-    } catch (error: any) {
+    } catch (error) {
       await fs.promises.rm(tempPath, { force: true }).catch(() => {});
-      return err({ kind: 'unexpected', message: error?.message || 'Failed to save dropped file' });
+      return err({ kind: 'unexpected', message: (error as Error | undefined)?.message || 'Failed to save dropped file' });
     }
   }
 
@@ -633,8 +633,8 @@ export class AttachmentService {
       claimedPath = null;
 
       return ok({ notePath: noteRelPath, title });
-    } catch (error: any) {
-      return err({ kind: 'unexpected', message: error?.message || 'Failed to import dropped file' });
+    } catch (error) {
+      return err({ kind: 'unexpected', message: (error as Error | undefined)?.message || 'Failed to import dropped file' });
     } finally {
       if (claimedPath) {
         await fs.promises.rm(claimedPath, { force: true }).catch(() => {});
@@ -742,8 +742,8 @@ export class AttachmentService {
         importedCount,
         rootName: rootBaseName
       });
-    } catch (error: any) {
-      return err({ kind: 'unexpected', message: error?.message || 'Failed to import dropped directory' });
+    } catch (error) {
+      return err({ kind: 'unexpected', message: (error as Error | undefined)?.message || 'Failed to import dropped directory' });
     }
   }
 }

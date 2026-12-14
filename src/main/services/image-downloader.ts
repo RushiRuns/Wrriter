@@ -236,8 +236,8 @@ export class ImageDownloader {
       }
 
       // Stream response chunks and count bytes to abort immediately if limit exceeded
-      if (response.body && typeof (response.body as any).getReader === 'function') {
-        const reader = (response.body as any).getReader();
+      if (response.body && typeof (response.body as ReadableStream<Uint8Array>).getReader === 'function') {
+        const reader = (response.body as ReadableStream<Uint8Array>).getReader();
         const chunks: Uint8Array[] = [];
         let totalBytes = 0;
 
@@ -275,12 +275,12 @@ export class ImageDownloader {
         };
       }
       return { ok: true, buffer };
-    } catch (fetchErr: any) {
-      if (fetchErr?.name === 'AbortError') {
+    } catch (fetchErr) {
+      if ((fetchErr as Error | undefined)?.name === 'AbortError') {
         return { ok: false, reason: 'Download timed out.' };
       }
 
-      const msg = fetchErr?.message || String(fetchErr);
+      const msg = (fetchErr as Error | undefined)?.message || String(fetchErr);
       if (
         msg.includes('ENOTFOUND') ||
         msg.includes('EAI_AGAIN') ||

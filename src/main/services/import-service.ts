@@ -1,5 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
+import type { OpenDialogOptions } from 'electron';
 import { SafeWriter } from './safe-writer';
 import { AttachmentService } from './attachment-service';
 import { claimNewFile, decodeImportedText, vaultContentTest } from './import-files';
@@ -26,7 +27,7 @@ export interface ImportServiceOptions {
   readonly onNotesCreated?: ((relPaths: string[]) => void) | undefined;
   readonly concurrency?: number | undefined;
   readonly dialogShowOpenDialog?:
-    | ((options: any) => Promise<{ canceled: boolean; filePaths: string[] }>)
+    | ((options: OpenDialogOptions) => Promise<{ canceled: boolean; filePaths: string[] }>)
     | undefined;
 }
 
@@ -110,7 +111,7 @@ export class ImportService {
   private readonly concurrency: number;
   private readonly onNotesCreated: ((relPaths: string[]) => void) | undefined;
   private readonly dialogShowOpenDialog?:
-    | ((options: any) => Promise<{ canceled: boolean; filePaths: string[] }>)
+    | ((options: OpenDialogOptions) => Promise<{ canceled: boolean; filePaths: string[] }>)
     | undefined;
 
   private readonly attachmentService: AttachmentService;
@@ -204,7 +205,7 @@ export class ImportService {
     let filePaths: string[] = [];
 
     if (this.dialogShowOpenDialog) {
-      const dialogOpts: any = {
+      const dialogOpts = {
         title: pickerType === 'folder' ? 'Select Folder to Import' : 'Select Notes to Import',
         properties: pickerType === 'folder' ? ['openDirectory'] : ['openFile', 'multiSelections'],
         filters:
@@ -214,7 +215,7 @@ export class ImportService {
                 { name: 'Markdown and Text Files', extensions: ['md', 'markdown', 'txt'] },
                 { name: 'All Files', extensions: ['*'] }
               ]
-      };
+      } as OpenDialogOptions;
       const res = await this.dialogShowOpenDialog(dialogOpts);
       if (res.canceled || !res.filePaths || res.filePaths.length === 0) {
         return ok(null);
@@ -227,7 +228,7 @@ export class ImportService {
       } catch {}
 
       if (electronDialog?.showOpenDialog) {
-        const dialogOpts: any = {
+        const dialogOpts = {
           title: pickerType === 'folder' ? 'Select Folder to Import' : 'Select Notes to Import',
           properties: pickerType === 'folder' ? ['openDirectory'] : ['openFile', 'multiSelections'],
           filters:
@@ -237,7 +238,7 @@ export class ImportService {
                   { name: 'Markdown and Text Files', extensions: ['md', 'markdown', 'txt'] },
                   { name: 'All Files', extensions: ['*'] }
                 ]
-        };
+        } as OpenDialogOptions;
         const res = await electronDialog.showOpenDialog(dialogOpts);
         if (res.canceled || !res.filePaths || res.filePaths.length === 0) {
           return ok(null);
@@ -626,8 +627,9 @@ export class ImportService {
       try {
         await fs.promises.rename(source, destination);
         return;
-      } catch (err: any) {
-        if ((err.code === 'EPERM' || err.code === 'EBUSY' || err.code === 'ENOENT') && attempt < retries) {
+      } catch (err) {
+        const { code } = err as NodeJS.ErrnoException;
+        if ((code === 'EPERM' || code === 'EBUSY' || code === 'ENOENT') && attempt < retries) {
           attempt++;
           await new Promise((r) => setTimeout(r, 20 * Math.pow(2, attempt)));
           continue;

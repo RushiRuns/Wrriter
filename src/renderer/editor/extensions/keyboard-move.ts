@@ -1,12 +1,12 @@
 import { Extension } from '@tiptap/core';
 import { EditorView } from '@tiptap/pm/view';
-import { EditorState, NodeSelection, TextSelection } from '@tiptap/pm/state';
+import { EditorState, NodeSelection, TextSelection, type Transaction } from '@tiptap/pm/state';
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
 import { getTopLevelBlocks, getHeadingSection } from './heading-folding';
 
 export interface EditorDispatcher {
   state: EditorState;
-  dispatch: (tr: any) => void;
+  dispatch: (tr: Transaction) => void;
 }
 
 /**

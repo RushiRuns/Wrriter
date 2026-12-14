@@ -12,8 +12,11 @@ export type IpcHandler<K extends IpcChannel> = (
   event: IpcMainInvokeEvent
 ) => Promise<Result<IpcChannelTable[K]['result']>> | Result<IpcChannelTable[K]['result']>;
 
+/** A handler as stored: its channel is only known at run time, where the validator has checked the args */
+type StoredHandler = (args: unknown, event: IpcMainInvokeEvent) => Promise<Result<unknown>> | Result<unknown>;
+
 export class IpcRouter {
-  private readonly handlers = new Map<IpcChannel, IpcHandler<any>>();
+  private readonly handlers = new Map<IpcChannel, StoredHandler>();
 
   constructor() {
     this.registerDefaultHandlers();
@@ -23,14 +26,14 @@ export class IpcRouter {
    * Registers a typed handler for a specific fixed channel.
    */
   register<K extends IpcChannel>(channel: K, handler: IpcHandler<K>): void {
-    this.handlers.set(channel, handler);
+    this.handlers.set(channel, handler as StoredHandler);
   }
 
   /**
    * Gets a registered typed handler (useful for unit testing services).
    */
   getHandler<K extends IpcChannel>(channel: K): IpcHandler<K> | undefined {
-    return this.handlers.get(channel);
+    return this.handlers.get(channel) as IpcHandler<K> | undefined;
   }
 
   /**

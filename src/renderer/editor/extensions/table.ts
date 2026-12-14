@@ -1,5 +1,5 @@
-import { Node, mergeAttributes } from '@tiptap/core';
-import { Plugin, PluginKey } from '@tiptap/pm/state';
+import { Node, mergeAttributes, type Command } from '@tiptap/core';
+import { Plugin, PluginKey, type Selection } from '@tiptap/pm/state';
 import type { EditorView } from '@tiptap/pm/view';
 
 /** The narrowest a dragged column can get, in pixels */
@@ -114,8 +114,8 @@ function startColumnDrag(view: EditorView, table: HTMLTableElement, col: number,
   window.addEventListener('blur', finish);
 }
 
-function goToNextTableCell(direction: 1 | -1) {
-  return ({ state, dispatch }: any) => {
+function goToNextTableCell(direction: 1 | -1): Command {
+  return ({ state, dispatch }) => {
     const { selection } = state;
     const { $from } = selection;
     let tableDepth = -1;
@@ -131,7 +131,7 @@ function goToNextTableCell(direction: 1 | -1) {
     const tableNode = $from.node(tableDepth);
     const cellPositions: number[] = [];
 
-    tableNode.descendants((node: any, pos: number) => {
+    tableNode.descendants((node, pos) => {
       if (node.type.name === 'tableCell' || node.type.name === 'tableHeader') {
         cellPositions.push(tablePos + pos + 1);
       }
@@ -148,7 +148,7 @@ function goToNextTableCell(direction: 1 | -1) {
     if (targetIdx >= 0 && targetIdx < cellPositions.length) {
       if (dispatch) {
         const nextPos = cellPositions[targetIdx]!;
-        const tr = state.tr.setSelection(state.selection.constructor.near(state.doc.resolve(nextPos)));
+        const tr = state.tr.setSelection((state.selection.constructor as typeof Selection).near(state.doc.resolve(nextPos)));
         dispatch(tr);
       }
       return true;
@@ -168,7 +168,7 @@ function goToNextTableCell(direction: 1 | -1) {
         const newRow = schema.nodes['tableRow']!.create(null, cells);
         const insertPos = tablePos + tableNode.nodeSize - 2;
         tr.insert(insertPos, newRow);
-        tr.setSelection(state.selection.constructor.near(tr.doc.resolve(insertPos + 2)));
+        tr.setSelection((state.selection.constructor as typeof Selection).near(tr.doc.resolve(insertPos + 2)));
         dispatch(tr);
       }
       return true;

@@ -1,5 +1,40 @@
 import { Mark, mergeAttributes } from '@tiptap/core';
 
+declare module '@tiptap/core' {
+  interface Commands<ReturnType> {
+    bold: {
+      setBold: () => ReturnType;
+      toggleBold: () => ReturnType;
+      unsetBold: () => ReturnType;
+    };
+    italic: {
+      setItalic: () => ReturnType;
+      toggleItalic: () => ReturnType;
+      unsetItalic: () => ReturnType;
+    };
+    strike: {
+      setStrike: () => ReturnType;
+      toggleStrike: () => ReturnType;
+      unsetStrike: () => ReturnType;
+    };
+    code: {
+      setCode: () => ReturnType;
+      toggleCode: () => ReturnType;
+      unsetCode: () => ReturnType;
+    };
+    highlight: {
+      setHighlight: (color?: number) => ReturnType;
+      toggleHighlight: (color?: number) => ReturnType;
+      unsetHighlight: () => ReturnType;
+    };
+    textColor: {
+      setTextColor: (color?: number) => ReturnType;
+      toggleTextColor: (color?: number) => ReturnType;
+      unsetTextColor: () => ReturnType;
+    };
+  }
+}
+
 export const BoldMark = Mark.create({
   name: 'bold',
   parseHTML() {
@@ -21,24 +56,24 @@ export const BoldMark = Mark.create({
   },
   addKeyboardShortcuts() {
     return {
-      'Mod-b': () => (this.editor.commands as any).toggleBold() as boolean
+      'Mod-b': () => this.editor.commands.toggleBold()
     };
   },
-  addCommands(): any {
+  addCommands() {
     return {
       setBold:
         () =>
-        ({ commands }: any) => {
+        ({ commands }) => {
           return commands.setMark(this.name);
         },
       toggleBold:
         () =>
-        ({ commands }: any) => {
+        ({ commands }) => {
           return commands.toggleMark(this.name);
         },
       unsetBold:
         () =>
-        ({ commands }: any) => {
+        ({ commands }) => {
           return commands.unsetMark(this.name);
         }
     };
@@ -55,24 +90,24 @@ export const ItalicMark = Mark.create({
   },
   addKeyboardShortcuts() {
     return {
-      'Mod-i': () => (this.editor.commands as any).toggleItalic() as boolean
+      'Mod-i': () => this.editor.commands.toggleItalic()
     };
   },
-  addCommands(): any {
+  addCommands() {
     return {
       setItalic:
         () =>
-        ({ commands }: any) => {
+        ({ commands }) => {
           return commands.setMark(this.name);
         },
       toggleItalic:
         () =>
-        ({ commands }: any) => {
+        ({ commands }) => {
           return commands.toggleMark(this.name);
         },
       unsetItalic:
         () =>
-        ({ commands }: any) => {
+        ({ commands }) => {
           return commands.unsetMark(this.name);
         }
     };
@@ -101,24 +136,24 @@ export const StrikeMark = Mark.create({
   },
   addKeyboardShortcuts() {
     return {
-      'Mod-Shift-x': () => (this.editor.commands as any).toggleStrike() as boolean
+      'Mod-Shift-x': () => this.editor.commands.toggleStrike()
     };
   },
-  addCommands(): any {
+  addCommands() {
     return {
       setStrike:
         () =>
-        ({ commands }: any) => {
+        ({ commands }) => {
           return commands.setMark(this.name);
         },
       toggleStrike:
         () =>
-        ({ commands }: any) => {
+        ({ commands }) => {
           return commands.toggleMark(this.name);
         },
       unsetStrike:
         () =>
-        ({ commands }: any) => {
+        ({ commands }) => {
           return commands.unsetMark(this.name);
         }
     };
@@ -134,21 +169,21 @@ export const CodeMark = Mark.create({
   renderHTML({ HTMLAttributes }) {
     return ['code', mergeAttributes(HTMLAttributes, { class: 'ic2 mono inline-code' }), 0];
   },
-  addCommands(): any {
+  addCommands() {
     return {
       setCode:
         () =>
-        ({ commands }: any) => {
+        ({ commands }) => {
           return commands.setMark(this.name);
         },
       toggleCode:
         () =>
-        ({ commands }: any) => {
+        ({ commands }) => {
           return commands.toggleMark(this.name);
         },
       unsetCode:
         () =>
-        ({ commands }: any) => {
+        ({ commands }) => {
           return commands.unsetMark(this.name);
         }
     };
@@ -192,19 +227,19 @@ export const HighlightMark = Mark.create({
   renderHTML({ mark, HTMLAttributes }) {
     return ['mark', mergeAttributes(HTMLAttributes, { class: `mk m${clampColour(mark.attrs['color'])}` }), 0];
   },
-  addCommands(): any {
+  addCommands() {
     return {
       setHighlight:
         (color = 1) =>
-        ({ commands }: any) =>
+        ({ commands }) =>
           commands.setMark(this.name, { color: clampColour(color) }),
       toggleHighlight:
         (color = 1) =>
-        ({ commands }: any) =>
+        ({ commands }) =>
           commands.toggleMark(this.name, { color: clampColour(color) }),
       unsetHighlight:
         () =>
-        ({ commands }: any) =>
+        ({ commands }) =>
           commands.unsetMark(this.name)
     };
   }
@@ -223,19 +258,19 @@ export const TextColorMark = Mark.create({
   renderHTML({ mark, HTMLAttributes }) {
     return ['span', mergeAttributes(HTMLAttributes, { class: `fc fc${clampColour(mark.attrs['color'])}` }), 0];
   },
-  addCommands(): any {
+  addCommands() {
     return {
       setTextColor:
         (color = 1) =>
-        ({ commands }: any) =>
+        ({ commands }) =>
           commands.setMark(this.name, { color: clampColour(color) }),
       toggleTextColor:
         (color = 1) =>
-        ({ commands }: any) =>
+        ({ commands }) =>
           commands.toggleMark(this.name, { color: clampColour(color) }),
       unsetTextColor:
         () =>
-        ({ commands }: any) =>
+        ({ commands }) =>
           commands.unsetMark(this.name)
     };
   }

@@ -1,5 +1,5 @@
 import { Extension } from '@tiptap/core';
-import { Plugin, PluginKey } from '@tiptap/pm/state';
+import { Plugin, PluginKey, type NodeSelection } from '@tiptap/pm/state';
 import { markdownToTipTapDoc } from '../markdown-converter';
 import { encodeAttachmentPath } from '../../../shared/domain/attachments';
 import { isEditorHtml, keepBlocksWhole, shouldReadAsHtml } from './clipboard-html';
@@ -142,7 +142,7 @@ export const PasteHandlerExtension = Extension.create<PasteHandlerOptions>({
             const selection = view.state.selection;
             const { $from } = selection;
             const isInsideCodeBlock = $from.parent.type.name === 'codeBlock';
-            const isCodeBlockNodeSelected = (selection as any).node?.type?.name === 'codeBlock';
+            const isCodeBlockNodeSelected = (selection as Partial<NodeSelection>).node?.type?.name === 'codeBlock';
 
             if (isInsideCodeBlock || isCodeBlockNodeSelected) {
               const codeText = plainText || (htmlText ? extractPlainTextFromHtml(htmlText) : '');
@@ -150,7 +150,7 @@ export const PasteHandlerExtension = Extension.create<PasteHandlerOptions>({
                 if (isInsideCodeBlock) {
                   view.dispatch(view.state.tr.replaceSelectionWith(view.state.schema.text(codeText)).setMeta('paste', true));
                 } else if (isCodeBlockNodeSelected) {
-                  const node = (selection as any).node;
+                  const node = (selection as NodeSelection).node;
                   const codeBlockType = view.state.schema.nodes['codeBlock'];
                   if (codeBlockType) {
                     const newCodeBlock = codeBlockType.create(

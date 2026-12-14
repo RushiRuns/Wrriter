@@ -738,7 +738,7 @@ export class IndexDb {
         return [];
       }
 
-      const params: any[] = [escaped];
+      const params: (string | number)[] = [escaped];
       const whereClauses: string[] = ['fts_notes MATCH ?'];
 
       for (const t of tags) {
@@ -801,7 +801,7 @@ export class IndexDb {
 
     // Case 2: No text query, but tag/status/folder filters are present
     if (tags.length > 0 || statuses.length > 0 || folders.length > 0) {
-      const params: any[] = [];
+      const params: (string | number)[] = [];
       const whereClauses: string[] = ['1=1'];
 
       for (const t of tags) {

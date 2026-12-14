@@ -4,7 +4,7 @@ import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { onMenusClosed } from '../components/menu/menu-manager';
 import { flushSync } from 'react-dom';
 import { Extension } from '@tiptap/core';
-import { Editor } from '@tiptap/core';
+import { Editor, type JSONContent } from '@tiptap/core';
 import { EditorState, Plugin as ProseMirrorPlugin, Transaction } from '@tiptap/pm/state';
 import { history, undo, redo } from '@tiptap/pm/history';
 import { keymap } from '@tiptap/pm/keymap';
@@ -76,7 +76,7 @@ import { backlinkLookup } from './backlinks';
 import { ContextMenu } from '../components/menu/ContextMenu';
 import { TabStrip } from '../components/TabStrip';
 import { PopOutIcon } from '../components/icons';
-import { markdownToTipTapDoc, tipTapDocToMarkdown } from './markdown-converter';
+import { markdownToTipTapDoc, tipTapDocToMarkdown, type TipTapDocJSON } from './markdown-converter';
 import { placeCaretNear } from './click-empty-space';
 import { buildEditorMarkdown, planEditorSave } from './note-save';
 import {
@@ -153,7 +153,7 @@ const sessionFindMemory = {
 export function toggleTaskItemTransaction(
   tr: Transaction,
   nodePos: number,
-  currentAttrs: Record<string, any>
+  currentAttrs: Record<string, unknown>
 ): Transaction {
   const nextChecked = !currentAttrs['checked'];
   return tr
@@ -171,7 +171,7 @@ export function toggleTaskItemTransaction(
 export function toggleCalloutFoldTransaction(
   tr: Transaction,
   nodePos: number,
-  currentAttrs: Record<string, any>
+  currentAttrs: Record<string, unknown>
 ): Transaction {
   return tr
     .setNodeMarkup(nodePos, undefined, {
@@ -198,7 +198,10 @@ export function subscribeToNoteSaved(target: EventTarget, onNotesChanged: () => 
  * history included. Loading the note with setContent instead would keep the history of the
  * note that was open before, and Ctrl+Z would bring that note's text back into this one.
  */
-export function createFreshNoteState(current: EditorState, docJson: Record<string, unknown>): EditorState {
+export function createFreshNoteState(
+  current: EditorState,
+  docJson: TipTapDocJSON | Record<string, unknown>
+): EditorState {
   return EditorState.create({
     schema: current.schema,
     doc: current.schema.nodeFromJSON(docJson),
@@ -263,6 +266,10 @@ export interface TabSession {
   editVersion?: number;
   /** Why the last save failed; set until a save works. The text stays in the tab meanwhile. */
   saveFailure?: string | null;
+  /** The outside text whose copy could not be saved, so the user is told of it once */
+  _conflictFailedFor?: string | undefined;
+  /** Set once the user was told that the note's file went away outside Wrriter */
+  _deletedNotified?: boolean;
 }
 
 export interface EditorHostProps {
@@ -552,7 +559,7 @@ export const EditorHost: React.FC<EditorHostProps> = ({
     openNotes: () => tabsRef.current.values(),
     shownNote: () => tabsRef.current.get(shownPathRef.current ?? ''),
     view: () => editorRef.current?.view ?? null,
-    stateFromText: (text) => createFreshNoteState(editorRef.current!.state, markdownToTipTapDoc(text) as any),
+    stateFromText: (text) => createFreshNoteState(editorRef.current!.state, markdownToTipTapDoc(text)),
     readNote: async (path) => {
       const res = await window.wrriter?.note?.read?.({ path });
       return res?.ok ? res.value.text : null;
@@ -635,15 +642,15 @@ export const EditorHost: React.FC<EditorHostProps> = ({
         });
         if (settled.kind === 'failed') {
           // Left as it is, so the next check tries again; the user is told once per version
-          if ((tab as any)._conflictFailedFor !== outsideText) {
-            (tab as any)._conflictFailedFor = outsideText;
+          if (tab._conflictFailedFor !== outsideText) {
+            tab._conflictFailedFor = outsideText;
             onNoticeRef.current?.(externalCopyNotice(tab.title, settled));
           }
           return settled;
         }
         onNoticeRef.current?.(externalCopyNotice(tab.title, settled));
       }
-      (tab as any)._conflictFailedFor = undefined;
+      tab._conflictFailedFor = undefined;
       tab.originalBytes = encodeUtf8(outsideText);
       tab.lastSavedText = outsideText;
       return settled;
@@ -660,7 +667,7 @@ export const EditorHost: React.FC<EditorHostProps> = ({
 
       // Quick capture mode: write to Inbox/ on first content; skip write if empty
       if (isQuickCapture) {
-        const bodyMarkdown = tipTapDocToMarkdown(tab.editorState.doc.toJSON() as any);
+        const bodyMarkdown = tipTapDocToMarkdown(tab.editorState.doc.toJSON() as TipTapDocJSON);
         if (!bodyMarkdown.trim() && !tab.path) {
           markSaved(tab, versionSaved);
           return true;
@@ -673,7 +680,7 @@ export const EditorHost: React.FC<EditorHostProps> = ({
             buildEditorMarkdown({
               original: tab.originalBytes,
               lastSavedText: tab.lastSavedText || '',
-              doc: tab.editorState!.doc.toJSON() as any,
+              doc: tab.editorState!.doc.toJSON() as TipTapDocJSON,
               tags: tab.tags,
               status: tab.status,
               created: tab.created,
@@ -740,7 +747,7 @@ export const EditorHost: React.FC<EditorHostProps> = ({
         const plan = planEditorSave({
           original: tab.originalBytes,
           lastSavedText: tab.lastSavedText || '',
-          doc: tab.editorState.doc.toJSON() as any,
+          doc: tab.editorState.doc.toJSON() as TipTapDocJSON,
           tags: tab.tags,
           status: tab.status,
           created: tab.created,
@@ -1755,7 +1762,7 @@ export const EditorHost: React.FC<EditorHostProps> = ({
       setActiveTabPath(null);
       activePathRef.current = null;
       shownPathRef.current = null;
-      editor.view.updateState(createFreshNoteState(editor.state, markdownToTipTapDoc('') as any));
+      editor.view.updateState(createFreshNoteState(editor.state, markdownToTipTapDoc('')));
       return;
     }
 
@@ -1895,7 +1902,7 @@ export const EditorHost: React.FC<EditorHostProps> = ({
         }
 
         // Load the note into a fresh state so this tab starts with an empty undo history
-        showNoteState(editor.view, createFreshNoteState(editor.state, docJson as any), targetTab.path);
+        showNoteState(editor.view, createFreshNoteState(editor.state, docJson), targetTab.path);
         refreshFileChipsRef.current(editor, targetTab.path);
         editor.view.dispatch(
           editor.state.tr.setMeta(propertiesLinePluginKey, { tags, status })
@@ -1932,7 +1939,7 @@ export const EditorHost: React.FC<EditorHostProps> = ({
         // Target tab in memory but editorState cleared (e.g. quietly reloaded in place while in background)
         const rawText = targetTab.lastSavedText ?? (targetTab.originalBytes.length > 0 ? new TextDecoder().decode(targetTab.originalBytes) : '');
         const docJson = markdownToTipTapDoc(rawText);
-        showNoteState(editor.view, createFreshNoteState(editor.state, docJson as any), targetTab.path);
+        showNoteState(editor.view, createFreshNoteState(editor.state, docJson), targetTab.path);
         refreshFileChipsRef.current(editor, targetTab.path);
         editor.view.dispatch(
           editor.state.tr.setMeta(propertiesLinePluginKey, {
@@ -2026,8 +2033,8 @@ export const EditorHost: React.FC<EditorHostProps> = ({
       // Deleted while it was being read: that is not news to the user
       if (tab.isBeingDeleted || tab.isRemoved) continue;
       if (!res.ok) {
-        if (tab.originalBytes.length > 0 && !(tab as any)._deletedNotified) {
-          (tab as any)._deletedNotified = true;
+        if (tab.originalBytes.length > 0 && !tab._deletedNotified) {
+          tab._deletedNotified = true;
           onNoticeRef.current?.(`"${tab.title}" was moved or deleted outside Wrriter. Your text is kept in the tab.`);
         }
         continue;
@@ -2062,7 +2069,7 @@ export const EditorHost: React.FC<EditorHostProps> = ({
           const docJson = markdownToTipTapDoc(newText);
           if (editorRef.current && tab.path === shownPathRef.current) {
             const currentSelection = editorRef.current.state.selection;
-            editorRef.current.commands.setContent(docJson as any, { emitUpdate: false });
+            editorRef.current.commands.setContent(docJson as JSONContent, { emitUpdate: false });
             try {
               const maxPos = editorRef.current.state.doc.content.size;
               const from = Math.min(currentSelection.from, maxPos);
@@ -2091,7 +2098,7 @@ export const EditorHost: React.FC<EditorHostProps> = ({
   useEffect(() => {
     let lastCheckTime = 0;
     let isChecking = false;
-    let interval: any = null;
+    let interval: ReturnType<typeof setInterval> | null = null;
 
     const performCheck = async () => {
       if (isChecking) return;
@@ -2587,10 +2594,10 @@ export const EditorHost: React.FC<EditorHostProps> = ({
 
     // Palette commands for formatting and block conversions
     const formatListeners: [string, () => void][] = [
-      ['wrriter:format-bold', () => (editorRef.current?.chain().focus() as any)?.toggleBold().run()],
-      ['wrriter:format-italic', () => (editorRef.current?.chain().focus() as any)?.toggleItalic().run()],
-      ['wrriter:format-strikethrough', () => (editorRef.current?.chain().focus() as any)?.toggleStrike().run()],
-      ['wrriter:format-code', () => (editorRef.current?.chain().focus() as any)?.toggleCode().run()],
+      ['wrriter:format-bold', () => editorRef.current?.chain().focus().toggleBold().run()],
+      ['wrriter:format-italic', () => editorRef.current?.chain().focus().toggleItalic().run()],
+      ['wrriter:format-strikethrough', () => editorRef.current?.chain().focus().toggleStrike().run()],
+      ['wrriter:format-code', () => editorRef.current?.chain().focus().toggleCode().run()],
       ['wrriter:format-link', () => {
         if (editorRef.current) {
           const currentHref = editorRef.current.getAttributes('webLink')?.href || '';
@@ -2602,15 +2609,15 @@ export const EditorHost: React.FC<EditorHostProps> = ({
       ...COLOUR_PALETTE_COMMANDS.map(
         ({ id }) => [id, () => editorRef.current && applyColourCommand(editorRef.current, id)] as [string, () => void]
       ),
-      ['wrriter:turn-into-paragraph', () => (editorRef.current?.chain().focus() as any)?.setParagraph().run()],
-      ['wrriter:turn-into-heading-1', () => (editorRef.current?.chain().focus() as any)?.setHeading({ level: 1 }).run()],
-      ['wrriter:turn-into-heading-2', () => (editorRef.current?.chain().focus() as any)?.setHeading({ level: 2 }).run()],
-      ['wrriter:turn-into-heading-3', () => (editorRef.current?.chain().focus() as any)?.setHeading({ level: 3 }).run()],
-      ['wrriter:turn-into-quote', () => (editorRef.current?.chain().focus() as any)?.toggleBlockquote().run()],
-      ['wrriter:turn-into-code-block', () => (editorRef.current?.chain().focus() as any)?.toggleCodeBlock().run()],
-      ['wrriter:turn-into-bullet-list', () => (editorRef.current?.chain().focus() as any)?.toggleBulletList().run()],
-      ['wrriter:turn-into-numbered-list', () => (editorRef.current?.chain().focus() as any)?.toggleOrderedList().run()],
-      ['wrriter:turn-into-task-list', () => (editorRef.current?.chain().focus() as any)?.toggleTaskList().run()]
+      ['wrriter:turn-into-paragraph', () => editorRef.current?.chain().focus().setParagraph().run()],
+      ['wrriter:turn-into-heading-1', () => editorRef.current?.chain().focus().setHeading({ level: 1 }).run()],
+      ['wrriter:turn-into-heading-2', () => editorRef.current?.chain().focus().setHeading({ level: 2 }).run()],
+      ['wrriter:turn-into-heading-3', () => editorRef.current?.chain().focus().setHeading({ level: 3 }).run()],
+      ['wrriter:turn-into-quote', () => editorRef.current?.chain().focus().toggleBlockquote().run()],
+      ['wrriter:turn-into-code-block', () => editorRef.current?.chain().focus().toggleCodeBlock().run()],
+      ['wrriter:turn-into-bullet-list', () => editorRef.current?.chain().focus().toggleBulletList().run()],
+      ['wrriter:turn-into-numbered-list', () => editorRef.current?.chain().focus().toggleOrderedList().run()],
+      ['wrriter:turn-into-task-list', () => editorRef.current?.chain().focus().toggleTaskList().run()]
     ];
 
     const handleCloseAllMenus = (except?: string) => {
@@ -3162,9 +3169,9 @@ export const EditorHost: React.FC<EditorHostProps> = ({
                 if (!/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(url) && !url.startsWith('#') && !url.endsWith('.md')) {
                   url = `https://${url}`;
                 }
-                (editorRef.current.chain().focus() as any).setLink({ href: url }).run();
+                editorRef.current.chain().focus().setLink({ href: url }).run();
               } else {
-                (editorRef.current.chain().focus() as any).unsetLink().run();
+                editorRef.current.chain().focus().unsetLink().run();
               }
             }
             setIsLinkDialogOpen(false);

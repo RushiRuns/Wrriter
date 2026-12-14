@@ -10,7 +10,7 @@ export interface JobExecutionCallbacks {
   onProgress?: (completed: number, total: number) => Promise<void>;
   /** Called before the first file is written, with a fingerprint of what each file will then hold */
   onPlanned?: (results: Record<string, string>) => Promise<void>;
-  fileHandler: (vaultRoot: string, relPath: string, params: Record<string, any>) => Promise<string | Buffer | null>; // returns null to skip
+  fileHandler: (vaultRoot: string, relPath: string, params: Record<string, unknown>) => Promise<string | Buffer | null>; // returns null to skip
 }
 
 export interface JobFileFailure {

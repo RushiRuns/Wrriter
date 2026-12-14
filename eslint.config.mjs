@@ -19,8 +19,8 @@ export default [
     },
     rules: {
       '@typescript-eslint/no-floating-promises': 'error',
-      // Forbidden by SYSTEM.md. A warning until the older uses are cleared, then an error
-      '@typescript-eslint/no-explicit-any': 'warn'
+      // Forbidden by SYSTEM.md
+      '@typescript-eslint/no-explicit-any': 'error'
     }
   },
   {

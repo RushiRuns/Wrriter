@@ -11,7 +11,7 @@ import { parseFrontmatter, updateFrontmatter } from './frontmatter';
 import { renameTagInList } from './tags';
 import { resolveLink, type NoteReference } from './links';
 
-export interface NoteRenameJobParams {
+export type NoteRenameJobParams = {
   readonly oldTitle: string;
   readonly newTitle: string;
   readonly oldPath: string; // Relative path without .md, e.g. "Work/OldNote"
@@ -24,7 +24,7 @@ export interface NoteRenameJobParams {
   readonly sameNameNotes?: readonly { readonly path: string; readonly modified: number }[];
   /** Modified time of the renamed note, used when a plain link could point at several notes */
   readonly renamedNoteModified?: number;
-}
+};
 
 /**
  * Applies `fn` to the parts of a note that are not code: fenced blocks (``` or ~~~) and
@@ -125,24 +125,24 @@ const rewriteMarkdownLinks = (text: string, move: LinkMove): string =>
 
 const samePath = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();
 
-export interface FolderRenameJobParams {
+export type FolderRenameJobParams = {
   readonly oldFolderRelPath: string; // e.g. "Projects/Alpha"
   readonly newFolderRelPath: string; // e.g. "Projects/Beta"
-}
+};
 
-export interface NoteMoveJobParams {
+export type NoteMoveJobParams = {
   readonly oldNoteRelPath: string; // e.g. "Work/Note.md"
   readonly newNoteRelPath: string; // e.g. "Archive/Note.md"
-}
+};
 
-export interface TagRenameJobParams {
+export type TagRenameJobParams = {
   readonly oldTag: string;
   readonly newTag: string;
-}
+};
 
-export interface TagDeleteJobParams {
+export type TagDeleteJobParams = {
   readonly tag: string;
-}
+};
 
 /**
  * Rewrites the wikilinks and markdown links that point at a renamed note, the note's own included.

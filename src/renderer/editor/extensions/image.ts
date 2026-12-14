@@ -91,7 +91,7 @@ export function resizedImageWidth(options: {
   return Math.round(Math.min(upper, Math.max(MIN_IMAGE_WIDTH, raw)));
 }
 
-function isInside(container: any, target: any): boolean {
+function isInside(container: globalThis.Node, target: globalThis.Node | null): boolean {
   for (let el = target; el; el = el.parentNode) {
     if (el === container) return true;
   }
@@ -120,19 +120,19 @@ export function createImageNodeView(options: ImageNodeViewOptions): NodeView {
   let renderedAddress: string | null = null;
   let renderedAlt: string | null = null;
 
-  const make = (tag: string, className?: string): any => {
-    const el: any = doc.createElement(tag);
+  const make = <K extends keyof HTMLElementTagNameMap>(tag: K, className?: string): HTMLElementTagNameMap[K] => {
+    const el = doc.createElement(tag);
     if (className) el.className = className;
     return el;
   };
 
-  const dom: any = make('div');
+  const dom = make('div');
   dom.setAttribute('data-image-block', 'true');
-  const frame: any = make('div', 'ph');
+  const frame = make('div', 'ph');
   dom.appendChild(frame);
 
   // Corner handles. The CSS gives them pointer-events: none (they were only drawn); here they work.
-  const handles: any[] = (['tl', 'tr', 'bl', 'br'] as Corner[]).map((corner) => {
+  const handles = (['tl', 'tr', 'bl', 'br'] as Corner[]).map((corner) => {
     const handle = make('div', `phh ${corner}`);
     handle.style.setProperty('pointer-events', 'auto');
     handle.style.setProperty('cursor', corner === 'tl' || corner === 'br' ? 'nwse-resize' : 'nesw-resize');
@@ -141,11 +141,11 @@ export function createImageNodeView(options: ImageNodeViewOptions): NodeView {
     return handle;
   });
 
-  const bar: any = make('div', 'phbar');
+  const bar = make('div', 'phbar');
   bar.setAttribute('contenteditable', 'false');
   dom.appendChild(bar);
 
-  const makeButton = (label: string, attrs: Record<string, string>): any => {
+  const makeButton = (label: string, attrs: Record<string, string>): HTMLButtonElement => {
     const button = make('button', 'fb');
     button.setAttribute('type', 'button');
     for (const [key, value] of Object.entries(attrs)) button.setAttribute(key, value);
@@ -153,7 +153,7 @@ export function createImageNodeView(options: ImageNodeViewOptions): NodeView {
     bar.appendChild(button);
     return button;
   };
-  const alignButtons: Record<Alignment, any> = {
+  const alignButtons: Record<Alignment, HTMLButtonElement> = {
     left: makeButton('Left', { 'data-align': 'left' }),
     center: makeButton('Center', { 'data-align': 'center' }),
     right: makeButton('Right', { 'data-align': 'right' })
@@ -183,8 +183,8 @@ export function createImageNodeView(options: ImageNodeViewOptions): NodeView {
   });
 
   // Double-click the picture: back to its natural size
-  frame.addEventListener('dblclick', (event: any) => {
-    if (event.target?.tagName === 'IMG') {
+  frame.addEventListener('dblclick', (event) => {
+    if ((event.target as Element | null)?.tagName === 'IMG') {
       event.preventDefault();
       updateAttrs({ width: null });
     }
@@ -196,7 +196,7 @@ export function createImageNodeView(options: ImageNodeViewOptions): NodeView {
     const corner = handle.getAttribute('data-corner') as Corner;
     // Stop the browser starting to drag the whole (draggable) picture instead
     handle.addEventListener('mousedown', (event: Event) => event.preventDefault());
-    handle.addEventListener('pointerdown', (event: any) => {
+    handle.addEventListener('pointerdown', (event) => {
       event.preventDefault();
       event.stopPropagation();
 
@@ -207,7 +207,7 @@ export function createImageNodeView(options: ImageNodeViewOptions): NodeView {
       const alignment = ((node.attrs['alignment'] as Alignment) || 'left') as Alignment;
       let current = startWidth;
 
-      const onMove = (move: any): void => {
+      const onMove = (move: PointerEvent): void => {
         current = resizedImageWidth({ startWidth, deltaX: move.clientX - startX, corner, alignment, maxWidth });
         dom.style.setProperty('--pw', `${current}px`);
       };
@@ -295,7 +295,9 @@ export function createImageNodeView(options: ImageNodeViewOptions): NodeView {
       renderedAlt = alt;
       renderFrame(sources);
     }
-    const img = frame.children?.find?.((child: any) => child.tagName === 'IMG');
+    // An HTMLCollection has no find of its own, so this is optional all the way
+    const children = frame.children as unknown as { find?: (test: (child: Element) => boolean) => Element | undefined };
+    const img = children?.find?.((child) => child.tagName === 'IMG');
     if (img) {
       if (width) img.setAttribute('width', String(width));
       else img.removeAttribute('width');
@@ -317,12 +319,12 @@ export function createImageNodeView(options: ImageNodeViewOptions): NodeView {
       // Left, centre or right: the picture glides from where it was to where it is now
       const alignmentChanged = updated.attrs['alignment'] !== node.attrs['alignment'];
       const firstRect =
-        alignmentChanged && typeof (frame as any).getBoundingClientRect === 'function'
-          ? (frame as any).getBoundingClientRect()
+        alignmentChanged && typeof frame.getBoundingClientRect === 'function'
+          ? frame.getBoundingClientRect()
           : null;
       node = updated;
       render();
-      if (firstRect) flipGlide(frame as unknown as HTMLElement, firstRect);
+      if (firstRect) flipGlide(frame, firstRect);
       return true;
     },
     selectNode(): void {
@@ -334,7 +336,7 @@ export function createImageNodeView(options: ImageNodeViewOptions): NodeView {
       dom.classList.remove('on');
     },
     stopEvent(event: Event): boolean {
-      const target: any = event.target;
+      const target = event.target as Element | null;
       if (!target) return false;
       if (isInside(bar, target) || handles.some((h) => isInside(h, target))) return true;
       if (event.type === 'dblclick' && target.tagName === 'IMG') return true;
@@ -402,7 +404,7 @@ export const ImageNode = Node.create({
           return {
             src: writtenSrc(img),
             alt: img.getAttribute('alt') || '',
-            width: isNaN(width as any) ? null : width,
+            width: isNaN(width as number) ? null : width,
             alignment
           };
         }
@@ -417,7 +419,7 @@ export const ImageNode = Node.create({
           return {
             src: writtenSrc(img),
             alt: img.getAttribute('alt') || '',
-            width: isNaN(width as any) ? null : width,
+            width: isNaN(width as number) ? null : width,
             alignment: 'center'
           };
         }

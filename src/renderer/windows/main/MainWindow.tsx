@@ -737,7 +737,7 @@ export const MainWindow: React.FC = () => {
       setImportProgress(data);
     });
 
-    const unsubCompleted = window.wrriter.import.onCompleted?.((summary: any) => {
+    const unsubCompleted = window.wrriter.import.onCompleted?.((summary) => {
       setImportProgress(null);
       void refreshFolders();
       void refreshNotes();
@@ -1190,7 +1190,7 @@ export const MainWindow: React.FC = () => {
         const numbered = numberedNameNotice(newPath, finalPath);
         setNoticeMessage(`Moved to ${targetFolderRelPath || 'Notes'}${numbered ? `. ${numbered}` : ''}`);
       } else {
-        setNoticeMessage((res.error as any)?.rule || 'Failed to move note');
+        setNoticeMessage((res.error as { readonly rule?: string } | undefined)?.rule || 'Failed to move note');
       }
     }
   };
@@ -1586,7 +1586,7 @@ export const MainWindow: React.FC = () => {
       await refreshFolders();
       await refreshNotes();
       window.dispatchEvent(new CustomEvent(CARET_BELOW_TITLE_EVENT, { detail: { path: made.path } }));
-      handleSelectNote(isNewTab ? ({ ctrlKey: true } as any) : undefined, made.path);
+      handleSelectNote(isNewTab ? ({ ctrlKey: true } as React.MouseEvent) : undefined, made.path);
     },
     [selectedFolder, handleSelectNote, refreshFolders, refreshNotes]
   );
@@ -1607,7 +1607,7 @@ export const MainWindow: React.FC = () => {
       };
 
       const open = (path: string) =>
-        handleSelectNote(isNewTab ? ({ ctrlKey: true } as any) : undefined, path);
+        handleSelectNote(isNewTab ? ({ ctrlKey: true } as React.MouseEvent) : undefined, path);
       const openMade = async (made: LinkedNote) => {
         if (!made.ok) {
           setNoticeMessage(`Could not open that link: ${describeSaveError(made.error)}.`);
@@ -2238,7 +2238,7 @@ export const MainWindow: React.FC = () => {
       for (const file of files) {
         const sourcePath = window.wrriter?.getPathForFile
           ? window.wrriter.getPathForFile(file)
-          : (file as any).path || '';
+          : (file as File & { path?: string }).path || '';
         if (sourcePath) sourcePaths.push(sourcePath);
       }
       if (sourcePaths.length > 0) {
@@ -2590,7 +2590,7 @@ export const MainWindow: React.FC = () => {
           <SearchView
             selectedNotePath={selectedNotePath}
             onSelectNote={(relPath, isNewTab) => {
-              handleSelectNote(isNewTab ? ({ ctrlKey: true } as any) : undefined, relPath);
+              handleSelectNote(isNewTab ? ({ ctrlKey: true } as React.MouseEvent) : undefined, relPath);
             }}
             onContextMenu={(e, itemPath, itemTitle) => {
               const matched = notes.find((n) => n.path === itemPath);
@@ -3295,7 +3295,7 @@ export const MainWindow: React.FC = () => {
         isOpen={quickSwitcherOpen}
         onClose={() => setQuickSwitcherOpen(false)}
         onOpenNote={(path, isNewTab) => {
-          handleSelectNote(isNewTab ? ({ ctrlKey: true } as any) : undefined, path);
+          handleSelectNote(isNewTab ? ({ ctrlKey: true } as React.MouseEvent) : undefined, path);
         }}
         onCreateNote={(title, isNewTab) => void handleCreateTitledNote(title, Boolean(isNewTab))}
       />

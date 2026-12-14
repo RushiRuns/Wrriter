@@ -1,6 +1,39 @@
 import { Node, mergeAttributes } from '@tiptap/core';
 import { createCodeBlockHeaderPlugin } from './code-block-header';
 
+declare module '@tiptap/core' {
+  interface Commands<ReturnType> {
+    paragraph: {
+      setParagraph: () => ReturnType;
+    };
+    heading: {
+      setHeading: (attributes: { level: number }) => ReturnType;
+      toggleHeading: (attributes: { level: number }) => ReturnType;
+    };
+    codeBlock: {
+      setCodeBlock: (attributes?: { language?: string | null }) => ReturnType;
+      toggleCodeBlock: (attributes?: { language?: string | null }) => ReturnType;
+    };
+    blockquote: {
+      setBlockquote: () => ReturnType;
+      toggleBlockquote: () => ReturnType;
+      unsetBlockquote: () => ReturnType;
+    };
+    bulletList: {
+      toggleBulletList: () => ReturnType;
+    };
+    orderedList: {
+      toggleOrderedList: () => ReturnType;
+    };
+    taskList: {
+      toggleTaskList: () => ReturnType;
+    };
+    horizontalRule: {
+      setHorizontalRule: () => ReturnType;
+    };
+  }
+}
+
 export const DocNode = Node.create({
   name: 'doc',
   topNode: true,
@@ -17,11 +50,11 @@ export const ParagraphNode = Node.create({
   renderHTML({ HTMLAttributes }) {
     return ['p', mergeAttributes(HTMLAttributes, { class: 'edp' }), 0];
   },
-  addCommands(): any {
+  addCommands() {
     return {
       setParagraph:
         () =>
-        ({ commands }: any) => {
+        ({ commands }) => {
           return commands.setNode(this.name);
         }
     };
@@ -60,16 +93,16 @@ export const HeadingNode = Node.create({
     const level = (node.attrs['level'] as number) || 1;
     return [`h${level}`, mergeAttributes(HTMLAttributes, { class: `ed${level}` }), 0];
   },
-  addCommands(): any {
+  addCommands() {
     return {
       setHeading:
         (attributes: { level: number }) =>
-        ({ commands }: any) => {
+        ({ commands }) => {
           return commands.setNode(this.name, attributes);
         },
       toggleHeading:
         (attributes: { level: number }) =>
-        ({ commands }: any) => {
+        ({ commands }) => {
           return commands.toggleNode(this.name, 'paragraph', attributes);
         }
     };
@@ -147,16 +180,16 @@ export const CodeBlockNode = Node.create({
   addProseMirrorPlugins() {
     return [createCodeBlockHeaderPlugin()];
   },
-  addCommands(): any {
+  addCommands() {
     return {
       setCodeBlock:
         (attributes?: { language?: string | null }) =>
-        ({ commands }: any) => {
+        ({ commands }) => {
           return commands.setNode(this.name, attributes);
         },
       toggleCodeBlock:
         (attributes?: { language?: string | null }) =>
-        ({ commands }: any) => {
+        ({ commands }) => {
           return commands.toggleNode(this.name, 'paragraph', attributes);
         }
     };
@@ -174,21 +207,21 @@ export const BlockquoteNode = Node.create({
   renderHTML({ HTMLAttributes }) {
     return ['blockquote', mergeAttributes(HTMLAttributes, { class: 'bq' }), 0];
   },
-  addCommands(): any {
+  addCommands() {
     return {
       setBlockquote:
         () =>
-        ({ commands }: any) => {
+        ({ commands }) => {
           return commands.wrapIn(this.name);
         },
       toggleBlockquote:
         () =>
-        ({ commands }: any) => {
+        ({ commands }) => {
           return commands.toggleWrap(this.name);
         },
       unsetBlockquote:
         () =>
-        ({ commands }: any) => {
+        ({ commands }) => {
           return commands.lift(this.name);
         }
     };
@@ -205,11 +238,11 @@ export const BulletListNode = Node.create({
   renderHTML({ HTMLAttributes }) {
     return ['ul', mergeAttributes(HTMLAttributes, { class: 'bullet-list' }), 0];
   },
-  addCommands(): any {
+  addCommands() {
     return {
       toggleBulletList:
         () =>
-        ({ commands }: any) => {
+        ({ commands }) => {
           return commands.toggleList(this.name, 'listItem');
         }
     };
@@ -233,11 +266,11 @@ export const OrderedListNode = Node.create({
   renderHTML({ node, HTMLAttributes }) {
     return ['ol', mergeAttributes(HTMLAttributes, { start: node.attrs['start'], class: 'ordered-list' }), 0];
   },
-  addCommands(): any {
+  addCommands() {
     return {
       toggleOrderedList:
         () =>
-        ({ commands }: any) => {
+        ({ commands }) => {
           return commands.toggleList(this.name, 'listItem');
         }
     };
@@ -273,11 +306,11 @@ export const TaskListNode = Node.create({
   renderHTML({ HTMLAttributes }) {
     return ['ul', mergeAttributes(HTMLAttributes, { 'data-type': 'taskList', class: 'tasks task-list' }), 0];
   },
-  addCommands(): any {
+  addCommands() {
     return {
       toggleTaskList:
         () =>
-        ({ commands }: any) => {
+        ({ commands }) => {
           return commands.toggleList(this.name, 'taskItem');
         }
     };
@@ -380,11 +413,11 @@ export const HorizontalRuleNode = Node.create({
   renderHTML({ HTMLAttributes }) {
     return ['hr', mergeAttributes(HTMLAttributes, { class: 'hr thematic-break' })];
   },
-  addCommands(): any {
+  addCommands() {
     return {
       setHorizontalRule:
         () =>
-        ({ chain }: any) => {
+        ({ chain }) => {
           return chain().insertContent([{ type: this.name }, { type: 'paragraph' }]).run();
         }
     };

@@ -9,7 +9,7 @@ import {
   PlusIcon,
   MoveToFolderIcon
 } from './icons';
-import { ContextMenu } from './menu/ContextMenu';
+import { ContextMenu, type ContextMenuItem } from './menu/ContextMenu';
 import { Dialog } from './Dialog';
 import { describeSaveError } from '../editor/save-coordinator';
 import { getFolderNameValidationError } from '../../shared/domain/names';
@@ -536,7 +536,7 @@ export const FolderTree: React.FC<FolderTreeProps> = ({
       for (const file of files) {
         const sourcePath = window.wrriter?.getPathForFile
           ? window.wrriter.getPathForFile(file)
-          : (file as any).path || '';
+          : (file as File & { path?: string }).path || '';
         if (sourcePath) sourcePaths.push(sourcePath);
       }
       if (sourcePaths.length > 0) {
@@ -807,7 +807,7 @@ export const FolderTree: React.FC<FolderTreeProps> = ({
           const eligibleDestinations = contextMenu.folder
             ? getEligibleFolderDestinations(folders, contextMenu.folder)
             : [];
-          const moveFolderSubmenuItems: any[] = [];
+          const moveFolderSubmenuItems: ContextMenuItem[] = [];
 
           if (contextMenu.folder && contextMenu.folder.parentPath !== '') {
             moveFolderSubmenuItems.push({

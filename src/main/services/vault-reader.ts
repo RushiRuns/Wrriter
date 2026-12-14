@@ -69,14 +69,15 @@ export class VaultReader {
         hasFinalNewline,
         mtimeMs: stat.mtimeMs
       });
-    } catch (error: any) {
-      if (error?.code === 'ENOENT') {
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException | undefined)?.code;
+      if (code === 'ENOENT') {
         return err({ kind: 'notFound' });
       }
-      if (error?.code === 'EBUSY' || error?.code === 'EPERM') {
+      if (code === 'EBUSY' || code === 'EPERM') {
         return err({ kind: 'locked', path: relativePath });
       }
-      return err({ kind: 'unexpected', message: error?.message ?? 'Failed to read file' });
+      return err({ kind: 'unexpected', message: (error as Error | undefined)?.message ?? 'Failed to read file' });
     }
   }
 
@@ -90,9 +91,9 @@ export class VaultReader {
     try {
       const bytes = await fs.promises.readFile(resolvedPath.value);
       return ok(bytes);
-    } catch (error: any) {
-      if (error?.code === 'ENOENT') return err({ kind: 'notFound' });
-      return err({ kind: 'unexpected', message: error?.message ?? 'Failed to read bytes' });
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException | undefined)?.code === 'ENOENT') return err({ kind: 'notFound' });
+      return err({ kind: 'unexpected', message: (error as Error | undefined)?.message ?? 'Failed to read bytes' });
     }
   }
 
@@ -116,11 +117,11 @@ export class VaultReader {
       let entries: fs.Dirent[];
       try {
         entries = await fs.promises.readdir(currentDir, { withFileTypes: true });
-      } catch (error: any) {
+      } catch (error) {
         if (!isRoot) return ok(undefined); // a folder that cannot be read is skipped
-        return error?.code === 'ENOENT'
+        return (error as NodeJS.ErrnoException | undefined)?.code === 'ENOENT'
           ? err({ kind: 'notFound' })
-          : err({ kind: 'unexpected', message: error?.message ?? 'Failed to read the vault' });
+          : err({ kind: 'unexpected', message: (error as Error | undefined)?.message ?? 'Failed to read the vault' });
       }
       for (const entry of entries) {
         if (entry.name.startsWith('.') || entry.name.toLowerCase() === 'attachments') {

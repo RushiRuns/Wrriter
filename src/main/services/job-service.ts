@@ -15,8 +15,8 @@ export interface JobServiceNotice {
 /** Finds the files of a job that was saved without them, and may add to what the job is to do */
 export type JobFinder = (
   vaultRoot: string,
-  params: Record<string, any>
-) => Promise<{ files: string[]; params?: Record<string, any> }>;
+  params: Record<string, unknown>
+) => Promise<{ files: string[]; params?: Record<string, unknown> }>;
 
 /** What a job updates, for a message such as "Could not finish updating tags" */
 function noticeWord(jobType: string): string {
@@ -29,7 +29,7 @@ function formatCount(n: number): string {
 }
 
 /** False when the change a saved job follows was never made, so the job is to be forgotten */
-export type JobResumeCheck = (vaultRoot: string, params: Record<string, any>) => Promise<boolean>;
+export type JobResumeCheck = (vaultRoot: string, params: Record<string, unknown>) => Promise<boolean>;
 
 /** How many more times, at later starts, a job that could not update every file is tried */
 const MAX_RETRIES = 3;
@@ -145,7 +145,7 @@ export class JobService {
     type: string,
     /** null saves the job at once and lets its finder look for the files when its turn comes */
     files: string[] | null,
-    params: Record<string, any>,
+    params: Record<string, unknown>,
     handler?: JobExecutionCallbacks['fileHandler'],
     /** true returns once the job is saved; 'whenBusy' does so only if another job is ahead of it */
     runInBackground: boolean | 'whenBusy' = false,
@@ -167,7 +167,7 @@ export class JobService {
     vaultRoot: string,
     type: string,
     files: string[] | null,
-    params: Record<string, any>,
+    params: Record<string, unknown>,
     handler?: JobExecutionCallbacks['fileHandler']
   ): Promise<Result<PersistentJob>> {
     if (!await pathExists(vaultRoot)) {
@@ -323,10 +323,10 @@ export class JobService {
       } else {
         this.dispatchNotice(job.id, `Could not finish updating ${noticeWord(job.type)}`, 'problem');
       }
-    } catch (err: any) {
+    } catch (err) {
       job.status = 'failed';
       job.attempts = (job.attempts ?? 0) + 1;
-      const error: string = err?.message ?? 'Unknown job error';
+      const error: string = (err as Error | undefined)?.message ?? 'Unknown job error';
       job.error = error;
       const { status, attempts } = job;
       await this.store.updateJob(job.vaultId, job.id, { status, attempts, error });

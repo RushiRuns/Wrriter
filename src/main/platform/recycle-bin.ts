@@ -15,11 +15,11 @@ export async function sendToRecycleBin(fullPath: string): Promise<Result<void>> 
 
     await shell.trashItem(fullPath);
     return ok(undefined);
-  } catch (error: any) {
+  } catch (error) {
     console.error(`Failed to move ${fullPath} to Recycle Bin:`, error);
     return err({
       kind: 'unexpected',
-      message: error?.message ?? 'Failed to move file to Recycle Bin'
+      message: (error as Error | undefined)?.message ?? 'Failed to move file to Recycle Bin'
     });
   }
 }

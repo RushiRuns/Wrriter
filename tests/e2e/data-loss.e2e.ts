@@ -24,14 +24,16 @@ const readNote = (name: string) => fs.readFileSync(file(name), 'utf8');
 
 async function openNote(page: Page, name: string, newTab = false): Promise<void> {
   const row = page.locator(`.row[data-note-path="${name}"]`);
-  // The list draws only the rows on screen: scroll until this one is there
-  await expect(page.locator('.row').first()).toBeVisible({ timeout: 30_000 });
-  await page.locator('.notes-scroll').first().evaluate((el) => (el.scrollTop = 0));
-  for (let i = 0; i < 60 && (await row.count()) === 0; i++) {
-    await page.locator('.notes-scroll').first().evaluate((el) => (el.scrollTop += 200));
-    await page.waitForTimeout(100);
-  }
-  await row.click(newTab ? { modifiers: ['Control'] } : {});
+  // The list draws only the rows on screen: scroll until this one is there. It can also re-sort as an
+  // earlier save reaches it, taking the row out of view before the click: then it is looked for again
+  await expect(async () => {
+    await page.locator('.notes-scroll').first().evaluate((el) => (el.scrollTop = 0));
+    for (let i = 0; i < 60 && (await row.count()) === 0; i++) {
+      await page.locator('.notes-scroll').first().evaluate((el) => (el.scrollTop += 200));
+      await page.waitForTimeout(100);
+    }
+    await row.click({ timeout: 3000, ...(newTab ? { modifiers: ['Control' as const] } : {}) });
+  }).toPass({ timeout: 60_000 });
   await expect(page.locator('.wrriter-prosemirror')).toBeVisible({ timeout: 30_000 });
   await page.waitForTimeout(1500);
 }

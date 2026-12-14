@@ -35,7 +35,7 @@ export class IndexClient {
   private readonly workerScriptPath: string;
   private pendingRequests = new Map<
     string,
-    { resolve: (data: any) => void; reject: (err: Error) => void }
+    { resolve: (data: unknown) => void; reject: (err: Error) => void }
   >();
   private requestCounter = 0;
   private progressListeners: ((progress: IndexProgress) => void)[] = [];
@@ -143,14 +143,14 @@ export class IndexClient {
 
   private async sendRequest<T>(
     type: IndexWorkerIncomingMessage['type'],
-    payload: any
+    payload: unknown
   ): Promise<Result<T>> {
     try {
       const transport = await this.ensureTransport();
       const id = `req-${++this.requestCounter}-${Date.now()}`;
 
       const promise = new Promise<T>((resolve, reject) => {
-        this.pendingRequests.set(id, { resolve, reject });
+        this.pendingRequests.set(id, { resolve: resolve as (data: unknown) => void, reject });
       });
 
       transport.postMessage({ id, type, payload });

@@ -135,8 +135,8 @@ export const VaultMenu: React.FC<VaultMenuProps> = ({
       } else {
         setErrorMsg(res.error.kind === 'ruleViolation' ? res.error.rule : 'Failed to switch vault.');
       }
-    } catch (err: any) {
-      setErrorMsg(err?.message || 'Error switching vault.');
+    } catch (err) {
+      setErrorMsg((err as Partial<Error> | null | undefined)?.message || 'Error switching vault.');
     }
   };
 

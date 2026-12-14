@@ -57,8 +57,8 @@ export async function claimNewFile(fullPath: string): Promise<boolean> {
     const handle = await fs.promises.open(fullPath, 'wx');
     await handle.close();
     return true;
-  } catch (error: any) {
-    if (error?.code === 'EEXIST') return false;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException | undefined)?.code === 'EEXIST') return false;
     throw error;
   }
 }

@@ -1,7 +1,8 @@
-import { Extension } from '@tiptap/core';
+import { Extension, type Editor } from '@tiptap/core';
 import { Plugin, PluginKey, type EditorState, type Transaction } from '@tiptap/pm/state';
 import { ReplaceStep } from '@tiptap/pm/transform';
 import { isHistoryTransaction } from '@tiptap/pm/history';
+import type { EditorView } from '@tiptap/pm/view';
 import {
   SLASH_MENU_ITEMS,
   filterSlashItems,
@@ -234,7 +235,7 @@ export const SlashMenuExtension = Extension.create<SlashMenuOptions>({
 
               const chosen = items[pluginState.selectedIndex];
               if (chosen && removeSlashCommand(view)) {
-                const editorInstance = editor ?? (view as any).editor;
+                const editorInstance = editor ?? (view as EditorView & { editor?: Editor }).editor;
                 if (editorInstance) {
                   chosen.action(editorInstance);
                 }

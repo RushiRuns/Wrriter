@@ -1,4 +1,5 @@
 import { Node, mergeAttributes } from '@tiptap/core';
+import type { DOMOutputSpec } from '@tiptap/pm/model';
 
 export interface CalloutAttributes {
   type: string;
@@ -75,7 +76,7 @@ const CALLOUT_ICONS: Record<CalloutColour, IconShape[]> = {
  * The icon in the callout header. The span is the area a click opens the type dropdown from and a
  * press-and-drag starts a drag from, so it must hold a drawing to have a size.
  */
-function calloutIconSpec(colour: CalloutColour | null): any {
+function calloutIconSpec(colour: CalloutColour | null): DOMOutputSpec {
   const shapes = CALLOUT_ICONS[colour ?? 'info'];
   return [
     'span',

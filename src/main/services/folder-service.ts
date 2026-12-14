@@ -118,8 +118,8 @@ export class FolderService {
       sortNodes(rootFolders);
 
       return ok(rootFolders);
-    } catch (error: any) {
-      return err({ kind: 'unexpected', message: error?.message || 'Failed to list folders' });
+    } catch (error) {
+      return err({ kind: 'unexpected', message: (error as Error | undefined)?.message || 'Failed to list folders' });
     }
   }
 
@@ -158,8 +158,8 @@ export class FolderService {
       if (!(await isVaultReachable(vaultRoot))) return err({ kind: 'vaultUnavailable' });
       await fs.promises.mkdir(resolved.value, { recursive: true });
       return ok(undefined);
-    } catch (error: any) {
-      return err({ kind: 'unexpected', message: error?.message || 'Failed to create folder' });
+    } catch (error) {
+      return err({ kind: 'unexpected', message: (error as Error | undefined)?.message || 'Failed to create folder' });
     }
   }
 
@@ -215,8 +215,8 @@ export class FolderService {
     try {
       await fs.promises.rename(resolvedOld.value, resolvedNew.value);
       return ok(undefined);
-    } catch (error: any) {
-      return err({ kind: 'unexpected', message: error?.message || 'Failed to rename folder' });
+    } catch (error) {
+      return err({ kind: 'unexpected', message: (error as Error | undefined)?.message || 'Failed to rename folder' });
     }
   }
 

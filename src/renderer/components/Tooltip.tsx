@@ -7,6 +7,9 @@ export interface TooltipProps {
   placement?: 'top' | 'bottom';
 }
 
+/** The props of the wrapped element that the tooltip reads or adds to */
+type TooltipChildProps = React.DOMAttributes<HTMLElement> & React.RefAttributes<HTMLElement>;
+
 /**
  * Universal Tooltip component that appears after ~500 ms of hover,
  * fading in at Fast (100 ms) with 8 px corners and token styling.
@@ -49,31 +52,33 @@ export const Tooltip: React.FC<TooltipProps> = ({
     };
   }, []);
 
-  const child = React.cloneElement(children as React.ReactElement<any>, {
+  const childElement = children as React.ReactElement<TooltipChildProps> & { readonly ref?: React.Ref<HTMLElement> };
+
+  const child = React.cloneElement<TooltipChildProps>(childElement, {
     ref: (node: HTMLElement | null) => {
       targetRef.current = node;
-      const originalRef = (children as any).ref;
+      const originalRef = childElement.ref;
       if (typeof originalRef === 'function') {
         originalRef(node);
       } else if (originalRef) {
         originalRef.current = node;
       }
     },
-    onMouseEnter: (e: React.MouseEvent) => {
+    onMouseEnter: (e: React.MouseEvent<HTMLElement>) => {
       show();
-      (children as any).props.onMouseEnter?.(e);
+      childElement.props.onMouseEnter?.(e);
     },
-    onMouseLeave: (e: React.MouseEvent) => {
+    onMouseLeave: (e: React.MouseEvent<HTMLElement>) => {
       hide();
-      (children as any).props.onMouseLeave?.(e);
+      childElement.props.onMouseLeave?.(e);
     },
-    onFocus: (e: React.FocusEvent) => {
+    onFocus: (e: React.FocusEvent<HTMLElement>) => {
       show();
-      (children as any).props.onFocus?.(e);
+      childElement.props.onFocus?.(e);
     },
-    onBlur: (e: React.FocusEvent) => {
+    onBlur: (e: React.FocusEvent<HTMLElement>) => {
       hide();
-      (children as any).props.onBlur?.(e);
+      childElement.props.onBlur?.(e);
     }
   });
 

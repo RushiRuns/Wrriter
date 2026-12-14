@@ -12,6 +12,7 @@ import type { NoteListItem } from '../../shared/ipc/contracts';
 import { planSave } from '../../shared/markdown/save';
 import { getPathLengthError } from '../../shared/domain/names';
 import type { IndexClient } from './index-client';
+import type { NoteRecord } from '../../workers/index/db';
 import { updateFrontmatter, formatCreatedDate, parseFrontmatter } from '../../shared/domain/frontmatter';
 import { normalizeTag } from '../../shared/domain/tags';
 import { lightIndexNote } from '../../shared/markdown/light-index';
@@ -19,6 +20,10 @@ import { pathExists } from '../platform/path-exists';
 
 /** Rows asked from the index per request when reading a whole note list. */
 const NOTE_LIST_PAGE_SIZE = 1000;
+
+/** A row of the index: the fields of the worker's own record, or those of a list item */
+type IndexedNoteRow = NoteListItem &
+  Partial<Pick<NoteRecord, 'mtime_ms' | 'created' | 'cover_path'>> & { readonly coverPath?: string | undefined };
 
 export interface NoteServiceOptions {
   safeWriter?: SafeWriter | undefined;
@@ -206,15 +211,15 @@ export class NoteService {
   private async getAllIndexedNotes(
     folder: string | null,
     tag: string | null
-  ): Promise<Result<any[]>> {
+  ): Promise<Result<IndexedNoteRow[]>> {
     const client = this.indexClient;
     if (!client) return ok([]);
 
-    const all: any[] = [];
+    const all: IndexedNoteRow[] = [];
     let after: { path: string; sortVal: number } | null = null;
 
     for (;;) {
-      const pageRes: Result<readonly any[]> = await client.getNotes({
+      const pageRes: Result<readonly IndexedNoteRow[]> = await client.getNotes({
         folder: folder ?? undefined,
         tag: tag ?? undefined,
         sortBy: 'modified',
@@ -227,7 +232,7 @@ export class NoteService {
       all.push(...page);
       if (page.length < NOTE_LIST_PAGE_SIZE) break;
 
-      const last = page[page.length - 1];
+      const last = page[page.length - 1]!;
       after = { path: last.path, sortVal: last.mtime_ms ?? last.modified };
     }
 
@@ -282,7 +287,7 @@ export class NoteService {
       const indexRes = await this.getAllIndexedNotes(folderFilter, tagFilter);
 
       if (indexRes.ok && indexRes.value.length > 0) {
-        const items: NoteListItem[] = indexRes.value.map((n: any) => {
+        const items: NoteListItem[] = indexRes.value.map((n) => {
           const normalizedPath = n.path.replace(/\\/g, '/');
           const orderKey = viewOrder[normalizedPath];
           const isPinned = pins.includes(normalizedPath);
@@ -314,8 +319,8 @@ export class NoteService {
           }
           if (sortBy === 'created') {
             return group.slice().sort((a, b) => {
-              const ca = (a as any).created || '';
-              const cb = (b as any).created || '';
+              const ca = (a as { created?: string | null }).created || '';
+              const cb = (b as { created?: string | null }).created || '';
               return cb.localeCompare(ca);
             });
           }

@@ -66,7 +66,7 @@ export const SLASH_MENU_ITEMS: readonly SlashMenuItem[] = [
     iconName: 'SlashHeadingIcon',
     paletteCommand: 'wrriter:insert-heading',
     action: (editor) => {
-      (editor.chain().focus() as any).setHeading({ level: 1 }).run();
+      editor.chain().focus().setHeading({ level: 1 }).run();
     }
   },
   {
@@ -79,7 +79,7 @@ export const SLASH_MENU_ITEMS: readonly SlashMenuItem[] = [
     iconName: 'SlashSubheadingIcon',
     paletteCommand: 'wrriter:insert-subheading',
     action: (editor) => {
-      (editor.chain().focus() as any).setHeading({ level: 2 }).run();
+      editor.chain().focus().setHeading({ level: 2 }).run();
     }
   },
   {
@@ -92,7 +92,7 @@ export const SLASH_MENU_ITEMS: readonly SlashMenuItem[] = [
     iconName: 'SlashQuoteIcon',
     paletteCommand: 'wrriter:insert-quote',
     action: (editor) => {
-      (editor.chain().focus() as any).toggleBlockquote().run();
+      editor.chain().focus().toggleBlockquote().run();
     }
   },
 
@@ -107,7 +107,7 @@ export const SLASH_MENU_ITEMS: readonly SlashMenuItem[] = [
     iconName: 'BulletListIcon',
     paletteCommand: 'wrriter:insert-bullet-list',
     action: (editor) => {
-      (editor.chain().focus() as any).toggleBulletList().run();
+      editor.chain().focus().toggleBulletList().run();
     }
   },
   {
@@ -120,7 +120,7 @@ export const SLASH_MENU_ITEMS: readonly SlashMenuItem[] = [
     iconName: 'SlashNumberedListIcon',
     paletteCommand: 'wrriter:insert-numbered-list',
     action: (editor) => {
-      (editor.chain().focus() as any).toggleOrderedList().run();
+      editor.chain().focus().toggleOrderedList().run();
     }
   },
   {
@@ -133,7 +133,7 @@ export const SLASH_MENU_ITEMS: readonly SlashMenuItem[] = [
     iconName: 'SlashTaskListIcon',
     paletteCommand: 'wrriter:insert-task-list',
     action: (editor) => {
-      (editor.chain().focus() as any).toggleTaskList().run();
+      editor.chain().focus().toggleTaskList().run();
     }
   },
 
@@ -175,7 +175,7 @@ export const SLASH_MENU_ITEMS: readonly SlashMenuItem[] = [
     iconName: 'SlashCodeIcon',
     paletteCommand: 'wrriter:insert-code-block',
     action: (editor) => {
-      (editor.chain().focus() as any).toggleCodeBlock().run();
+      editor.chain().focus().toggleCodeBlock().run();
     }
   },
   {
@@ -228,7 +228,7 @@ export const SLASH_MENU_ITEMS: readonly SlashMenuItem[] = [
     iconName: 'SlashDividerIcon',
     paletteCommand: 'wrriter:insert-divider',
     action: (editor) => {
-      (editor.chain().focus() as any).setHorizontalRule().run();
+      editor.chain().focus().setHorizontalRule().run();
     }
   },
 

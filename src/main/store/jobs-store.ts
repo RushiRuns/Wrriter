@@ -9,7 +9,7 @@ export interface PersistentJob {
   type: string;
   vaultId: string;
   vaultRoot: string;
-  params: Record<string, any>;
+  params: Record<string, unknown>;
   files: string[];
   completedCount: number;
   status: 'pending' | 'running' | 'completed' | 'failed';

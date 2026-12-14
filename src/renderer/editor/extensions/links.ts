@@ -1,5 +1,15 @@
 import { Mark, mergeAttributes } from '@tiptap/core';
 
+declare module '@tiptap/core' {
+  interface Commands<ReturnType> {
+    webLink: {
+      setLink: (attributes: { href: string; title?: string | null }) => ReturnType;
+      toggleLink: (attributes: { href: string; title?: string | null }) => ReturnType;
+      unsetLink: () => ReturnType;
+    };
+  }
+}
+
 export const WikilinkMark = Mark.create({
   name: 'wikilink',
 
@@ -140,21 +150,21 @@ export const WebLinkMark = Mark.create({
     ];
   },
 
-  addCommands(): any {
+  addCommands() {
     return {
       setLink:
-        (attributes: { href: string; title?: string | null }) =>
-        ({ commands }: any) => {
+        (attributes) =>
+        ({ commands }) => {
           return commands.setMark(this.name, attributes);
         },
       toggleLink:
-        (attributes: { href: string; title?: string | null }) =>
-        ({ commands }: any) => {
+        (attributes) =>
+        ({ commands }) => {
           return commands.toggleMark(this.name, attributes);
         },
       unsetLink:
         () =>
-        ({ commands }: any) => {
+        ({ commands }) => {
           return commands.unsetMark(this.name);
         }
     };

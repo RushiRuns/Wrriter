@@ -144,7 +144,7 @@ export class SafeWriter {
         bytesWritten: finalBuffer.length,
         modified: stat?.mtimeMs ?? Date.now()
       });
-    } catch (err_: any) {
+    } catch (err_) {
       // Clean up temp file on failure
       if (handle) {
         try { await handle.close(); } catch {}
@@ -155,13 +155,14 @@ export class SafeWriter {
         }
       } catch {}
 
-      if (err_?.code === 'EBUSY' || err_?.code === 'EPERM') {
+      const code = (err_ as NodeJS.ErrnoException | undefined)?.code;
+      if (code === 'EBUSY' || code === 'EPERM') {
         return err({ kind: 'locked', path: relativePath });
       }
-      if (err_?.code === 'ENOSPC') {
+      if (code === 'ENOSPC') {
         return err({ kind: 'diskFull' });
       }
-      return err({ kind: 'unexpected', message: err_?.message ?? 'Safe write failed' });
+      return err({ kind: 'unexpected', message: (err_ as Error | undefined)?.message ?? 'Safe write failed' });
     }
   }
 
@@ -171,8 +172,9 @@ export class SafeWriter {
       try {
         await fs.promises.rename(source, destination);
         return;
-      } catch (error: any) {
-        if ((error?.code === 'EBUSY' || error?.code === 'EPERM') && attempt < retries) {
+      } catch (error) {
+        const code = (error as NodeJS.ErrnoException | undefined)?.code;
+        if ((code === 'EBUSY' || code === 'EPERM') && attempt < retries) {
           attempt++;
           // Exponential backoff: 30ms, 60ms, 120ms...
           await new Promise(res => setTimeout(res, 30 * Math.pow(2, attempt - 1)));

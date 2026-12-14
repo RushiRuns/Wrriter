@@ -8,7 +8,7 @@ import { SafeWriter } from './safe-writer';
 import { parseFrontmatter, updateFrontmatter } from '../../shared/domain/frontmatter';
 import { rollUpTagCounts, cleanTag, isValidTag, tagEquals, type TagCountItem } from '../../shared/domain/tags';
 import { noteTags, isUnderTag } from '../../shared/domain/inline-tags';
-import { planTagDelete, planTagRename } from '../../shared/domain/job-plans';
+import { planTagDelete, planTagRename, type TagDeleteJobParams, type TagRenameJobParams } from '../../shared/domain/job-plans';
 import type { IndexTagCount } from '../../shared/ipc/contracts';
 import { pathExists } from '../platform/path-exists';
 
@@ -43,7 +43,8 @@ export class TagService {
       const content = await fs.promises.readFile(fullPath, 'utf8');
       // Broken frontmatter is left untouched
       if (parseFrontmatter(content).isBroken) return null;
-      return planTagRename(content, { oldTag: params.oldTag, newTag: params.newTag }).newText;
+      const { oldTag, newTag } = params as TagRenameJobParams;
+      return planTagRename(content, { oldTag, newTag }).newText;
     });
     this.jobService.registerHandler('tag.delete', async (vaultRoot, relPath, params) => {
       const fullPath = path.join(vaultRoot, relPath);
@@ -51,7 +52,7 @@ export class TagService {
 
       const content = await fs.promises.readFile(fullPath, 'utf8');
       if (parseFrontmatter(content).isBroken) return null;
-      return planTagDelete(content, { tag: params.tag }).newText;
+      return planTagDelete(content, { tag: (params as TagDeleteJobParams).tag }).newText;
     });
   }
 

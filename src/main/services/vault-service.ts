@@ -3,7 +3,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
 import * as crypto from 'crypto';
-import { dialog, shell } from 'electron';
+import { dialog, shell, type OpenDialogOptions } from 'electron';
 import { AppDataStore, type KnownVault } from '../store/app-data-store';
 import { SafeWriter } from './safe-writer';
 import { Result, ok, err } from '../../shared/result';
@@ -28,7 +28,7 @@ export interface VaultServiceOptions {
   appDataStore: AppDataStore;
   safeWriter?: SafeWriter | undefined;
   suggestedDocsDir?: string | undefined;
-  dialogShowOpenDialog?: ((options: any) => Promise<{ canceled: boolean; filePaths: string[] }>) | undefined;
+  dialogShowOpenDialog?: ((options: OpenDialogOptions) => Promise<{ canceled: boolean; filePaths: string[] }>) | undefined;
   shellOpenPath?: ((fullPath: string) => Promise<string>) | undefined;
   shellShowItemInFolder?: ((fullPath: string) => void) | undefined;
   onActiveVaultChanged?: ((vault: KnownVault | null) => Promise<void> | void) | undefined;
@@ -184,7 +184,7 @@ export class VaultService {
   private readonly safeWriter: SafeWriter;
   private readonly suggestedDocsDir: string | undefined;
   private readonly dialogShowOpenDialog:
-    | ((options: any) => Promise<{ canceled: boolean; filePaths: string[] }>)
+    | ((options: OpenDialogOptions) => Promise<{ canceled: boolean; filePaths: string[] }>)
     | undefined;
   private readonly shellOpenPath: ((fullPath: string) => Promise<string>) | undefined;
   private readonly shellShowItemInFolder: ((fullPath: string) => void) | undefined;
@@ -411,10 +411,10 @@ export class VaultService {
     // Create target directory if needed
     try {
       await fs.promises.mkdir(targetPath, { recursive: true });
-    } catch (error: any) {
+    } catch (error) {
       return err({
         kind: 'unexpected',
-        message: `Failed to create folder at ${targetPath}: ${error?.message || String(error)}`
+        message: `Failed to create folder at ${targetPath}: ${(error as Error | undefined)?.message || String(error)}`
       });
     }
 
@@ -598,8 +598,8 @@ export class VaultService {
         }
       }
       return ok(undefined);
-    } catch (error: any) {
-      return err({ kind: 'unexpected', message: error?.message || String(error) });
+    } catch (error) {
+      return err({ kind: 'unexpected', message: (error as Error | undefined)?.message || String(error) });
     }
   }
 
@@ -609,7 +609,7 @@ export class VaultService {
   async selectFolderDialog(args: SelectFolderDialogArgs = {}): Promise<Result<string | null>> {
     try {
       let result: { canceled: boolean; filePaths: string[] };
-      const dialogOpts: any = { properties: ['openDirectory'] };
+      const dialogOpts: OpenDialogOptions = { properties: ['openDirectory'] };
       if (args.defaultPath !== undefined) {
         dialogOpts.defaultPath = args.defaultPath;
       }
@@ -626,8 +626,8 @@ export class VaultService {
         return ok(null);
       }
       return ok(result.filePaths[0] ?? null);
-    } catch (error: any) {
-      return err({ kind: 'unexpected', message: error?.message || String(error) });
+    } catch (error) {
+      return err({ kind: 'unexpected', message: (error as Error | undefined)?.message || String(error) });
     }
   }
 

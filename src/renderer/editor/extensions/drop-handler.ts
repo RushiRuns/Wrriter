@@ -82,9 +82,9 @@ function dropPlaceholderPlugin(): Plugin<DecorationSet> {
 }
 
 /** Where the mark of a drop is now in the note, or null if it is gone */
-function findDropPlaceholder(state: any, id: string): number | null {
+function findDropPlaceholder(state: EditorState, id: string): number | null {
   const set = dropPlaceholderKey.getState(state);
-  const found = set?.find(undefined, undefined, (spec: any) => spec['id'] === id) ?? [];
+  const found = set?.find(undefined, undefined, (spec) => spec['id'] === id) ?? [];
   return found.length > 0 ? found[0]!.from : null;
 }
 
@@ -161,12 +161,12 @@ export function calculateImageDropPlacement(doc: PMNode, dropPos: number): {
  * Applies block image insertion to a ProseMirror transaction based on calculated placement.
  */
 export function applyImageBlockInsertion(
-  tr: any,
-  schema: any,
+  tr: Transaction,
+  schema: Schema,
   placement: ReturnType<typeof calculateImageDropPlacement>,
   imageNode: PMNode,
   doc: PMNode
-): { tr: any; insertedPos: number } {
+): { tr: Transaction; insertedPos: number } {
   if (placement.action === 'replaceParagraph' && placement.paragraphPos) {
     tr = tr.replaceWith(placement.paragraphPos.from, placement.paragraphPos.to, imageNode);
     return { tr, insertedPos: placement.paragraphPos.from };
@@ -412,7 +412,7 @@ export const DropHandlerExtension = Extension.create<DropHandlerOptions>({
               files.length === 1 &&
               firstFile &&
               !window.wrriter?.getPathForFile?.(firstFile) &&
-              !(firstFile as any).path
+              !(firstFile as File & { path?: string }).path
             );
 
             if (isBrowserImage || (isBrowserFile && firstFile && firstFile.type.startsWith('image/'))) {
@@ -452,8 +452,8 @@ export const DropHandlerExtension = Extension.create<DropHandlerOptions>({
                       altText: browserImg.altText
                     });
                   }
-                } catch (e: any) {
-                  dlRes = { ok: false, error: { kind: 'unexpected', message: e?.message || 'Failed to read file payload' } };
+                } catch (e) {
+                  dlRes = { ok: false, error: { kind: 'unexpected', message: (e as Partial<Error> | null | undefined)?.message || 'Failed to read file payload' } };
                 }
 
                 const outcome = dlRes?.ok ? dlRes.value : null;
@@ -517,7 +517,7 @@ export const DropHandlerExtension = Extension.create<DropHandlerOptions>({
                 for (const file of files) {
                   const sourcePath = window.wrriter?.getPathForFile
                     ? window.wrriter.getPathForFile(file)
-                    : (file as any).path || '';
+                    : (file as File & { path?: string }).path || '';
 
                   if (sourcePath && window.wrriter?.attachment?.inspectPath) {
                     let infoRes: Result<AttachmentInspectPathResult> | undefined;
@@ -562,7 +562,7 @@ export const DropHandlerExtension = Extension.create<DropHandlerOptions>({
                 }
 
                 const processFiles = async (itemsToSave: typeof nonDirItems) => {
-                  const nodesToInsert: any[] = [];
+                  const nodesToInsert: PMNode[] = [];
                   let isAborted = false;
                   let currentJobId: string | null = null;
                   let currentIndex = 0;
@@ -664,8 +664,8 @@ export const DropHandlerExtension = Extension.create<DropHandlerOptions>({
                             }
                           }
                         }
-                      } catch (e: any) {
-                        if (!isAborted) failed.push({ name: item.name, reason: e?.message || 'The file could not be read.' });
+                      } catch (e) {
+                        if (!isAborted) failed.push({ name: item.name, reason: (e as Partial<Error> | null | undefined)?.message || 'The file could not be read.' });
                       } finally {
                         if (!isAborted && showProgress) {
                           options.onProgressChange?.({

@@ -51,8 +51,8 @@ async function freeNotePath(vaultRoot: string, oldRelPath: string, wantedRelPath
 async function renameToFreeName(from: string, to: string): Promise<boolean> {
   try {
     await (await fs.promises.open(to, 'wx')).close();
-  } catch (error: any) {
-    if (error?.code === 'EEXIST') return false;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException | undefined)?.code === 'EEXIST') return false;
     throw error;
   }
   try {
@@ -99,10 +99,10 @@ async function renameFolder(from: string, to: string): Promise<void> {
 }
 
 /** What a move of several notes saves with its job, before any file is touched */
-interface BatchMoveParams {
+type BatchMoveParams = {
   readonly batchId: string;
   readonly moves: readonly BatchMove[];
-}
+};
 
 /** What a name change saves with its job; the search adds the rest */
 type RenameSearchParams = NoteRenameJobParams & {
@@ -141,7 +141,7 @@ export class LinkService {
 
     // A rename or move saves its jobs before it touches the file. After a quit, they run only if the
     // rename happened
-    const renamed = (vaultRoot: string, params: Record<string, any>) =>
+    const renamed = (vaultRoot: string, params: Record<string, unknown>) =>
       this.finishCutOffRename(vaultRoot, params['unconfirmed'] as Unconfirmed | undefined);
     for (const type of ['note.rename', 'note.move', 'folder.rename']) this.jobService.registerResumeCheck(type, renamed);
 
@@ -492,9 +492,9 @@ export class LinkService {
         // Taken in the meantime: another name, and other jobs
         await takeBack();
       }
-    } catch (error: any) {
+    } catch (error) {
       await takeBack();
-      return err({ kind: 'unexpected', message: error?.message || failure });
+      return err({ kind: 'unexpected', message: (error as Error | undefined)?.message || failure });
     }
 
     await this.orderService.relocate(vaultRoot, { kind: 'note', from: normOld, to: normNew });
@@ -597,9 +597,9 @@ export class LinkService {
     // 2. One rename on disk, control back at once (M3)
     try {
       await renameFolder(oldFullPath, newFullPath);
-    } catch (error: any) {
+    } catch (error) {
       await this.jobService.dropJob(job.value);
-      return err({ kind: 'unexpected', message: error?.message || 'Failed to rename folder' });
+      return err({ kind: 'unexpected', message: (error as Error | undefined)?.message || 'Failed to rename folder' });
     }
     await this.orderService.relocate(vaultRoot, { kind: 'folder', from: normOld, to: normNew });
     // The notes keep their files but not their paths, so the index drops the old and adds the new

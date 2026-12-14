@@ -94,7 +94,7 @@ export const FloatingToolbar: React.FC<FloatingToolbarProps> = ({
     setActiveDropdown(null);
     if (!editor) return;
 
-    const chain = editor.chain().focus() as any;
+    const chain = editor.chain().focus();
     if (type === 'paragraph') {
       chain.setParagraph().run();
     } else if (type === 'h1') {
@@ -114,7 +114,7 @@ export const FloatingToolbar: React.FC<FloatingToolbarProps> = ({
     setActiveDropdown(null);
     if (!editor) return;
 
-    const chain = editor.chain().focus() as any;
+    const chain = editor.chain().focus();
     if (type === 'bulletList') {
       chain.toggleBulletList().run();
     } else if (type === 'orderedList') {
@@ -129,15 +129,15 @@ export const FloatingToolbar: React.FC<FloatingToolbarProps> = ({
   };
 
   const handleToggleBold = () => {
-    (editor.chain().focus() as any).toggleBold().run();
+    editor.chain().focus().toggleBold().run();
   };
 
   const handleToggleItalic = () => {
-    (editor.chain().focus() as any).toggleItalic().run();
+    editor.chain().focus().toggleItalic().run();
   };
 
   const handleToggleStrike = () => {
-    (editor.chain().focus() as any).toggleStrike().run();
+    editor.chain().focus().toggleStrike().run();
   };
 
   const handleToggleLink = () => {
@@ -157,9 +157,9 @@ export const FloatingToolbar: React.FC<FloatingToolbarProps> = ({
         if (!/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(url) && !url.startsWith('#') && !url.endsWith('.md')) {
           url = `https://${url}`;
         }
-        (editor.chain().focus() as any).setLink({ href: url }).run();
+        editor.chain().focus().setLink({ href: url }).run();
       } else if (isLink) {
-        (editor.chain().focus() as any).unsetLink().run();
+        editor.chain().focus().unsetLink().run();
       }
     }
     setActiveDropdown(null);
@@ -167,19 +167,19 @@ export const FloatingToolbar: React.FC<FloatingToolbarProps> = ({
 
   const handleRemoveLink = () => {
     if (editor) {
-      (editor.chain().focus() as any).unsetLink().run();
+      editor.chain().focus().unsetLink().run();
     }
     setActiveDropdown(null);
   };
 
   const handleToggleCode = () => {
     setActiveDropdown(null);
-    (editor.chain().focus() as any).toggleCode().run();
+    editor.chain().focus().toggleCode().run();
   };
 
   const handleClearFormatting = () => {
     setActiveDropdown(null);
-    (editor.chain().focus() as any).unsetAllMarks().clearNodes().run();
+    editor.chain().focus().unsetAllMarks().clearNodes().run();
   };
 
   const handleColour = (id: string) => {

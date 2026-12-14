@@ -1,15 +1,24 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import { IPC_EVENT_CHANNELS } from '../shared/ipc/event-channels';
 
-declare const window: any;
+// The preload is checked without the DOM library: this is the one part of window it uses
+declare const window: { dispatchEvent(event: Event): boolean };
 
 import type {
   CreateFolderArgs,
   CreateVaultArgs,
   DeleteFolderArgs,
   DeleteNoteArgs,
+  AttachmentSaveProgressEvent,
+  ImportCancelArgs,
+  ImportGetStatusArgs,
+  ImportProgressEvent,
+  ImportResultSummary,
+  ImportStartArgs,
+  IndexProgressEvent,
   IpcChannel,
   IpcChannelTable,
+  JobNoticeEvent,
   ListNotesArgs,
   LocateVaultArgs,
   OpenVaultArgs,
@@ -45,12 +54,24 @@ function invoke<K extends IpcChannel>(
   return ipcRenderer.invoke(channel, args);
 }
 
+/** What the events whose data is passed on to the page carry; the main process is what sends them */
+interface EventData {
+  'index:progress': IndexProgressEvent;
+  'job:notice': JobNoticeEvent;
+  'attachment:save-progress': AttachmentSaveProgressEvent;
+  'import:progress': ImportProgressEvent;
+  'import:completed': ImportResultSummary;
+}
+
 /** The one place the preload listens to the main process: only channels on the fixed event list */
-function listen(channel: (typeof IPC_EVENT_CHANNELS)[number], handler: (data: any) => void): () => void {
+function listen<C extends (typeof IPC_EVENT_CHANNELS)[number]>(
+  channel: C,
+  handler: (data: C extends keyof EventData ? EventData[C] : unknown) => void
+): () => void {
   if (!EVENT_CHANNELS.has(channel)) {
     throw new Error(`IPC channel is not on the fixed event list: ${String(channel)}`);
   }
-  const listener = (_event: unknown, data: unknown) => handler(data);
+  const listener = (_event: unknown, data: unknown) => handler(data as Parameters<typeof handler>[0]);
   ipcRenderer.on(channel, listener);
   return () => {
     ipcRenderer.removeListener(channel, listener);
@@ -159,21 +180,21 @@ const api: WrriterApi = {
     downloadImage: (args) => invoke('attachment.downloadImage', args)
   },
   import: {
-    start: (args: any) => invoke('import.start', args),
-    cancel: (args: any) => invoke('import.cancel', args),
-    getStatus: (args: any) => invoke('import.getStatus', args),
+    start: (args: ImportStartArgs) => invoke('import.start', args),
+    cancel: (args: ImportCancelArgs) => invoke('import.cancel', args),
+    getStatus: (args: ImportGetStatusArgs) => invoke('import.getStatus', args),
     onProgress: (callback) => listen('import:progress', (data) => callback(data)),
     onCompleted: (callback) => listen('import:completed', (data) => callback(data))
   },
-  getPathForFile: (file: any): string => {
+  getPathForFile: (file: unknown): string => {
     try {
       if (webUtils && typeof webUtils.getPathForFile === 'function') {
-        return webUtils.getPathForFile(file);
+        return webUtils.getPathForFile(file as Parameters<typeof webUtils.getPathForFile>[0]);
       }
     } catch {
       // Fallback
     }
-    return (file as any).path || '';
+    return (file as { path?: string }).path || '';
   },
   showItemInFolder: (path: string) => invoke('vault.showInExplorer', { path }),
   invoke

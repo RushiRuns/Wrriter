@@ -3,6 +3,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { Result, ok, err } from '../../shared/result';
 import { JobService } from './job-service';
+import type { PersistentJob } from '../store/jobs-store';
 import { IndexClient } from './index-client';
 import { VaultReader } from './vault-reader';
 import { SafeWriter } from './safe-writer';
@@ -63,6 +64,40 @@ async function renameToFreeName(from: string, to: string): Promise<boolean> {
   return true;
 }
 
+/** A rename that a saved job follows, until it is known to have happened */
+interface Unconfirmed {
+  readonly from: string;
+  readonly to: string;
+  readonly kind: 'note' | 'folder';
+}
+
+/** Whether there is an entry at this path with exactly these capitals in its name */
+async function hasEntry(vaultRoot: string, relPath: string): Promise<boolean> {
+  try {
+    const names = await fs.promises.readdir(path.join(vaultRoot, path.posix.dirname(relPath)));
+    return names.includes(path.posix.basename(relPath));
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Renames a folder. Windows refuses while anything holds a file inside it open, which the index or a
+ * virus scanner does for a moment, so a refusal is tried again before it is believed.
+ */
+async function renameFolder(from: string, to: string): Promise<void> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await fs.promises.rename(from, to);
+      return;
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (attempt >= 8 || (code !== 'EPERM' && code !== 'EACCES' && code !== 'EBUSY')) throw error;
+      await new Promise((resolve) => setTimeout(resolve, attempt * 60));
+    }
+  }
+}
+
 /** What a move of several notes saves with its job, before any file is touched */
 interface BatchMoveParams {
   readonly batchId: string;
@@ -103,6 +138,12 @@ export class LinkService {
     this.safeWriter = options.safeWriter ?? new SafeWriter();
     this.onNotesRewritten = options.onNotesRewritten;
     this.orderService = options.orderService ?? new OrderService(this.safeWriter);
+
+    // A rename or move saves its jobs before it touches the file. After a quit, they run only if the
+    // rename happened
+    const renamed = (vaultRoot: string, params: Record<string, any>) =>
+      this.finishCutOffRename(vaultRoot, params['unconfirmed'] as Unconfirmed | undefined);
+    for (const type of ['note.rename', 'note.move', 'folder.rename']) this.jobService.registerResumeCheck(type, renamed);
 
     // The plans ask what exists, so that they leave a link that would find nothing: a job that runs
     // again is then harmless
@@ -193,6 +234,47 @@ export class LinkService {
       );
       return { files, params: { batchId, moves: done } };
     });
+  }
+
+  /**
+   * Looks after a rename whose jobs were saved but not yet told it had happened. False when it had
+   * not: then nothing is to be rewritten.
+   */
+  private async finishCutOffRename(vaultRoot: string, change: Unconfirmed | undefined): Promise<boolean> {
+    if (!change) return true;
+    if (!await hasEntry(vaultRoot, change.from)) {
+      await this.orderService.relocate(vaultRoot, change);
+      return true;
+    }
+    // The empty file that held the new name while the rename was about to run
+    if (change.kind === 'note' && change.from.toLowerCase() !== change.to.toLowerCase()) {
+      const placeholder = path.join(vaultRoot, change.to);
+      const stat = await fs.promises.stat(placeholder).catch(() => null);
+      if (stat?.isFile() && stat.size === 0) await fs.promises.rm(placeholder, { force: true });
+    }
+    return false;
+  }
+
+  /** Saves one job ahead of the rename it follows */
+  private prepareLinkJob(
+    vaultId: string,
+    vaultRoot: string,
+    type: string,
+    files: string[] | null,
+    params: object,
+    change: Unconfirmed
+  ): Promise<Result<PersistentJob>> {
+    return this.jobService.prepareJob(vaultId, vaultRoot, type, files, { ...params, unconfirmed: change });
+  }
+
+  /**
+   * Runs a saved link job. Without a list of files it returns at once. With one it returns when the
+   * notes are written, unless another job is ahead.
+   */
+  private startLinkJob(job: PersistentJob): Promise<void> {
+    return this.jobService.startJob(job, job.search ? true : 'whenBusy', (_job, covered) =>
+      this.reindexRewritten(covered)
+    );
   }
 
   /**
@@ -342,18 +424,26 @@ export class LinkService {
   ): Promise<Result<{ path: string; jobId?: string; affectedCount: number }>> {
     const normOld = normalizeSlashes(oldRelPath);
 
-    // 1. Rename file on disk first
-    const moved = await this.moveNoteFile(vaultRoot, normOld, normalizeSlashes(newRelPath), 'Failed to rename note');
+    // The job that finds and rewrites the links is saved before the file is renamed, and runs after
+    // control has gone back: leaving a note renames it, and that must not wait for the vault
+    const moved = await this.moveNoteFile(vaultRoot, normOld, normalizeSlashes(newRelPath), 'Failed to rename note', async (to) => {
+      const job = await this.prepareLinkJob(
+        vaultId,
+        vaultRoot,
+        'note.rename',
+        null,
+        this.nameChangeParams(normOld, to),
+        { from: normOld, to, kind: 'note' }
+      );
+      return job.ok ? ok([job.value]) : job;
+    });
     if (!moved.ok) return moved;
-    const normNew = moved.value;
+    const { path: normNew, jobs } = moved.value;
     if (normNew === normOld) return ok({ path: normOld, affectedCount: 0 });
 
-    // 2. The job is saved, then finds and rewrites the links after control has gone back: leaving
-    // a note renames it, and that must not wait for the vault to be read
-    const jobRes = await this.submitNameChange(vaultId, vaultRoot, normOld, normNew);
-    if (!jobRes.ok) return jobRes;
+    for (const job of jobs) await this.startLinkJob(job);
     // The number of notes is not known yet
-    return ok({ path: normNew, jobId: jobRes.value.id, affectedCount: 0 });
+    return ok({ path: normNew, jobId: jobs[0]!.id, affectedCount: 0 });
   }
 
   /**
@@ -364,8 +454,10 @@ export class LinkService {
     vaultRoot: string,
     normOld: string,
     wanted: string,
-    failure: string
-  ): Promise<Result<string>> {
+    failure: string,
+    /** Saves the jobs that follow a rename to this path. Nothing is renamed if they cannot be saved */
+    saveJobs: (to: string) => Promise<Result<PersistentJob[]>>
+  ): Promise<Result<{ path: string; jobs: PersistentJob[] }>> {
     const oldFullPath = path.join(vaultRoot, normOld);
     if (!await pathExists(oldFullPath)) {
       return err({ kind: 'notFound' });
@@ -373,23 +465,35 @@ export class LinkService {
 
     const newDir = path.dirname(path.join(vaultRoot, wanted));
     let normNew: string;
+    let jobs: PersistentJob[] = [];
+    const takeBack = async () => {
+      for (const job of jobs) await this.jobService.dropJob(job);
+      jobs = [];
+    };
     try {
       await fs.promises.mkdir(newDir, { recursive: true });
 
       for (;;) {
         normNew = await freeNotePath(vaultRoot, normOld, wanted);
-        if (normNew === normOld) return ok(normOld);
+        if (normNew === normOld) return ok({ path: normOld, jobs });
         const newFullPath = path.join(vaultRoot, normNew);
         const tooLong = getPathLengthError(newFullPath);
         if (tooLong) return err({ kind: 'validation', field: 'newPath', reason: tooLong });
+
+        const saved = await saveJobs(normNew);
+        if (!saved.ok) return saved;
+        jobs = saved.value;
         // Only the case of the name changes: the file there is this one
         if (normNew.toLowerCase() === normOld.toLowerCase()) {
           await fs.promises.rename(oldFullPath, newFullPath);
           break;
         }
         if (await renameToFreeName(oldFullPath, newFullPath)) break;
+        // Taken in the meantime: another name, and other jobs
+        await takeBack();
       }
     } catch (error: any) {
+      await takeBack();
       return err({ kind: 'unexpected', message: error?.message || failure });
     }
 
@@ -398,25 +502,18 @@ export class LinkService {
       void this.indexClient.noteDeleted(normOld);
       void this.indexClient.noteChanged(normNew);
     }
-    return ok(normNew);
+    return ok({ path: normNew, jobs });
   }
 
-  /** Saves the job that rewrites the links to a note whose file name changed */
-  private submitNameChange(
-    vaultId: string,
-    vaultRoot: string,
-    normOld: string,
-    normNew: string,
-    skipPath?: string
-  ) {
-    const params: RenameSearchParams = {
+  /** What a job needs to rewrite the links to a note whose file name changed */
+  private nameChangeParams(normOld: string, normNew: string, skipPath?: string): RenameSearchParams {
+    return {
       oldTitle: path.basename(normOld).replace(/\.md$/i, ''),
       newTitle: path.basename(normNew).replace(/\.md$/i, ''),
       oldPath: normOld.replace(/\.md$/i, ''),
       newPath: normNew.replace(/\.md$/i, ''),
       ...(skipPath ? { skipPath } : {})
     };
-    return this.submitLinkJob(vaultId, vaultRoot, 'note.rename', null, params);
   }
 
   /** The notes with links to a renamed note, the renamed note included, and what telling them apart needs */
@@ -485,25 +582,33 @@ export class LinkService {
       });
     }
 
-    // 1. One rename on disk, control back at once (M3)
+    // 1. The job that rewrites the links is saved first: a quit after the rename must not lose it
+    const params: FolderRenameJobParams = {
+      oldFolderRelPath: normOld,
+      newFolderRelPath: normNew
+    };
+    const job = await this.prepareLinkJob(vaultId, vaultRoot, 'folder.rename', null, params, {
+      from: normOld,
+      to: normNew,
+      kind: 'folder'
+    });
+    if (!job.ok) return job;
+
+    // 2. One rename on disk, control back at once (M3)
     try {
-      await fs.promises.rename(oldFullPath, newFullPath);
+      await renameFolder(oldFullPath, newFullPath);
     } catch (error: any) {
+      await this.jobService.dropJob(job.value);
       return err({ kind: 'unexpected', message: error?.message || 'Failed to rename folder' });
     }
     await this.orderService.relocate(vaultRoot, { kind: 'folder', from: normOld, to: normNew });
     // The notes keep their files but not their paths, so the index drops the old and adds the new
     void this.indexClient?.foldersChanged([normOld, normNew]);
 
-    // 2. Control goes back at once. Finding the notes that link into the folder means reading
+    // 3. Control goes back at once. Finding the notes that link into the folder means reading
     // the vault, which on a large vault takes long, so the job does that after this call has
     // returned. The number of notes is not known yet, so affectedCount is 0.
-    const params: FolderRenameJobParams = {
-      oldFolderRelPath: normOld,
-      newFolderRelPath: normNew
-    };
-    const jobRes = await this.submitLinkJob(vaultId, vaultRoot, 'folder.rename', null, params);
-    if (!jobRes.ok) console.error('Folder rename link update failed:', jobRes.error);
+    await this.startLinkJob(job.value);
 
     return ok({ affectedCount: 0 });
   }
@@ -520,51 +625,38 @@ export class LinkService {
   ): Promise<Result<{ path: string; jobId?: string; affectedCount: number }>> {
     const normOld = normalizeSlashes(oldRelPath);
 
-    const moved = await this.moveNoteFile(vaultRoot, normOld, normalizeSlashes(newRelPath), 'Failed to move note');
+    // Both jobs are saved before the file is moved
+    const moved = await this.moveNoteFile(vaultRoot, normOld, normalizeSlashes(newRelPath), 'Failed to move note', async (to) => {
+      const params: NoteMoveJobParams = { oldNoteRelPath: normOld, newNoteRelPath: to };
+      const change: Unconfirmed = { from: normOld, to, kind: 'note' };
+      // 1. The moved note itself needs its relative links and images rebased
+      const self = await this.prepareLinkJob(vaultId, vaultRoot, 'note.move', [to], params, change);
+      if (!self.ok) return self;
+      // 2. Links in other notes. When the note got a number on the way, links that name it without a
+      // folder need the new name too
+      const numbered = path.posix.basename(normOld).toLowerCase() !== path.posix.basename(to).toLowerCase();
+      const others = numbered
+        ? await this.prepareLinkJob(vaultId, vaultRoot, 'note.rename', null, this.nameChangeParams(normOld, to, to), change)
+        : await this.prepareLinkJob(vaultId, vaultRoot, 'note.move', null, params, change);
+      if (!others.ok) {
+        await this.jobService.dropJob(self.value);
+        return others;
+      }
+      return ok([self.value, others.value]);
+    });
     if (!moved.ok) return moved;
-    const normNew = moved.value;
+    const { path: normNew, jobs } = moved.value;
     if (normNew === normOld) return ok({ path: normOld, affectedCount: 0 });
 
-    const params: NoteMoveJobParams = {
-      oldNoteRelPath: normOld,
-      newNoteRelPath: normNew
-    };
-
-    // 1. The moved note itself needs its relative links and images rebased. It is one file and the
-    // note the user has just moved, so this is done before control goes back, unless a job is ahead.
-    const selfRes = await this.submitLinkJob(vaultId, vaultRoot, 'note.move', [normNew], params);
-    if (!selfRes.ok) return selfRes;
-
-    // 2. Links in other notes are found and rewritten after control has gone back. When the note
-    // got a number on the way, links that name it without a folder need the new name too.
-    const numbered = path.posix.basename(normOld).toLowerCase() !== path.posix.basename(normNew).toLowerCase();
-    const othersRes = numbered
-      ? await this.submitNameChange(vaultId, vaultRoot, normOld, normNew, normNew)
-      : await this.submitLinkJob(vaultId, vaultRoot, 'note.move', null, params);
-    if (!othersRes.ok) console.error('Note move link update failed:', othersRes.error);
+    // The moved note is one file and the note the user has just moved, so it is written before
+    // control goes back, unless a job is ahead. The others are found and rewritten after.
+    for (const job of jobs) await this.startLinkJob(job);
 
     return ok({
       path: normNew,
-      jobId: selfRes.value.id,
+      jobId: jobs[0]!.id,
       affectedCount: 1
     });
-  }
-
-  /**
-   * Saves and runs a job that rewrites links. Without a list of files it returns as soon as the job
-   * is saved. With one it returns when the notes are written, unless another job is ahead.
-   */
-  private submitLinkJob(vaultId: string, vaultRoot: string, type: string, files: string[] | null, params: object) {
-    return this.jobService.submitJob(
-      vaultId,
-      vaultRoot,
-      type,
-      files,
-      params as Record<string, any>,
-      undefined,
-      files === null ? true : 'whenBusy',
-      (_job, covered) => this.reindexRewritten(covered)
-    );
   }
 
   /**

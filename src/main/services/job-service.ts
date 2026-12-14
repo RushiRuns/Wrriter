@@ -28,6 +28,9 @@ function formatCount(n: number): string {
   return n.toLocaleString('en-US');
 }
 
+/** False when the change a saved job follows was never made, so the job is to be forgotten */
+export type JobResumeCheck = (vaultRoot: string, params: Record<string, any>) => Promise<boolean>;
+
 /** How many more times, at later starts, a job that could not update every file is tried */
 const MAX_RETRIES = 3;
 
@@ -42,6 +45,7 @@ export class JobService {
   /** Jobs queued here whose follow-up work has not ended */
   private readonly inFlight = new Set<Promise<unknown>>();
   private readonly finders = new Map<string, JobFinder>();
+  private readonly resumeChecks = new Map<string, JobResumeCheck>();
   /** Every job this run of the app has taken on, so that none is started a second time */
   private readonly takenOn = new Set<string>();
   private readonly noticeListeners: ((notice: JobServiceNotice) => void)[] = [];
@@ -67,6 +71,11 @@ export class JobService {
   /** Registers how a job type finds its files, for jobs submitted without them */
   registerFinder(type: string, finder: JobFinder): void {
     this.finders.set(type, finder);
+  }
+
+  /** Registers how a job type finds out, after a quit, whether the change it follows was made */
+  registerResumeCheck(type: string, check: JobResumeCheck): void {
+    this.resumeChecks.set(type, check);
   }
 
   /** Resolves when every job queued so far has ended, and the work after it too */
@@ -113,6 +122,12 @@ export class JobService {
         continue;
       }
 
+      const check = this.resumeChecks.get(job.type);
+      if (check && !(await check(job.vaultRoot, job.params))) {
+        await this.store.removeJob(job.vaultId, job.id);
+        continue;
+      }
+
       console.log(`Resuming job ${job.id} (${job.completedCount}/${job.files.length} done)...`);
       runs.push(this.enqueue(job, this.registeredHandlers.get(job.type) ?? defaultHandler));
     }
@@ -137,12 +152,28 @@ export class JobService {
     /** Runs when the job has ended, finished or not. Use it to do what must wait for the notes to be written. */
     onSettled?: (job: PersistentJob, files: string[]) => void | Promise<void>
   ): Promise<Result<PersistentJob>> {
+    const prepared = await this.prepareJob(vaultId, vaultRoot, type, files, params, handler);
+    if (!prepared.ok) return prepared;
+    await this.startJob(prepared.value, runInBackground, onSettled, handler);
+    return prepared;
+  }
+
+  /**
+   * Saves a job without running it, for work that begins with a change the job follows: the job is
+   * saved, the change is made, then startJob runs it, or dropJob takes it back.
+   */
+  async prepareJob(
+    vaultId: string,
+    vaultRoot: string,
+    type: string,
+    files: string[] | null,
+    params: Record<string, any>,
+    handler?: JobExecutionCallbacks['fileHandler']
+  ): Promise<Result<PersistentJob>> {
     if (!await pathExists(vaultRoot)) {
       return err({ kind: 'vaultUnavailable' });
     }
-
-    const effectiveHandler = handler ?? this.registeredHandlers.get(type);
-    if (!effectiveHandler) {
+    if (!(handler ?? this.registeredHandlers.get(type))) {
       return err({ kind: 'unexpected', message: `No handler registered for job type ${type}` });
     }
 
@@ -158,26 +189,43 @@ export class JobService {
       createdAt: Date.now(),
       ...(files === null ? { search: true } : {})
     };
+    // Not to be taken up by a resume that runs while the change is being made
+    this.takenOn.add(job.id);
 
+    // Write job to store BEFORE first file is touched (ARCHITECTURE.md rule 10)
+    const storeRes = await this.store.addJob(job);
+    if (!storeRes.ok) return storeRes;
+    return ok(job);
+  }
+
+  /** Takes back a prepared job whose change was not made */
+  async dropJob(job: PersistentJob): Promise<void> {
+    await this.store.removeJob(job.vaultId, job.id);
+  }
+
+  /** Runs a prepared job, once the change it follows has been made */
+  async startJob(
+    job: PersistentJob,
+    runInBackground: boolean | 'whenBusy' = false,
+    onSettled?: (job: PersistentJob, files: string[]) => void | Promise<void>,
+    handler?: JobExecutionCallbacks['fileHandler']
+  ): Promise<void> {
+    const effectiveHandler = (handler ?? this.registeredHandlers.get(job.type))!;
     const jobsAhead = this.unfinished.size > 0;
     this.unfinished.add(job.id);
 
-    // 1. Write job to store BEFORE first file is touched (ARCHITECTURE.md rule 10)
-    const storeRes = await this.store.addJob(job);
-    if (!storeRes.ok) {
-      this.unfinished.delete(job.id);
-      return storeRes;
+    // The change is made, so a resume has nothing left to check
+    if (job.params['unconfirmed']) {
+      delete job.params['unconfirmed'];
+      await this.store.updateJob(job.vaultId, job.id, { params: job.params });
     }
 
-    // 2. Execute job (in background or awaited)
     const done = this.enqueue(job, effectiveHandler, onSettled);
     if (runInBackground === true || (runInBackground === 'whenBusy' && jobsAhead)) {
       void done.catch((error) => console.error(`Job ${job.id} failed:`, error));
     } else {
       await done;
     }
-
-    return ok(job);
   }
 
   /** Runs a job in its turn. Resolves with the files it covered. */

@@ -21,6 +21,7 @@
     "checks:round-trip": "node scripts/run-tests.mjs run tests/samples/round-trip.test.ts",
     "test": "node scripts/run-tests.mjs run --maxWorkers 4",
     "test:e2e": "npm run bundle && playwright test",
+    "test:stress": "npm run bundle && playwright test -c playwright.stress.config.ts",
     "icon": "node --experimental-strip-types scripts/make-icon.mjs",
     "capture:drags": "node scripts/capture-browser-drags.mjs",
     "gallery": "vite --config renderer.vite.config.ts --open /gallery/index.html",

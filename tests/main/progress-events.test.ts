@@ -81,6 +81,7 @@ describe('Main sends index and job progress to every open window', () => {
     const jobService = {
       registerHandler: vi.fn(),
       registerFinder: vi.fn(),
+      registerResumeCheck: vi.fn(),
       resumePendingJobs: vi.fn(),
       onNotice: vi.fn((listener: (n: JobServiceNotice) => void) => {
         notify = listener;

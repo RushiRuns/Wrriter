@@ -28,8 +28,9 @@ import { ImageDownloader } from './image-downloader';
 import { SafeWriter } from './safe-writer';
 import { ImportService } from './import-service';
 import { Result, ok, err } from '../../shared/result';
-import type { StartupState, AccentName, SetPaneWidthsArgs, SetOpenTabsArgs, SidebarPlace, AppSettingsContract } from '../../shared/ipc';
+import type { NoteListItem, StartupState, AccentName, SetPaneWidthsArgs, SetOpenTabsArgs, SidebarPlace, AppSettingsContract } from '../../shared/ipc';
 import { pathExists } from '../platform/path-exists';
+import { FIRST_PAGE_LENGTH, firstPageViewOf, type FirstPageView } from '../../shared/domain/first-page';
 
 export interface WindowServiceOptions {
   appDataStore: AppDataStore;
@@ -505,6 +506,7 @@ export class WindowService {
             }
           : null,
         firstPaintNotes: this.firstPaintState?.firstPageNotes ?? [],
+        ...(this.firstPaintState?.firstPageView ? { firstPageView: this.firstPaintState.firstPageView } : {}),
         openTabs: this.firstPaintState?.openTabs ?? [],
         activeTabPath: this.firstPaintState?.activeTabPath ?? null,
         ...(this.firstPaintState?.tabHistories ? { tabHistories: this.firstPaintState.tabHistories } : {}),
@@ -614,9 +616,13 @@ export class WindowService {
     this.ipcRouter.register('note.delete', (args) =>
       this.activeVault ? this.noteService.deleteNote(this.activeVault.path, args.path) : err({ kind: 'vaultUnavailable' })
     );
-    this.ipcRouter.register('note.list', (args) =>
-      this.activeVault ? this.noteService.listNotes(this.activeVault.path, args) : err({ kind: 'vaultUnavailable' })
-    );
+    this.ipcRouter.register('note.list', async (args) => {
+      if (!this.activeVault) return err({ kind: 'vaultUnavailable' });
+      const vaultId = this.activeVault.id;
+      const res = await this.noteService.listNotes(this.activeVault.path, args);
+      if (res.ok) this.rememberFirstPage(vaultId, firstPageViewOf(args ?? {}), res.value);
+      return res;
+    });
     this.ipcRouter.register('note.setOrder', (args) =>
       this.activeVault
         ? this.noteService.setOrder(this.activeVault.path, args.folder ?? '', args.path, args.order)
@@ -907,6 +913,23 @@ export class WindowService {
     });
   }
 
+  /** The first page of the list just read is what the next start draws before the whole list is in */
+  private rememberFirstPage(vaultId: string, view: FirstPageView, notes: readonly NoteListItem[]): void {
+    // The vault may have changed while the list was read
+    if (this.activeVault?.id !== vaultId) return;
+    const firstPageNotes = notes.slice(0, FIRST_PAGE_LENGTH);
+    const before = [this.firstPaintState?.firstPageView, this.firstPaintState?.firstPageNotes];
+    if (JSON.stringify(before) === JSON.stringify([view, firstPageNotes])) return;
+    this.firstPaintState = {
+      openTabs: [],
+      activeTabPath: null,
+      ...this.firstPaintState,
+      firstPageNotes,
+      firstPageView: view
+    };
+    void this.appDataStore.saveFirstPaintState(vaultId, this.firstPaintState);
+  }
+
   /**
    * Updates state and switches watcher when active vault changes.
    */
@@ -1115,26 +1138,7 @@ export class WindowService {
 
       if (pausedSinceStart()) return;
 
-      // 3. Sync note list from index/disk to update first paint cache
-      try {
-        const notesRes = await this.noteService.listNotes(this.activeVault.path);
-        if (notesRes.ok) {
-          const firstPageNotes = notesRes.value.slice(0, 50);
-          const updatedState: FirstPaintState = {
-            ...this.firstPaintState,
-            openTabs: this.firstPaintState?.openTabs ?? [],
-            activeTabPath: this.firstPaintState?.activeTabPath ?? null,
-            firstPageNotes,
-            ...(this.firstPaintState?.tabHistories ? { tabHistories: this.firstPaintState.tabHistories } : {})
-          };
-          this.firstPaintState = updatedState;
-          await this.appDataStore.saveFirstPaintState(this.activeVault.id, updatedState);
-        }
-      } catch {
-        // Safe skip on sync failure
-      }
-
-      // 4. Resume any interrupted jobs
+      // 3. Resume any interrupted jobs
       if (this.jobService) {
         try {
           const rewritten = (await this.jobService.resumePendingJobs(this.activeVault.id)) ?? [];

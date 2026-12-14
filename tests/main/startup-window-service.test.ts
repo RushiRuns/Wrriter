@@ -198,7 +198,7 @@ describe('WindowService and Startup Flow', () => {
     expect(savedState.listWidth).toBe(360);
   });
 
-  it('triggers idle sync after first paint, bringing first-paint cache up to date with disk', async () => {
+  it('saves the first page of each list the window reads, with the list it belongs to', async () => {
     // Seed vault with files on disk
     await fs.promises.writeFile(path.join(tmpVault, 'Note1.md'), 'First note');
     await fs.promises.writeFile(path.join(tmpVault, 'Note2.md'), 'Second note');
@@ -235,10 +235,16 @@ describe('WindowService and Startup Flow', () => {
     expect(watcherFactory).toHaveBeenCalledWith(tmpVault);
     expect(mockWatcher.start).toHaveBeenCalled();
 
-    // Verify first paint cache updated on disk
+    // Nothing is listed for the cache alone: the window's own request saves its first page
+    await registeredHandlers.get('note.list')!({ sortBy: 'modified' });
+    await new Promise((r) => setTimeout(r, 100));
+
     const updatedCache = await appDataStore.getFirstPaintState('vault-sync');
-    expect(updatedCache).not.toBeNull();
     expect(updatedCache?.firstPageNotes.length).toBe(2);
+    expect(updatedCache?.firstPageView).toEqual({ folder: null, tag: null, sortBy: 'modified' });
+    const state = (await getStartupHandler!({})) as { value: { firstPageView?: unknown; firstPaintNotes: unknown[] } };
+    expect(state.value.firstPaintNotes).toHaveLength(2);
+    expect(state.value.firstPageView).toEqual({ folder: null, tag: null, sortBy: 'modified' });
   });
 
   it('starts the index when the saved state is on screen, and calls the window ready only after its notes are drawn', async () => {

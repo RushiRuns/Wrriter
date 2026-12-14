@@ -5,6 +5,7 @@ import { Result, ok, err } from '../../shared/result';
 import type { TabHistory } from '../../shared/domain/tab-history';
 import type { SidebarPlace } from '../../shared/ipc/contracts';
 import { DEFAULT_WINDOW_SIZE, SIDEBAR_WIDTH_LIMITS, LIST_WIDTH_LIMITS } from '../../shared/domain/layout';
+import type { FirstPageView } from '../../shared/domain/first-page';
 
 /**
  * The version of each file Wrriter keeps in its data folder (SCHEMA.md, Format Versions). A file with
@@ -140,6 +141,8 @@ export interface FirstPaintState {
     preview: string;
     modified: number;
   }>;
+  /** The list the first page belongs to. Missing in files saved by older versions. */
+  firstPageView?: FirstPageView;
   /** Back and forward history of each open tab. Missing in files saved by older versions. */
   tabHistories?: Record<string, TabHistory>;
   /** Where the sidebar was left */
@@ -151,6 +154,8 @@ export class AppDataStore {
   private readonly safeWriter: SafeWriter;
   /** Damaged files already set aside in this run: a file is copied and logged once, not at every read */
   private readonly setAsideFiles = new Set<string>();
+  /** The last save of each vault's first-paint state. The next one waits for it */
+  private readonly firstPaintSaves = new Map<string, Promise<unknown>>();
 
   constructor(appDataDir: string, safeWriter: SafeWriter = new SafeWriter()) {
     this.appDataDir = appDataDir;
@@ -326,6 +331,8 @@ export class AppDataStore {
 
   // --- First Paint Cache ---
   async getFirstPaintState(vaultId: string): Promise<FirstPaintState | null> {
+    // A save still under way is waited for, or the state before it would be read and written back
+    await this.firstPaintSaves.get(vaultId)?.catch(() => undefined);
     const read = await this.readJsonFile(path.join(this.appDataDir, 'first-paint', `${vaultId}.json`), 'first-paint');
     if (read.status !== 'ok' && read.status !== 'newer') return null;
     const { version: _version, ...state } = read.data;
@@ -334,9 +341,16 @@ export class AppDataStore {
   }
 
   async saveFirstPaintState(vaultId: string, state: FirstPaintState): Promise<Result<void>> {
-    return this.writeJson(path.join(this.appDataDir, 'first-paint'), `${vaultId}.json`, 'first-paint', {
-      version: FILE_FORMAT_VERSION,
-      ...state
-    });
+    // One at a time, in the order asked for: saves come close together, and an older one that
+    // finished last would put back what a newer one changed
+    const before = this.firstPaintSaves.get(vaultId) ?? Promise.resolve();
+    const save = before
+      .catch(() => undefined)
+      .then(() => this.writeJson(path.join(this.appDataDir, 'first-paint'), `${vaultId}.json`, 'first-paint', {
+        version: FILE_FORMAT_VERSION,
+        ...state
+      }));
+    this.firstPaintSaves.set(vaultId, save);
+    return save;
   }
 }

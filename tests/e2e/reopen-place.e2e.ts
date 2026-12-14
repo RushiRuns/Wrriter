@@ -60,3 +60,23 @@ test('a folder deleted while Wrriter was closed is not reopened', async () => {
   await expect(row(page, 'Root.md')).toBeVisible();
   await expect(page.locator('.fr.sel')).toContainText('Notes');
 });
+
+test('the first page of the list is saved, and a note deleted while closed does not stay in it', async () => {
+  t = await launchApp({ notes });
+  let { page } = t;
+  await row(page, 'Root.md').click();
+  await expect(editor(page).locator('h1')).toHaveText('Root');
+  const { dataDir } = t;
+  let saved = '';
+
+  page = await restart((vaultDir) => {
+    const file = (fs.readdirSync(dataDir, { recursive: true }) as string[]).find((n) => /first-paint[\\/].+\.json$/.test(n));
+    saved = file ? fs.readFileSync(path.join(dataDir, file), 'utf8') : '';
+    fs.rmSync(path.join(vaultDir, 'Root.md'));
+  });
+
+  expect(saved).toContain('"firstPageView"');
+  expect(saved).toContain('Root.md');
+  await expect(row(page, 'Work/Plan.md')).toBeVisible();
+  await expect(row(page, 'Root.md')).toHaveCount(0);
+});

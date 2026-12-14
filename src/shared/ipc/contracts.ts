@@ -1,5 +1,6 @@
 import { err, ok, type Result } from '../result';
 import { sanitizeTabHistories, type TabHistory } from '../domain/tab-history';
+import type { FirstPageView } from '../domain/first-page';
 import {
   isObject,
   validateBoolean,
@@ -64,6 +65,8 @@ export interface StartupState {
   };
   readonly activeVault: VaultInfo | null;
   readonly firstPaintNotes: readonly FirstPaintNoteSummary[];
+  /** The list that first page belongs to */
+  readonly firstPageView?: FirstPageView;
   readonly openTabs?: readonly string[];
   readonly activeTabPath?: string | null;
   /** Back and forward history of each open tab, by the path of the note the tab shows */

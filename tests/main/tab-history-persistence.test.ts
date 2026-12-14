@@ -90,7 +90,7 @@ describe('Tab history is saved and comes back', () => {
     expect(res.value.tabHistories).toBeUndefined();
   });
 
-  it('the idle sync of the note list keeps the histories', async () => {
+  it('saving the first page of a list keeps the histories', async () => {
     await fs.promises.writeFile(path.join(tmpVault, 'Note1.md'), 'First note');
     await appDataStore.saveFirstPaintState('vault-1', {
       openTabs: ['Notes/B.md'],
@@ -100,7 +100,7 @@ describe('Tab history is saved and comes back', () => {
     });
 
     await handlers.get('app.getStartupState')!({});
-    await handlers.get('window.firstPaintComplete')!({});
+    await handlers.get('note.list')!({});
     await new Promise((r) => setTimeout(r, 150));
 
     const saved = await appDataStore.getFirstPaintState('vault-1');

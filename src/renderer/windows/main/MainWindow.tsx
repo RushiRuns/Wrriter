@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo, Suspense } from 'react';
+import { firstPageViewOf, isSameFirstPageView } from '../../../shared/domain/first-page';
 import { SIDEBAR_WIDTH_LIMITS, LIST_WIDTH_LIMITS } from '../../../shared/domain/layout';
 import { onMenusClosed } from '../../components/menu/menu-manager';
 import { WindowShell } from '../../components/WindowShell';
@@ -200,6 +201,10 @@ export const MainWindow: React.FC = () => {
   const [selectedTag, setSelectedTag] = useState<string | null>(null);
   const [tagsWithCounts, setTagsWithCounts] = useState<readonly IndexTagCount[]>([]);
   const [notes, setNotes] = useState<readonly NoteListItem[]>([]);
+  // True while the list on screen is the first page saved last time, not yet the real one
+  const savedPageRef = useRef(false);
+  // Until a list has come, an empty pane says nothing: it is not known to be empty
+  const [listLoaded, setListLoaded] = useState(false);
   const [totalVaultNotesCount, setTotalVaultNotesCount] = useState<number>(0);
   const [selectedNotePath, setSelectedNotePath] = useState<string | null>(null);
   // The tabs that were open when Wrriter last closed, given to the editor once at startup
@@ -355,6 +360,11 @@ export const MainWindow: React.FC = () => {
         ...(tagFilter !== null && { tag: tagFilter }),
         sortBy: currentSort
       });
+      // The real list replaces all of the saved page: a note in it may be gone, and is not to be kept
+      const replacingSavedPage = savedPageRef.current;
+      savedPageRef.current = false;
+      setListLoaded(true);
+      if (!res.ok && replacingSavedPage) setNotes([]);
       if (res.ok) {
         if ((folderPath === null || folderPath === '') && !tagFilter) {
           setTotalVaultNotesCount(res.value.length);
@@ -376,6 +386,7 @@ export const MainWindow: React.FC = () => {
           const isNewInTag =
             newInTagRef.current?.path === currentSelected && newInTagRef.current?.tag === tagFilter;
           if (
+            !replacingSavedPage &&
             currentSelected &&
             (tagFilter === null || isNewInTag) &&
             noteBelongsToFolder(currentSelected, folderPath) &&
@@ -388,7 +399,7 @@ export const MainWindow: React.FC = () => {
           }
 
           // If notes content hasn't changed, retain previous reference to avoid unnecessary re-renders
-          if (areNoteListsEqual(prevNotes, updated)) {
+          if (!replacingSavedPage && areNoteListsEqual(prevNotes, updated)) {
             return prevNotes;
           }
 
@@ -520,6 +531,7 @@ export const MainWindow: React.FC = () => {
       } catch (_) {}
 
       let savedPlace: SidebarPlace | undefined;
+      let savedStart: StartupState | undefined;
       let startSort: 'manual' | 'modified' | 'title' = 'manual';
 
       // 2. Read full startup state via typed IPC
@@ -540,6 +552,7 @@ export const MainWindow: React.FC = () => {
             if (isMounted && !folderMissing) {
               restoreTabs(state);
               savedPlace = state.place;
+              savedStart = state;
             }
           } else {
             setActiveVault(null);
@@ -582,17 +595,24 @@ export const MainWindow: React.FC = () => {
       }
 
 
-      // 4. The saved state is on screen: the index and the watcher start now. The lists are read from the
+      // 4. The sidebar goes back where it was, and the first page saved for that list is drawn at once
+      const place = restorePlace(savedPlace);
+      const opening = firstPageViewOf({ folder: place.folder, tag: place.tag, sortBy: startSort });
+      if (savedStart && isSameFirstPageView(savedStart.firstPageView, opening) && savedStart.firstPaintNotes.length > 0) {
+        savedPageRef.current = true;
+        setNotes(savedStart.firstPaintNotes.map((n) => ({ ...n, pinned: n.pinned ?? false })));
+      }
+
+      // 5. The saved state is on screen: the index and the watcher start now. The lists are read from the
       // index, and reading every file of a large vault first would hold the index back for as long
       await window.wrriter?.window?.startBackgroundWork?.();
 
-      // 5. Load initial folders and notes
-      const place = restorePlace(savedPlace);
+      // 6. Load initial folders and notes
       if (place.tile === 'tags') void refreshTags();
       await refreshFolders();
       await refreshNotes(place.folder, startSort, place.tag);
 
-      // 6. Notify main process that first paint is complete
+      // 7. Notify main process that first paint is complete
       if (window.wrriter?.window?.firstPaintComplete) {
         void window.wrriter.window.firstPaintComplete();
       }
@@ -2221,6 +2241,8 @@ export const MainWindow: React.FC = () => {
     targetPath: string,
     position: 'before' | 'after'
   ) => {
+    // The saved page is not the whole list, so no order is made from it
+    if (savedPageRef.current) return;
     const dragged = notes.find((n) => n.path === draggedPath);
     if (!dragged || draggedPath === targetPath || !notes.some((n) => n.path === targetPath)) return;
 
@@ -2621,9 +2643,11 @@ export const MainWindow: React.FC = () => {
             onDrop={handleNotesPaneDrop}
           >
             {notes.length === 0 ? (
-              <div style={{ padding: '32px 16px', textAlign: 'center', color: 'var(--tx3)', fontSize: 'var(--fs-small)' }}>
-                No notes yet. Click new note to begin writing.
-              </div>
+              listLoaded && (
+                <div style={{ padding: '32px 16px', textAlign: 'center', color: 'var(--tx3)', fontSize: 'var(--fs-small)' }}>
+                  No notes yet. Click new note to begin writing.
+                </div>
+              )
             ) : (
               <div
                 className="notes-scroll"

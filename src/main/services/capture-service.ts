@@ -550,10 +550,11 @@ export class CaptureService {
         openTabs.push(notePath);
       }
       await this.appDataStore.saveFirstPaintState(targetVault.id, {
+        // The rest is kept: the sidebar's place and the saved first page of its list
+        ...firstPaint,
         openTabs,
         activeTabPath: notePath,
-        firstPageNotes: firstPaint?.firstPageNotes ?? [],
-        ...(firstPaint?.tabHistories ? { tabHistories: firstPaint.tabHistories } : {})
+        firstPageNotes: firstPaint?.firstPageNotes ?? []
       });
     }
 

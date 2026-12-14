@@ -19,7 +19,7 @@ When typing pauses, Wrriter saves the note to disk. We need to decide whether si
 
 ## Decision
 1. **Single-note autosaves** are executed directly in the main process by `SafeWriter` asynchronously off the event loop.
-2. **Multi-file batch operations** (renaming a note with backlinks, folder moves, tag renames, bulk imports) are executed exclusively by `JobRunner` inside the dedicated `job` worker utilityProcess.
+2. **Multi-file batch operations** (renaming a note with backlinks, folder moves, tag renames, bulk imports) are executed exclusively by `JobRunner` in the main process (ADR-W11 amendment, which replaced the separate job worker).
 
 ## Consequences
 - Single-note typing saves are instantaneous (< 1 ms), completely isolated from long-running batch jobs.

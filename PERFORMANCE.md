@@ -92,6 +92,8 @@ Each of these gets a real number in the milestone that builds it, with the same 
 | Installer package size | < 120 MB | **78.2 MB** | — | **PASS** |
 | Production JS/CSS bundle size | Lean bundle | **228.45 KB** (70.72 KB gzip) | — | **PASS** |
 
+What two rows do not show: the SQLite query latency is a search over 500 notes, not 50,000, and the launch latency times start to quit over 3 runs, not start to a usable window.
+
 ### Initial Findings
 - All measured targets pass with substantial headroom (launch is ~321 ms against the 2,000 ms target; 50k note rescan is ~1.23 s against the 3.0 s target).
 - Installer is 78.2 MB, well below the 120 MB ceiling.
@@ -277,20 +279,20 @@ Record the numbers in `CHANGELOG_INTERNAL.md` with the machine and the Defender 
 
 ## Pre-Ship Checklist
 
-Run on the reference machine, packaged build, Windows Defender on, before every release. All checks passed for Version 1.0.0 release.
+Run on the reference machine, packaged build, Windows Defender on, before every release. A box is ticked only when a saved result shows it.
 
-- [x] Cold start under target, reported cold, warm and first after install
+- [ ] (only the warm launch is in the table) Cold start under target, reported cold, warm and first after install
 - [ ] Quick capture under 300 ms to the cursor, reported for both approaches with and without the entrance animation (not measured yet: see "Measuring the two quick capture approaches")
-- [x] Key-to-screen in a 1 MB note under target with all animations on
-- [x] Every quick-set row passes against the stored baseline
-- [x] Rename, move and import within budget on the SSD, with the slow-disk times reported
-- [x] Main process never blocked over 50 ms during the full set
-- [x] Memory under target idle in the tray and with the 50,000-note vault open
-- [x] The 8-hour run shows no steady memory growth
-- [x] No white flash in either theme on start
+- [ ] (not measured in the packaged app) Key-to-screen in a 1 MB note under target with all animations on
+- [ ] (the quick set is incomplete and not run by the build) Every quick-set row passes against the stored baseline
+- [ ] (no slow-disk times) Rename, move and import within budget on the SSD, with the slow-disk times reported
+- [ ] (no saved result) Main process never blocked over 50 ms during the full set
+- [ ] (the app log shows 223 to 327 MB idle in the tray, over 200) Memory under target idle in the tray and with the 50,000-note vault open
+- [ ] (only simulated) The 8-hour run shows no steady memory growth
+- [ ] (no saved result) No white flash in either theme on start
 - [x] Installer under 120 MB, size report attached
-- [x] Dropped frames reported for every animation, reviewed with the slow-motion switch
-- [x] Nothing animates and nothing runs while idle in the tray
-- [x] Dependency vulnerability audit clean
-- [x] Every dependency added since the last release has a DEPENDENCIES.md entry
-- [x] Every miss has a cause and a first fix, and no number was loosened without Krishna
+- [ ] (no frame report) Dropped frames reported for every animation, reviewed with the slow-motion switch
+- [ ] (no saved result) Nothing animates and nothing runs while idle in the tray
+- [ ] (developer tools have open reports) Dependency vulnerability audit clean
+- [ ] (Playwright has no row) Every dependency added since the last release has a DEPENDENCIES.md entry
+- [ ] (most rows not measured) Every miss has a cause and a first fix, and no number was loosened without Krishna

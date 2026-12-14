@@ -8,6 +8,8 @@
 
 ---
 
+[2026-12-14] - V1 gaps, step 3 (rest): offline and file-burst tests. 50,000 files written while the app watched were all indexed, 43 s after the last one, and the slowest answer from the window meanwhile was about 1 s. The main flows made no network request, with a control request showing the guard works. - Architecturally: nothing new.
+
 [2026-12-14] - V1 gaps, step 3 (first part): real kill tests, and the data-safety bug they found. npm run test:stress ends the app during a 1 MB save and during jobs over many files, then compares the vault with an uninterrupted run. FOUND, and there before this branch: a quit between renaming or moving a note or folder and saving its job left every link to the old name broken for good. The job is now saved before anything is renamed, and after a quit it runs only if the rename happened. Also found: Windows refused about 1 in 5 folder renames made just after opening (EPERM); the rename is now retried briefly. Kill results at 200 files, 8 kills each of five kinds of job: every link right. Mid-save kills, 10 each for LF and CRLF with BOM: old or new version every time. The 100-run full-size set has not been run yet. - Architecturally: JobService has prepareJob, startJob, dropJob and registerResumeCheck.
 
 [2026-12-14] - V1 gaps, step 2d: highlight and text colour. Five highlight fills, five text colours and None for each, in the More menu of the floating toolbar, and the same as palette commands. The marks and how they are saved were already there; only the controls were missing. tests/e2e/colours.e2e.ts checks that only the chosen words change and that removing the colour gives back the same bytes. - Architecturally: nothing new.

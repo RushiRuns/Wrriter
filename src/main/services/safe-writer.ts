@@ -3,6 +3,7 @@ import * as path from 'path';
 import { Result, ok, err, AppError } from '../../shared/result';
 import { IdGenerator, SystemIdGenerator } from '../../shared/id-generator';
 import { resolveInsideVault, isVaultReachable } from './vault-reader';
+import { pathExists } from '../platform/path-exists';
 
 export interface WriteOutcome {
   written: boolean;
@@ -149,7 +150,7 @@ export class SafeWriter {
         try { await handle.close(); } catch {}
       }
       try {
-        if (fs.existsSync(tempFilePath)) {
+        if (await pathExists(tempFilePath)) {
           await fs.promises.unlink(tempFilePath);
         }
       } catch {}

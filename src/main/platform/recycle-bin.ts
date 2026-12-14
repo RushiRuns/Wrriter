@@ -1,6 +1,7 @@
 import { shell } from 'electron';
 import * as fs from 'fs';
 import { Result, ok, err } from '../../shared/result';
+import { pathExists } from './path-exists';
 
 /**
  * Platform adapter sending files/folders to the native Windows Recycle Bin.
@@ -8,7 +9,7 @@ import { Result, ok, err } from '../../shared/result';
  */
 export async function sendToRecycleBin(fullPath: string): Promise<Result<void>> {
   try {
-    if (!fs.existsSync(fullPath)) {
+    if (!await pathExists(fullPath)) {
       return err({ kind: 'notFound' });
     }
 

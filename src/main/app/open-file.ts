@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { pathExists } from '../platform/path-exists';
 
 /**
  * "Open with Wrriter" in File Explorer (the installer registers it for .md files): Windows starts
@@ -42,7 +43,7 @@ export async function openFileFromWindows<V extends { readonly path: string }>(
   file: string,
   deps: OpenFileDeps<V>
 ): Promise<void> {
-  const found = fs.existsSync(file) ? vaultContaining(file, await deps.getVaults()) : null;
+  const found = await pathExists(file) ? vaultContaining(file, await deps.getVaults()) : null;
   const name = path.basename(file);
   if (found) {
     const shown = await deps.showNote(found.vault, found.relPath);
@@ -53,7 +54,7 @@ export async function openFileFromWindows<V extends { readonly path: string }>(
   }
   await deps.openMainWindow();
   await deps.notice(
-    fs.existsSync(file)
+    await pathExists(file)
       ? `"${name}" is not in one of your vaults, so Wrriter did not open it. Drag it onto the note list to import a copy.`
       : `"${name}" was not found, so Wrriter did not open it.`
   );

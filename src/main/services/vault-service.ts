@@ -20,6 +20,7 @@ import type {
   VaultListItem
 } from '../../shared/ipc/contracts';
 import { resolveInsideVault } from './vault-reader';
+import { pathExists } from '../platform/path-exists';
 
 export { resolveInsideVault };
 
@@ -245,7 +246,7 @@ export class VaultService {
     }
     const vaults = await this.appDataStore.getVaults();
     const active = vaults.find((v) => v.id === this.activeVaultId);
-    if (!active || !fs.existsSync(active.path)) {
+    if (!active || !await pathExists(active.path)) {
       return ok(null);
     }
     return ok({
@@ -260,8 +261,8 @@ export class VaultService {
    */
   async listVaults(): Promise<Result<readonly VaultListItem[]>> {
     const vaults = await this.appDataStore.getVaults();
-    const items: VaultListItem[] = vaults.map((v) => {
-      const isAvailable = fs.existsSync(v.path);
+    const items: VaultListItem[] = await Promise.all(vaults.map(async (v) => {
+      const isAvailable = await pathExists(v.path);
       return {
         id: v.id,
         name: v.name,
@@ -269,7 +270,7 @@ export class VaultService {
         isAvailable,
         isActive: v.id === this.activeVaultId
       };
-    });
+    }));
     return ok(items);
   }
 
@@ -430,7 +431,7 @@ export class VaultService {
       return err({ kind: 'notFound' });
     }
 
-    if (!fs.existsSync(vault.path)) {
+    if (!await pathExists(vault.path)) {
       return err({
         kind: 'ruleViolation',
         rule: `Vault "${vault.name}" is unavailable: folder does not exist or drive is unplugged.`
@@ -484,7 +485,8 @@ export class VaultService {
     if (!saveRes.ok) return saveRes;
 
     if (this.activeVaultId === args.vaultId) {
-      const remainingAvailable = filtered.filter((v) => fs.existsSync(v.path));
+      const there = await Promise.all(filtered.map((v) => pathExists(v.path)));
+      const remainingAvailable = filtered.filter((_, i) => there[i]);
       if (remainingAvailable.length > 0) {
         const next = remainingAvailable.sort((a, b) => b.lastOpenedAt - a.lastOpenedAt)[0]!;
         this.activeVaultId = next.id;
@@ -532,7 +534,7 @@ export class VaultService {
 
     // 3. Ensure .wrriter/vault.json in new location matches or gets created
     const vaultJsonFile = path.join(normalizedNewPath, '.wrriter', 'vault.json');
-    if (!fs.existsSync(vaultJsonFile)) {
+    if (!await pathExists(vaultJsonFile)) {
       await this.safeWriter.write(
         normalizedNewPath,
         '.wrriter/vault.json',
@@ -576,7 +578,7 @@ export class VaultService {
       return err({ kind: 'notFound' });
     }
 
-    if (!fs.existsSync(targetPath)) {
+    if (!await pathExists(targetPath)) {
       return err({ kind: 'ruleViolation', rule: 'Path does not exist on disk' });
     }
 

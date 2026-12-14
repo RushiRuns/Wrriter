@@ -25,10 +25,10 @@ import {
 import { formatPastedImageName, formatClashName } from '../../shared/domain/names';
 import { deriveNoteTitleFromFileName } from '../../shared/domain/drag-drop';
 import type { AttachmentImportDroppedPathResult } from '../../shared/ipc/contracts';
+import { pathExists } from '../platform/path-exists';
 
 let electronShell: typeof import('electron').shell | null = null;
 try {
-  // eslint-disable-next-line @typescript-eslint/no-var-requires
   electronShell = require('electron').shell;
 } catch {
   // Headless test environment
@@ -227,7 +227,7 @@ export class AttachmentService {
     // 3. Resolve clashes if name already taken (with different content)
     let finalFileName = sanitizedBase;
     let clashIndex = 2;
-    while (fs.existsSync(path.join(attachmentsDir, finalFileName))) {
+    while (await pathExists(path.join(attachmentsDir, finalFileName))) {
       finalFileName = formatAttachmentClashName(sanitizedBase, clashIndex);
       clashIndex++;
     }
@@ -324,7 +324,7 @@ export class AttachmentService {
     if (!resolved.ok) return resolved;
 
     const absPath = resolved.value;
-    if (!fs.existsSync(absPath)) {
+    if (!await pathExists(absPath)) {
       return err({ kind: 'notFound' });
     }
 
@@ -382,7 +382,7 @@ export class AttachmentService {
     if (!resolved.ok) return resolved;
 
     const absPath = resolved.value;
-    if (!fs.existsSync(absPath)) {
+    if (!await pathExists(absPath)) {
       return err({ kind: 'notFound' });
     }
 
@@ -557,7 +557,7 @@ export class AttachmentService {
       const sanitizedBase = sanitizeAttachmentName(fileName);
       let finalFileName = sanitizedBase;
       let clashIndex = 2;
-      while (fs.existsSync(path.join(attachmentsDir, finalFileName))) {
+      while (await pathExists(path.join(attachmentsDir, finalFileName))) {
         finalFileName = formatAttachmentClashName(sanitizedBase, clashIndex);
         clashIndex++;
       }
@@ -672,7 +672,7 @@ export class AttachmentService {
       const folderDir = targetFolderRelPath.trim().replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
       let destFolder = folderDir ? `${folderDir}/${rootBaseName}` : rootBaseName;
       let clash = 2;
-      while (fs.existsSync(path.join(vaultRoot, destFolder))) {
+      while (await pathExists(path.join(vaultRoot, destFolder))) {
         destFolder = folderDir ? `${folderDir}/${rootBaseName} ${clash}` : `${rootBaseName} ${clash}`;
         clash++;
       }
@@ -701,7 +701,7 @@ export class AttachmentService {
               const decoded = decodeImportedText(bytes);
               let noteName = `${title}.md`;
               let fileClash = 2;
-              while (fs.existsSync(path.join(vaultRoot, `${relDestDir}/${noteName}`))) {
+              while (await pathExists(path.join(vaultRoot, `${relDestDir}/${noteName}`))) {
                 noteName = formatClashName(title, fileClash);
                 fileClash++;
               }
@@ -718,7 +718,7 @@ export class AttachmentService {
               const buffer = await fs.promises.readFile(entrySrcPath);
               let noteName = `${title}.md`;
               let fileClash = 2;
-              while (fs.existsSync(path.join(vaultRoot, `${relDestDir}/${noteName}`))) {
+              while (await pathExists(path.join(vaultRoot, `${relDestDir}/${noteName}`))) {
                 noteName = formatClashName(title, fileClash);
                 fileClash++;
               }

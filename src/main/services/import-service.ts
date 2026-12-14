@@ -11,6 +11,7 @@ import type {
   ImportProgressEvent,
   ImportResultSummary
 } from '../../shared/ipc/contracts';
+import { pathExists } from '../platform/path-exists';
 
 export interface ImportServiceOptions {
   readonly safeWriter?: SafeWriter | undefined;
@@ -222,7 +223,6 @@ export class ImportService {
     } else {
       let electronDialog: typeof import('electron').dialog | null = null;
       try {
-        // eslint-disable-next-line @typescript-eslint/no-var-requires
         electronDialog = require('electron').dialog;
       } catch {}
 
@@ -262,7 +262,7 @@ export class ImportService {
     targetFolderRelPath: string,
     sourcePaths: readonly string[]
   ): Promise<Result<ImportResultSummary>> {
-    if (!fs.existsSync(vaultRoot)) {
+    if (!await pathExists(vaultRoot)) {
       return err({ kind: 'vaultUnavailable' });
     }
 
@@ -278,7 +278,7 @@ export class ImportService {
     // Prevent importing vault into itself, also when a source folder holds the vault
     const isVaultContent = await vaultContentTest(vaultRoot);
     for (const src of sourcePaths) {
-      if (!src || !fs.existsSync(src)) continue;
+      if (!src || !await pathExists(src)) continue;
       if (await isVaultContent(src)) continue;
 
       await this.collectSourceItem(src, cleanTargetFolder, collectedItems, isVaultContent, true);
@@ -298,7 +298,7 @@ export class ImportService {
     }
 
     // 2. Plan destination paths and resolve clash numbers
-    const plannedItems = this.planDestinations(vaultRoot, collectedItems);
+    const plannedItems = await this.planDestinations(vaultRoot, collectedItems);
 
     // 3. Initialize active job
     const activeJob: ActiveJob = {
@@ -443,21 +443,25 @@ export class ImportService {
     }
   }
 
-  private planDestinations(
+  private async planDestinations(
     vaultRoot: string,
     items: readonly CollectedImportItem[]
-  ): PlannedImportItem[] {
-    return items.map((item) => {
+  ): Promise<PlannedImportItem[]> {
+    const planned: PlannedImportItem[] = [];
+    // One after another: the names are given out in the order of the files
+    for (const item of items) {
       // A file that becomes a note gets its note name when it is made (one at a time), and it
       // passes over every name reserved here
       if (item.asNote) {
-        return { ...item, destRelPath: '', wasRenamed: false };
+        planned.push({ ...item, destRelPath: '', wasRenamed: false });
+        continue;
       }
 
-      const destRelPath = this.reserveDestination(vaultRoot, item);
+      const destRelPath = await this.reserveDestination(vaultRoot, item);
       const wasRenamed = path.posix.basename(destRelPath) !== item.originalName;
-      return { ...item, destRelPath, wasRenamed };
-    });
+      planned.push({ ...item, destRelPath, wasRenamed });
+    }
+    return planned;
   }
 
   private reservationKey(vaultRoot: string, relPath: string): string {
@@ -465,7 +469,7 @@ export class ImportService {
   }
 
   /** The first of the file's name and its numbered forms that is neither on disk nor reserved */
-  private reserveDestination(vaultRoot: string, item: CollectedImportItem): string {
+  private async reserveDestination(vaultRoot: string, item: CollectedImportItem): Promise<string> {
     const ext = path.extname(item.originalName);
     const titleOrBase = path.basename(item.originalName, ext);
 
@@ -473,7 +477,8 @@ export class ImportService {
     for (let clashIndex = 2; ; clashIndex++) {
       const destRelPath = item.targetRelDir ? `${item.targetRelDir}/${candidate}` : candidate;
       const key = this.reservationKey(vaultRoot, destRelPath);
-      if (!this.reservedPaths.has(key) && !fs.existsSync(path.join(vaultRoot, destRelPath))) {
+      // Asked again after the wait: another copy may have taken the name meanwhile
+      if (!this.reservedPaths.has(key) && !(await pathExists(path.join(vaultRoot, destRelPath))) && !this.reservedPaths.has(key)) {
         this.reservedPaths.add(key);
         return destRelPath;
       }
@@ -550,7 +555,7 @@ export class ImportService {
       if (encoding === 'unreadable') job.unreadableCount++;
     } finally {
       // Clean up temporary file if left behind (e.g. if cancelled before rename)
-      if (fs.existsSync(tempPath)) {
+      if (await pathExists(tempPath)) {
         try {
           await fs.promises.unlink(tempPath);
         } catch {}
@@ -573,7 +578,7 @@ export class ImportService {
 
     try {
       while (!(await claimNewFile(path.join(vaultRoot, destRelPath)))) {
-        destRelPath = this.reserveDestination(vaultRoot, item);
+        destRelPath = await this.reserveDestination(vaultRoot, item);
         extraNames.push(destRelPath);
         renamed = true;
       }

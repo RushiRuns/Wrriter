@@ -15,6 +15,7 @@ import type { IndexClient } from './index-client';
 import { updateFrontmatter, formatCreatedDate, parseFrontmatter } from '../../shared/domain/frontmatter';
 import { normalizeTag } from '../../shared/domain/tags';
 import { lightIndexNote } from '../../shared/markdown/light-index';
+import { pathExists } from '../platform/path-exists';
 
 /** Rows asked from the index per request when reading a whole note list. */
 const NOTE_LIST_PAGE_SIZE = 1000;
@@ -91,7 +92,7 @@ export class NoteService {
     const resolved = resolveInsideVault(vaultRoot, noteRelPath);
     if (!resolved.ok) return resolved;
 
-    if (!fs.existsSync(resolved.value)) {
+    if (!await pathExists(resolved.value)) {
       return err({ kind: 'notFound' });
     }
 
@@ -122,7 +123,7 @@ export class NoteService {
     const resolved = resolveInsideVault(vaultRoot, noteRelPath);
     if (!resolved.ok) return resolved;
 
-    if (!fs.existsSync(resolved.value)) {
+    if (!await pathExists(resolved.value)) {
       return err({ kind: 'notFound' });
     }
 
@@ -151,7 +152,7 @@ export class NoteService {
       if (!resCandidate.ok) return resCandidate;
       newFullPath = resCandidate.value;
       counter++;
-    } while (fs.existsSync(newFullPath));
+    } while (await pathExists(newFullPath));
 
     // Update frontmatter with fresh created timestamp while keeping tags, status, comments, unowned keys
     const freshCreated = formatCreatedDate(new Date());

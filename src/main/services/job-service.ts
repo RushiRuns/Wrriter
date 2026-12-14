@@ -3,6 +3,7 @@ import { JobsStore, PersistentJob } from '../store/jobs-store';
 import { JobRunner, JobExecutionCallbacks } from '../../workers/jobs/job-runner';
 import { Result, ok, err } from '../../shared/result';
 import { IdGenerator, SystemIdGenerator } from '../../shared/id-generator';
+import { pathExists } from '../platform/path-exists';
 
 export interface JobServiceNotice {
   jobId: string;
@@ -107,7 +108,7 @@ export class JobService {
       if (!(interrupted || retry) || this.takenOn.has(job.id)) continue;
 
       // Vault availability check: if vault directory does not exist, wait
-      if (!fs.existsSync(job.vaultRoot)) {
+      if (!await pathExists(job.vaultRoot)) {
         console.warn(`Vault ${job.vaultId} unavailable. Job ${job.id} will wait.`);
         continue;
       }
@@ -136,7 +137,7 @@ export class JobService {
     /** Runs when the job has ended, finished or not. Use it to do what must wait for the notes to be written. */
     onSettled?: (job: PersistentJob, files: string[]) => void | Promise<void>
   ): Promise<Result<PersistentJob>> {
-    if (!fs.existsSync(vaultRoot)) {
+    if (!await pathExists(vaultRoot)) {
       return err({ kind: 'vaultUnavailable' });
     }
 

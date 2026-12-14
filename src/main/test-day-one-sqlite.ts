@@ -4,7 +4,7 @@ import Database from 'better-sqlite3';
 import { join } from 'path';
 import * as fs from 'fs';
 
-app.whenReady().then(async () => {
+void app.whenReady().then(async () => {
   console.log('=== DAY-ONE CHECK 1: better-sqlite3 and Worker Types ===');
   const results: Record<string, unknown> = {
     timestamp: new Date().toISOString(),
@@ -36,7 +36,7 @@ app.whenReady().then(async () => {
       (resolve, reject) => {
         const worker = new Worker(workerScript);
         worker.on('message', (msg) => {
-          worker.terminate();
+          void worker.terminate();
           resolve(msg);
         });
         worker.on('error', reject);
@@ -78,7 +78,7 @@ app.whenReady().then(async () => {
 
   try {
     const resultsPath = join(process.cwd(), 'tests/day-one/results-sqlite.json');
-    fs.writeFileSync(resultsPath, JSON.stringify(results, null, 2), 'utf8');
+    await fs.promises.writeFile(resultsPath, JSON.stringify(results, null, 2), 'utf8');
   } catch (e) {
     console.error('Failed to write results file:', e);
   }

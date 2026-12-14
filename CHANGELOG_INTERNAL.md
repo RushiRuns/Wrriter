@@ -8,6 +8,8 @@
 
 ---
 
+[2026-12-14] - V1 gaps, step 1a: ESLint and dependency-cruiser run again and are part of npm run check; the 50 blocking calls in src/main are gone (48 existsSync replaced by pathExists, link plans run through planWithExists); 5 floating promises handled; the 228 uses of any are warnings until cleared. - Architecturally: TypeScript 6 added beside 7 for the lint tools (ADR-W17).
+
 [2026-12-14] - V1 gaps, step 0: every v1 plan and pre-ship tick without evidence is unticked with its reason, ADR-W14 and the plan name the main process as the job runner, decision 4 is recorded, and the baseline test run is saved in docs/verification/baseline-2026-12-14.md (open misses: quick switcher 33 ms against 30, typing in a 1 MB note 156 ms per key). - Architecturally: none.
 
 [2026-11-09] - Removed Version 2 attachment encryption from Version 1 (bug 46), as decided by Krishna: attachment-crypto.ts and its test deleted; vault-protocol.ts drops the key provider and the 36 byte header read on every file request; image-downloader.ts drops keyProvider and its encrypted branch (and the imports only that branch used); window-service.ts drops the .wrrc and .wrrenc refusal in note.startDrag; tests/main/no-v2-encryption.test.ts guards it and the two encrypted drag-out tests became one. - Architecture: a rule is kept, not bent: no Version 2 code before Version 1 is finished. The code stays in git history (commit 4aea9ce) for Version 2, which must first write docs/encrypted-format.md.

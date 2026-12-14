@@ -6,6 +6,7 @@ import { resolveInsideVault } from '../services/vault-reader';
 import type { VaultService } from '../services/vault-service';
 import { APP_PROTOCOL_PRIVILEGES } from './app-protocol';
 import { VAULT_ASSET_HOST } from '../../shared/domain/attachments';
+import { pathExists } from './path-exists';
 
 export const VAULT_PROTOCOL_SCHEME = 'wrriter-vault';
 
@@ -67,7 +68,7 @@ export function setupVaultProtocolHandler(vaultService: VaultService): void {
       }
 
       const filePath = resolved.value;
-      if (!fs.existsSync(filePath)) {
+      if (!await pathExists(filePath)) {
         return new Response('File not found', { status: 404 });
       }
 

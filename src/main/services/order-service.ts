@@ -3,6 +3,7 @@ import * as path from 'path';
 import { SafeWriter } from './safe-writer';
 import { Result, ok, err } from '../../shared/result';
 import { planManualOrder } from '../../shared/domain/ordering';
+import { pathExists } from '../platform/path-exists';
 
 export interface VaultOrderFile {
   version: number;
@@ -61,7 +62,7 @@ export class OrderService {
   async getPins(vaultRoot: string): Promise<string[]> {
     const file = path.join(this.getWrriterDir(vaultRoot), 'pins.json');
     try {
-      if (!fs.existsSync(file)) return [];
+      if (!await pathExists(file)) return [];
       const content = await fs.promises.readFile(file, 'utf8');
       const data: VaultPinsFile = JSON.parse(content);
       return data.pins ?? [];
@@ -99,7 +100,7 @@ export class OrderService {
   async getOrderFile(vaultRoot: string): Promise<VaultOrderFile> {
     const file = path.join(this.getWrriterDir(vaultRoot), 'order.json');
     try {
-      if (!fs.existsSync(file)) return { version: 1, folders: {} };
+      if (!await pathExists(file)) return { version: 1, folders: {} };
       const content = await fs.promises.readFile(file, 'utf8');
       return JSON.parse(content);
     } catch {

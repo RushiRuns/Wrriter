@@ -10,6 +10,7 @@ import { rollUpTagCounts, cleanTag, isValidTag, tagEquals, type TagCountItem } f
 import { noteTags, isUnderTag } from '../../shared/domain/inline-tags';
 import { planTagDelete, planTagRename } from '../../shared/domain/job-plans';
 import type { IndexTagCount } from '../../shared/ipc/contracts';
+import { pathExists } from '../platform/path-exists';
 
 export interface TagServiceOptions {
   jobService: JobService;
@@ -37,7 +38,7 @@ export class TagService {
     // Register tag.rename file transformation handler so interrupted jobs resume automatically
     this.jobService.registerHandler('tag.rename', async (vaultRoot, relPath, params) => {
       const fullPath = path.join(vaultRoot, relPath);
-      if (!fs.existsSync(fullPath)) return null;
+      if (!await pathExists(fullPath)) return null;
 
       const content = await fs.promises.readFile(fullPath, 'utf8');
       // Broken frontmatter is left untouched
@@ -46,7 +47,7 @@ export class TagService {
     });
     this.jobService.registerHandler('tag.delete', async (vaultRoot, relPath, params) => {
       const fullPath = path.join(vaultRoot, relPath);
-      if (!fs.existsSync(fullPath)) return null;
+      if (!await pathExists(fullPath)) return null;
 
       const content = await fs.promises.readFile(fullPath, 'utf8');
       if (parseFrontmatter(content).isBroken) return null;

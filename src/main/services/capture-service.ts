@@ -21,6 +21,7 @@ import type {
   CaptureStateResult,
   SaveQuickNoteResult
 } from '../../shared/ipc/contracts';
+import { pathExists } from '../platform/path-exists';
 
 export interface CaptureServiceOptions {
   appDataStore: AppDataStore;
@@ -498,7 +499,7 @@ export class CaptureService {
     // Check clash numbering in Inbox/
     let fileName = `${title}.md`;
     let clashIndex = 1;
-    while (fs.existsSync(path.join(inboxDir, fileName))) {
+    while (await pathExists(path.join(inboxDir, fileName))) {
       clashIndex++;
       fileName = formatClashName(title, clashIndex, '.md');
     }

@@ -40,7 +40,9 @@ Code blocks use the fonts already on Windows (Cascadia Code, then Cascadia Mono,
 
 | Tool | Purpose | Licence (to verify) |
 |---|---|---|
-| TypeScript | Language | Apache-2.0 |
+| TypeScript 7 (`@typescript/native`) | Language: `tsc` compiles and type-checks with it | Apache-2.0 |
+| TypeScript 6 (`typescript`, the package `@typescript/typescript6`) | Only for tools that need the compiler API, which 7.0 does not have: ESLint and dependency-cruiser (ADR-W15) | Apache-2.0 (verified 2026-12-14, works offline) |
+| Playwright | End-to-end tests of the built app | Apache-2.0 (works offline) |
 | Vite | Bundler for renderer, preload, main and workers | MIT |
 | electron-builder | NSIS installer, current user only | MIT |
 | Vitest | Unit tests for `shared/`, services, stores and controllers | MIT (verified 2026-10-19 release, works offline) |
@@ -76,7 +78,7 @@ Nothing that depends on one of these is built until it is decided.
 All 7 tools approved by Krishna in Setup phase. Added when first needed, not all at once:
 
 - **Added now (Setup)**: Vitest, ESLint with typescript-eslint, dependency-cruiser, Prettier (verified and listed in Approved Build Tooling above).
-- **With token and contrast checks in M1**: Stylelint (helps token check: no raw colours, sizes or durations outside `tokens.css`).
+- **With token and contrast checks in M1**: Stylelint. Not added (2026-12-14): the repo's own token check does this work.
 - **With the first packaged-app test in M1**: Playwright with its Electron support (end-to-end tests on the packaged app).
 - **At M5 release builds**: @electron/fuses (turns off unused Electron fuses in release builds).
 

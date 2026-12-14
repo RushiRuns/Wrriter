@@ -17,13 +17,14 @@ import {
 import { deriveFileNameFromTitle } from '../../shared/domain/titles';
 import { normalizeSlashes, getParentDir } from '../../shared/domain/image-paths';
 import { getFolderNameValidationError, getPathLengthError, formatClashName } from '../../shared/domain/names';
+import { pathExists, planWithExists } from '../platform/path-exists';
 
 /**
  * The path a note can be given without taking another note's place: the one asked for, or the same
  * name with a number (SCHEMA.md, File names). The note's own file is not a clash, so a change of
  * capitals goes through.
  */
-function freeNotePath(vaultRoot: string, oldRelPath: string, wantedRelPath: string): string {
+async function freeNotePath(vaultRoot: string, oldRelPath: string, wantedRelPath: string): Promise<string> {
   const folder = path.posix.dirname(wantedRelPath);
   const ext = path.posix.extname(wantedRelPath);
   const name = path.posix.basename(wantedRelPath, ext);
@@ -32,7 +33,7 @@ function freeNotePath(vaultRoot: string, oldRelPath: string, wantedRelPath: stri
     const fileName = formatClashName(name, index, ext);
     const candidate = folder === '.' ? fileName : `${folder}/${fileName}`;
     if (candidate.toLowerCase() === oldRelPath.toLowerCase()) return candidate;
-    if (!fs.existsSync(path.join(vaultRoot, candidate))) return candidate;
+    if (!await pathExists(path.join(vaultRoot, candidate))) return candidate;
   }
 }
 
@@ -90,17 +91,18 @@ export class LinkService {
     this.onNotesRewritten = options.onNotesRewritten;
     this.orderService = options.orderService ?? new OrderService(this.safeWriter);
 
-    // Lets the plans leave a link that would find nothing, so a job that runs again is harmless
-    const existsIn = (vaultRoot: string) => (relPath: string) => fs.existsSync(path.join(vaultRoot, relPath));
-
+    // The plans ask what exists, so that they leave a link that would find nothing: a job that runs
+    // again is then harmless
     // 1. Register note.rename handler so interrupted jobs resume automatically on launch
     this.jobService.registerHandler('note.rename', async (vaultRoot, relPath, params) => {
       const fullPath = path.join(vaultRoot, relPath);
-      if (!fs.existsSync(fullPath)) return null;
+      if (!await pathExists(fullPath)) return null;
 
       const content = await fs.promises.readFile(fullPath, 'utf8');
       // The source note path lets the plan rewrite only links that point at the renamed note
-      const plan = planNoteRenameLinks(content, params as NoteRenameJobParams, relPath, existsIn(vaultRoot));
+      const plan = await planWithExists(vaultRoot, (exists) =>
+        planNoteRenameLinks(content, params as NoteRenameJobParams, relPath, exists)
+      );
       if (!plan.changed) return null;
       return plan.newText;
     });
@@ -108,10 +110,12 @@ export class LinkService {
     // 2. Register folder.rename handler
     this.jobService.registerHandler('folder.rename', async (vaultRoot, relPath, params) => {
       const fullPath = path.join(vaultRoot, relPath);
-      if (!fs.existsSync(fullPath)) return null;
+      if (!await pathExists(fullPath)) return null;
 
       const content = await fs.promises.readFile(fullPath, 'utf8');
-      const plan = planFolderRenameLinks(content, params as FolderRenameJobParams, relPath, existsIn(vaultRoot));
+      const plan = await planWithExists(vaultRoot, (exists) =>
+        planFolderRenameLinks(content, params as FolderRenameJobParams, relPath, exists)
+      );
       if (!plan.changed) return null;
       return plan.newText;
     });
@@ -119,11 +123,13 @@ export class LinkService {
     // 3. Register note.move handler
     this.jobService.registerHandler('note.move', async (vaultRoot, relPath, params) => {
       const fullPath = path.join(vaultRoot, relPath);
-      if (!fs.existsSync(fullPath)) return null;
+      if (!await pathExists(fullPath)) return null;
 
       const content = await fs.promises.readFile(fullPath, 'utf8');
       const isMoved = relPath === (params as NoteMoveJobParams).newNoteRelPath;
-      const plan = planNoteMoveLinks(content, params as NoteMoveJobParams, isMoved, relPath, existsIn(vaultRoot));
+      const plan = await planWithExists(vaultRoot, (exists) =>
+        planNoteMoveLinks(content, params as NoteMoveJobParams, isMoved, relPath, exists)
+      );
       if (!plan.changed) return null;
       return plan.newText;
     });
@@ -136,14 +142,18 @@ export class LinkService {
       files: await this.findNotesToRewrite(
         vaultRoot,
         (text, relPath) =>
-          planFolderRenameLinks(text, params as FolderRenameJobParams, relPath, existsIn(vaultRoot)).changed
+          planWithExists(vaultRoot, (exists) =>
+            planFolderRenameLinks(text, params as FolderRenameJobParams, relPath, exists).changed
+          )
       )
     }));
     this.jobService.registerFinder('note.move', async (vaultRoot, params) => ({
       files: await this.findNotesToRewrite(
         vaultRoot,
         (text, relPath) =>
-          planNoteMoveLinks(text, params as NoteMoveJobParams, false, relPath, existsIn(vaultRoot)).changed,
+          planWithExists(vaultRoot, (exists) =>
+            planNoteMoveLinks(text, params as NoteMoveJobParams, false, relPath, exists).changed
+          ),
         (params as NoteMoveJobParams).newNoteRelPath
       )
     }));
@@ -186,7 +196,7 @@ export class LinkService {
     failure: string
   ): Promise<Result<string>> {
     const oldFullPath = path.join(vaultRoot, normOld);
-    if (!fs.existsSync(oldFullPath)) {
+    if (!await pathExists(oldFullPath)) {
       return err({ kind: 'notFound' });
     }
 
@@ -196,7 +206,7 @@ export class LinkService {
       await fs.promises.mkdir(newDir, { recursive: true });
 
       for (;;) {
-        normNew = freeNotePath(vaultRoot, normOld, wanted);
+        normNew = await freeNotePath(vaultRoot, normOld, wanted);
         if (normNew === normOld) return ok(normOld);
         const newFullPath = path.join(vaultRoot, normNew);
         const tooLong = getPathLengthError(newFullPath);
@@ -257,10 +267,9 @@ export class LinkService {
       renamedNoteModified
     };
 
-    const exists = (relPath: string) => fs.existsSync(path.join(vaultRoot, relPath));
     const files = await this.findNotesToRewrite(
       vaultRoot,
-      (text, relPath) => planNoteRenameLinks(text, full, relPath, exists).changed,
+      (text, relPath) => planWithExists(vaultRoot, (exists) => planNoteRenameLinks(text, full, relPath, exists).changed),
       params.skipPath
     );
     return { files, params: full };
@@ -294,11 +303,11 @@ export class LinkService {
     const oldFullPath = path.join(vaultRoot, normOld);
     const newFullPath = path.join(vaultRoot, normNew);
 
-    if (!fs.existsSync(oldFullPath)) {
+    if (!await pathExists(oldFullPath)) {
       return err({ kind: 'notFound' });
     }
 
-    if (fs.existsSync(newFullPath) && normOld.toLowerCase() !== normNew.toLowerCase()) {
+    if (await pathExists(newFullPath) && normOld.toLowerCase() !== normNew.toLowerCase()) {
       return err({
         kind: 'ruleViolation',
         rule: `Folder "${path.basename(normNew)}" already exists`
@@ -393,7 +402,7 @@ export class LinkService {
    */
   private async findNotesToRewrite(
     vaultRoot: string,
-    changes: (text: string, relPath: string) => boolean,
+    changes: (text: string, relPath: string) => boolean | Promise<boolean>,
     skip?: string
   ): Promise<string[]> {
     const scanRes = await this.vaultReader.listNotes(vaultRoot, { previews: false });
@@ -409,7 +418,7 @@ export class LinkService {
           const readRes = await this.vaultReader.read(vaultRoot, note.path);
           if (!readRes.ok) return null;
           const text = readRes.value.text;
-          return (text.includes('[[') || text.includes('](')) && changes(text, note.path) ? note.path : null;
+          return (text.includes('[[') || text.includes('](')) && (await changes(text, note.path)) ? note.path : null;
         })
       );
       for (const hit of hits) if (hit !== null) found.push(hit);

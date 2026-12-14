@@ -7,6 +7,7 @@ import { sendToRecycleBin } from '../platform/recycle-bin';
 import { OrderService } from './order-service';
 import type { FolderNode } from '../../shared/ipc/contracts';
 import type { IndexClient } from './index-client';
+import { pathExists } from '../platform/path-exists';
 
 export interface FolderServiceOptions {
   indexClient?: IndexClient | undefined;
@@ -26,7 +27,7 @@ export class FolderService {
    */
   async listFolders(vaultRoot: string): Promise<Result<FolderNode[]>> {
     try {
-      if (!fs.existsSync(vaultRoot)) {
+      if (!await pathExists(vaultRoot)) {
         return ok([]);
       }
 
@@ -147,7 +148,7 @@ export class FolderService {
     if (tooLong) return err({ kind: 'validation', field: 'name', reason: tooLong });
 
     try {
-      if (fs.existsSync(resolved.value)) {
+      if (await pathExists(resolved.value)) {
         return err({
           kind: 'ruleViolation',
           rule: `Folder "${folderName}" already exists`
@@ -200,11 +201,11 @@ export class FolderService {
     const newTooLong = getPathLengthError(resolvedNew.value);
     if (newTooLong) return err({ kind: 'validation', field: 'newPath', reason: newTooLong });
 
-    if (!fs.existsSync(resolvedOld.value)) {
+    if (!await pathExists(resolvedOld.value)) {
       return err({ kind: 'notFound' });
     }
 
-    if (fs.existsSync(resolvedNew.value) && resolvedOld.value.toLowerCase() !== resolvedNew.value.toLowerCase()) {
+    if (await pathExists(resolvedNew.value) && resolvedOld.value.toLowerCase() !== resolvedNew.value.toLowerCase()) {
       return err({
         kind: 'ruleViolation',
         rule: `Folder "${newName}" already exists`
@@ -228,7 +229,7 @@ export class FolderService {
     const resolved = resolveInsideVault(vaultRoot, normalizedRel);
     if (!resolved.ok) return resolved;
 
-    if (!fs.existsSync(resolved.value)) {
+    if (!await pathExists(resolved.value)) {
       return err({ kind: 'notFound' });
     }
 

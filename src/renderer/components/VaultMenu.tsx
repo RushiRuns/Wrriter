@@ -311,7 +311,7 @@ export const VaultMenu: React.FC<VaultMenuProps> = ({
               className={`vi ${!vault.isAvailable ? 'dg' : ''}`}
               aria-checked={isActive}
               onClick={() => {
-                if (!isRenaming) handleSelectVault(vault);
+                if (!isRenaming) void handleSelectVault(vault);
               }}
               onContextMenu={(e) => handleContextMenu(e, vault)}
               style={{

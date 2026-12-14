@@ -198,7 +198,7 @@ ipcRouter.register('window.closeBlocked', () => {
   return ok(undefined);
 });
 
-app.whenReady().then(async () => {
+void app.whenReady().then(async () => {
   if (process.argv.includes('--benchmark-launch')) {
     app.quit();
     return;

@@ -28,6 +28,7 @@ import { SafeWriter } from './safe-writer';
 import { ImportService } from './import-service';
 import { Result, ok, err } from '../../shared/result';
 import type { StartupState, AccentName, SetPaneWidthsArgs, SetOpenTabsArgs, SidebarPlace, AppSettingsContract } from '../../shared/ipc';
+import { pathExists } from '../platform/path-exists';
 
 export interface WindowServiceOptions {
   appDataStore: AppDataStore;
@@ -629,7 +630,7 @@ export class WindowService {
         return err({ kind: 'outsideVault' });
       }
 
-      const exists = fs.existsSync(fullPath);
+      const exists = await pathExists(fullPath);
       if (!exists) {
         return err({ kind: 'notFound' });
       }

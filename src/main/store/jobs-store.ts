@@ -2,6 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { SafeWriter } from '../services/safe-writer';
 import { Result, ok, err } from '../../shared/result';
+import { pathExists } from '../platform/path-exists';
 
 export interface PersistentJob {
   id: string;
@@ -47,7 +48,7 @@ export class JobsStore {
   async loadJobs(vaultId: string): Promise<PersistentJob[]> {
     const file = this.getVaultJobsFile(vaultId);
     try {
-      if (!fs.existsSync(file)) return [];
+      if (!await pathExists(file)) return [];
       const content = await fs.promises.readFile(file, 'utf8');
       const data: JobsDataFile = JSON.parse(content);
       return data.jobs ?? [];

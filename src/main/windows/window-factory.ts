@@ -135,7 +135,7 @@ export function createSecureWindow(options: WindowFactoryOptions): BrowserWindow
         devUrl.searchParams.set(k, v);
       }
     }
-    window.loadURL(devUrl.toString());
+    void window.loadURL(devUrl.toString());
   } else {
     // From the app address, never file://
     void window.loadURL(appUrlForHtml(options.htmlPath, options.query));

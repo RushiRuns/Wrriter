@@ -184,6 +184,8 @@ export function renderAppIconPng(size: number): Buffer {
   return Buffer.concat([
     Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
     chunk('IHDR', header),
+    // Packs a picture of a few kilobytes in memory; no file or process is waited for
+    // eslint-disable-next-line no-restricted-syntax
     chunk('IDAT', zlib.deflateSync(raw, { level: 9 })),
     chunk('IEND', Buffer.alloc(0))
   ]);

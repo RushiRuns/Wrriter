@@ -5,7 +5,7 @@ import * as path from 'path';
 /**
  * Token Check:
  * Fails if raw hex/rgb/hsl colors or off-scale hardcoded values are used in renderer CSS
- * outside tokens.css and components.css (the design token declarations).
+ * outside tokens.css, where the design tokens are declared.
  */
 const rootDir = process.cwd();
 const rendererDir = path.join(rootDir, 'src/renderer');
@@ -30,8 +30,8 @@ function getFiles(dir, ext = '.css') {
 const cssFiles = getFiles(rendererDir, '.css');
 let violations = [];
 
-// Approved definition files where raw values define tokens
-const ALLOWED_DEFINITION_FILES = ['tokens.css', 'components.css'];
+// The one file where raw values define tokens
+const ALLOWED_DEFINITION_FILES = ['tokens.css'];
 
 for (const file of cssFiles) {
   const baseName = path.basename(file);

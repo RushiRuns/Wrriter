@@ -8,8 +8,7 @@ export default defineConfig({
     ssr: true,
     rollupOptions: {
       input: {
-        index: resolve(__dirname, 'src/workers/index/index.ts'),
-        jobs: resolve(__dirname, 'src/workers/jobs/index.ts')
+        index: resolve(__dirname, 'src/workers/index/index.ts')
       },
       output: {
         entryFileNames: '[name].js',

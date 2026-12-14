@@ -46,7 +46,6 @@ export function generateSizeReport() {
     { name: 'Main Process', path: path.join(outDir, 'main/index.js') },
     { name: 'Preload Bridge', path: path.join(outDir, 'preload/index.js') },
     { name: 'Index Worker', path: path.join(outDir, 'workers/index.js') },
-    { name: 'Jobs Worker', path: path.join(outDir, 'workers/jobs.js') },
     { name: 'Renderer HTML', path: path.join(outDir, 'renderer/windows/main/index.html') }
   ];
 

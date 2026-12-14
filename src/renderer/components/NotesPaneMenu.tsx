@@ -15,6 +15,7 @@ export interface NotesPaneMenuProps {
   showImages: boolean;
   onToggleShowImages: () => void;
   onNewFolder: () => void;
+  onSelectNotes?: () => void;
   onImportNotes?: () => void;
   onImportFolder?: () => void;
 }
@@ -49,6 +50,7 @@ export const NotesPaneMenu: React.FC<NotesPaneMenuProps> = ({
   showImages,
   onToggleShowImages,
   onNewFolder,
+  onSelectNotes,
   onImportNotes,
   onImportFolder
 }) => {
@@ -97,6 +99,7 @@ export const NotesPaneMenu: React.FC<NotesPaneMenuProps> = ({
       <MenuDivider style={{ margin: '6px 0' }} />
 
       {/* 6 to 8. Actions: a choice closes the menu */}
+      {onSelectNotes && <MenuItem label="Select notes" onSelect={onSelectNotes} style={ROW_STYLE} />}
       <MenuItem label="New folder" onSelect={onNewFolder} style={ROW_STYLE} />
       {onImportNotes && <MenuItem label="Import notes..." onSelect={onImportNotes} style={ROW_STYLE} />}
       {onImportFolder && <MenuItem label="Import folder..." onSelect={onImportFolder} style={ROW_STYLE} />}

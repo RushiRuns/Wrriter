@@ -1,3 +1,4 @@
+import { randomUUID } from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
 import { Result, ok, err } from '../../shared/result';
@@ -10,6 +11,8 @@ import {
   planNoteRenameLinks,
   planFolderRenameLinks,
   planNoteMoveLinks,
+  planBatchMoveLinks,
+  type BatchMove,
   type NoteRenameJobParams,
   type FolderRenameJobParams,
   type NoteMoveJobParams
@@ -18,6 +21,8 @@ import { deriveFileNameFromTitle } from '../../shared/domain/titles';
 import { normalizeSlashes, getParentDir } from '../../shared/domain/image-paths';
 import { getFolderNameValidationError, getPathLengthError, formatClashName } from '../../shared/domain/names';
 import { pathExists, planWithExists } from '../platform/path-exists';
+import { resolveInsideVault } from './vault-reader';
+import type { BatchFailure, MoveNotesResult } from '../../shared/ipc/contracts';
 
 /**
  * The path a note can be given without taking another note's place: the one asked for, or the same
@@ -58,6 +63,12 @@ async function renameToFreeName(from: string, to: string): Promise<boolean> {
   return true;
 }
 
+/** What a move of several notes saves with its job, before any file is touched */
+interface BatchMoveParams {
+  readonly batchId: string;
+  readonly moves: readonly BatchMove[];
+}
+
 /** What a name change saves with its job; the search adds the rest */
 type RenameSearchParams = NoteRenameJobParams & {
   /** A moved note, which its own job rewrites */
@@ -82,6 +93,8 @@ export class LinkService {
   private readonly vaultReader: VaultReader;
   private readonly safeWriter: SafeWriter;
   private readonly orderService: OrderService;
+  /** Told when the files of a move of several notes are renamed, before the links are done */
+  private readonly batchRenamed = new Map<string, (outcome: MoveNotesResult) => void>();
 
   constructor(options: LinkServiceOptions) {
     this.jobService = options.jobService;
@@ -157,6 +170,164 @@ export class LinkService {
         (params as NoteMoveJobParams).newNoteRelPath
       )
     }));
+    // 4. Several notes moved at once: the finder renames them, then looks for the links
+    this.jobService.registerHandler('notes.move', async (vaultRoot, relPath, params) => {
+      const fullPath = path.join(vaultRoot, relPath);
+      if (!await pathExists(fullPath)) return null;
+
+      const content = await fs.promises.readFile(fullPath, 'utf8');
+      const { moves } = params as BatchMoveParams;
+      const plan = await planWithExists(vaultRoot, (exists) => planBatchMoveLinks(content, moves, relPath, exists));
+      return plan.changed ? plan.newText : null;
+    });
+    this.jobService.registerFinder('notes.move', async (vaultRoot, params) => {
+      const { batchId, moves } = params as BatchMoveParams;
+      const { done, failed } = await this.renameBatch(vaultRoot, moves);
+      this.batchRenamed.get(batchId)?.({ moved: done.map(({ from, to }) => ({ from, to })), failed });
+      this.batchRenamed.delete(batchId);
+
+      const files = done.length === 0 ? [] : await this.findNotesToRewrite(
+        vaultRoot,
+        (text, relPath) =>
+          planWithExists(vaultRoot, (exists) => planBatchMoveLinks(text, done, relPath, exists).changed)
+      );
+      return { files, params: { batchId, moves: done } };
+    });
+  }
+
+  /**
+   * Moves several notes into a folder as one job. Where each note goes is decided and saved before
+   * the first file is touched, so a quit halfway finishes at the next start. Resolves when the files
+   * are renamed; the links are rewritten after that.
+   */
+  async moveNotesWithLinks(
+    vaultId: string,
+    vaultRoot: string,
+    paths: readonly string[],
+    folderRelPath: string
+  ): Promise<Result<MoveNotesResult>> {
+    const planned = await this.planBatchMoves(vaultRoot, paths, normalizeSlashes(folderRelPath));
+    if (!planned.ok) return planned;
+    const { moves, failed } = planned.value;
+    if (moves.length === 0) return ok({ moved: [], failed });
+
+    const batchId = `batch-${randomUUID()}`;
+    let report: (outcome: MoveNotesResult) => void = () => {};
+    const renamed = new Promise<MoveNotesResult>((resolve) => (report = resolve));
+    this.batchRenamed.set(batchId, report);
+
+    const params: BatchMoveParams = { batchId, moves };
+    const jobRes = await this.jobService.submitJob(
+      vaultId,
+      vaultRoot,
+      'notes.move',
+      null,
+      params as unknown as Record<string, unknown>,
+      undefined,
+      true,
+      (_job, covered) => {
+        this.reindexRewritten(covered);
+        // Only still waiting when the job ended without renaming anything
+        this.batchRenamed.get(batchId)?.({
+          moved: [],
+          failed: moves.map((m) => ({ path: m.from, reason: 'the move did not work' }))
+        });
+        this.batchRenamed.delete(batchId);
+      }
+    );
+    if (!jobRes.ok) {
+      this.batchRenamed.delete(batchId);
+      return jobRes;
+    }
+
+    const outcome = await renamed;
+    return ok({ moved: outcome.moved, failed: [...failed, ...outcome.failed] });
+  }
+
+  /** Picks a free name in the folder for each note, without touching anything */
+  private async planBatchMoves(
+    vaultRoot: string,
+    paths: readonly string[],
+    folder: string
+  ): Promise<Result<{ moves: BatchMove[]; failed: BatchFailure[] }>> {
+    if (folder && !resolveInsideVault(vaultRoot, folder).ok) {
+      return err({ kind: 'validation', field: 'folder', reason: 'the folder is not in the vault' });
+    }
+
+    const moves: BatchMove[] = [];
+    const failed: BatchFailure[] = [];
+    const claimed = new Set<string>();
+    const others = new Map<string, Promise<Array<{ path: string; modified: number }>>>();
+
+    for (const from of new Set(paths.map((p) => normalizeSlashes(p)))) {
+      if (!resolveInsideVault(vaultRoot, from).ok || !await pathExists(path.join(vaultRoot, from))) {
+        failed.push({ path: from, reason: 'the note is not there' });
+        continue;
+      }
+      if (getParentDir(from).toLowerCase() === folder.toLowerCase()) continue;
+
+      const ext = path.posix.extname(from);
+      const name = path.posix.basename(from, ext);
+      let to: string;
+      for (let index = 1; ; index++) {
+        const fileName = formatClashName(name, index, ext);
+        to = folder ? `${folder}/${fileName}` : fileName;
+        if (!claimed.has(to.toLowerCase()) && !await pathExists(path.join(vaultRoot, to))) break;
+      }
+      const tooLong = getPathLengthError(path.join(vaultRoot, to));
+      if (tooLong) {
+        failed.push({ path: from, reason: tooLong });
+        continue;
+      }
+      claimed.add(to.toLowerCase());
+
+      if (path.posix.basename(to).toLowerCase() === path.posix.basename(from).toLowerCase()) {
+        moves.push({ from, to });
+        continue;
+      }
+      // The note gets a number: what a plain link meant has to be worked out before anything moves
+      const key = name.toLowerCase();
+      if (!others.has(key)) others.set(key, this.findSameNameNotes(vaultRoot, name, []));
+      const modified = (await fs.promises.stat(path.join(vaultRoot, from))).mtimeMs;
+      const sameNameNotes = (await others.get(key)!).filter((n) => n.path !== from);
+      moves.push({ from, to, sameNameNotes, modified });
+    }
+    return ok({ moves, failed });
+  }
+
+  /** Renames the files of a batch move. Safe to run again after a quit: what has moved is left. */
+  private async renameBatch(vaultRoot: string, moves: readonly BatchMove[]) {
+    const done: BatchMove[] = [];
+    const failed: BatchFailure[] = [];
+
+    for (const move of moves) {
+      const from = path.join(vaultRoot, move.from);
+      const to = path.join(vaultRoot, move.to);
+      try {
+        if (await pathExists(from)) {
+          await fs.promises.mkdir(path.dirname(to), { recursive: true });
+          if (!await renameToFreeName(from, to)) {
+            // An empty file here is the placeholder of a rename that a quit cut off
+            if ((await fs.promises.stat(to)).size !== 0) {
+              failed.push({ path: move.from, reason: 'a note with that name is already there' });
+              continue;
+            }
+            await fs.promises.rename(from, to);
+          }
+        } else if (!await pathExists(to)) {
+          continue;
+        }
+      } catch (error) {
+        failed.push({ path: move.from, reason: error instanceof Error ? error.message : 'could not move it' });
+        continue;
+      }
+      await this.orderService.relocate(vaultRoot, { kind: 'note', from: move.from, to: move.to });
+      void this.indexClient?.noteDeleted(move.from);
+      done.push(move);
+    }
+
+    if (done.length > 0) void this.indexClient?.notesBatchChanged(done.map((m) => m.to));
+    return { done, failed };
   }
 
   /**

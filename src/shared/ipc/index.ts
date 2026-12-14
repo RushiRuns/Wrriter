@@ -79,6 +79,8 @@ export interface WrriterApi {
     rename(args: import('./contracts').RenameNoteArgs): Promise<Result<import('./contracts').NoteJobResult>>;
     move(args: import('./contracts').MoveNoteArgs): Promise<Result<import('./contracts').NoteJobResult>>;
     duplicate(args: import('./contracts').DuplicateNoteArgs): Promise<Result<import('./contracts').DuplicateNoteResult>>;
+    moveMany(args: import('./contracts').MoveNotesArgs): Promise<Result<import('./contracts').MoveNotesResult>>;
+    deleteMany(args: import('./contracts').DeleteNotesArgs): Promise<Result<import('./contracts').DeleteNotesResult>>;
     setPinned(args: SetPinnedArgs): Promise<Result<void>>;
     delete(args: DeleteNoteArgs): Promise<Result<void>>;
     list(args?: ListNotesArgs): Promise<Result<readonly NoteListItem[]>>;

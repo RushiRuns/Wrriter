@@ -316,6 +316,93 @@ export function planNoteMoveLinks(
   return { changed: newText !== text, newText };
 }
 
+/** One note of a move of several at once */
+export interface BatchMove {
+  readonly from: string; // e.g. "Work/Note.md"
+  readonly to: string; // e.g. "Archive/Note.md"
+  /** Set when the note gets a number: the other notes with its old name, as they were before the move */
+  readonly sameNameNotes?: readonly { readonly path: string; readonly modified: number }[];
+  /** Modified time of the note, used when a plain link could point at several notes */
+  readonly modified?: number;
+}
+
+interface BatchIndex {
+  readonly byFrom: ReadonlyMap<string, BatchMove>;
+  readonly byTo: ReadonlyMap<string, BatchMove>;
+  /** The moves that change a note's name, under the old name */
+  readonly renamed: ReadonlyMap<string, readonly BatchMove[]>;
+}
+
+const fileName = (notePath: string): string =>
+  notePath.slice(notePath.lastIndexOf('/') + 1).replace(/\.md$/i, '');
+
+/** Built once for a list of moves: a job asks about every note in the vault */
+const batchIndexes = new WeakMap<readonly BatchMove[], BatchIndex>();
+
+function indexBatch(moves: readonly BatchMove[]): BatchIndex {
+  const known = batchIndexes.get(moves);
+  if (known) return known;
+  const byFrom = new Map<string, BatchMove>();
+  const byTo = new Map<string, BatchMove>();
+  const renamed = new Map<string, BatchMove[]>();
+  for (const move of moves) {
+    byFrom.set(move.from.toLowerCase(), move);
+    byTo.set(move.to.toLowerCase(), move);
+    const oldName = fileName(move.from).toLowerCase();
+    if (oldName !== fileName(move.to).toLowerCase()) {
+      renamed.set(oldName, [...(renamed.get(oldName) ?? []), move]);
+    }
+  }
+  const index = { byFrom, byTo, renamed };
+  batchIndexes.set(moves, index);
+  return index;
+}
+
+/**
+ * Rewrites links when several notes are moved at once, in one pass over each note: the links that
+ * point at a moved note, and the relative links and images of a moved one.
+ */
+export function planBatchMoveLinks(
+  text: string,
+  moves: readonly BatchMove[],
+  holderPath: string,
+  exists?: PathExists
+): { changed: boolean; newText: string } {
+  if (!text || typeof text !== 'string') {
+    return { changed: false, newText: text };
+  }
+
+  const { byFrom, byTo, renamed } = indexBatch(moves);
+  // The links of a moved note were written where it was
+  const writtenFrom = byTo.get(holderPath.toLowerCase())?.from ?? holderPath;
+
+  const withWikilinks = rewriteWikilinks(text, (parsed) => {
+    const target = normalizeSlashes(parsed.target);
+    const direct = byFrom.get(`${target.toLowerCase()}.md`);
+    if (direct) return direct.to.replace(/\.md$/i, '');
+
+    // A plain link to a note that got a number needs the new name
+    if (parsed.folder) return null;
+    for (const move of renamed.get(parsed.noteName.toLowerCase()) ?? []) {
+      const resolved = resolveLink(target, writtenFrom, [
+        { path: move.from, modified: move.modified ?? 0 },
+        ...(move.sameNameNotes ?? [])
+      ]);
+      if (resolved.resolved && samePath(resolved.path ?? '', move.from)) return fileName(move.to);
+    }
+    return null;
+  });
+
+  const newText = rewriteMarkdownLinks(withWikilinks, {
+    from: writtenFrom,
+    to: holderPath,
+    moved: (target) => byFrom.get(target.toLowerCase())?.to ?? target,
+    exists
+  });
+
+  return { changed: newText !== text, newText };
+}
+
 /**
  * Rewrites a note for tag.rename jobs: the tags in its properties block and those typed in its text.
  */

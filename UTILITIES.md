@@ -263,6 +263,9 @@ Record every query here as it is written.
 | `CaptureWindow` | Unified small window for quick capture and pop-out notes with 120 ms entrance, 100 ms Escape fade-out, pin toggle (`src/renderer/windows/capture/CaptureWindow.tsx`) | M4 | Built |
 | `pathExists`, `planWithExists` | Ask whether a file exists without blocking the main process; run a pure link plan that asks that (`src/main/platform/path-exists.ts`) | M5 | Built |
 | `archiveFolderName`, `isArchived` | The archive folder and what counts as archived (`src/shared/domain/archive.ts`) | M5 | Built |
+| `planBatchMoveLinks` | Keeps links right when several notes move at once, in one pass (`src/shared/domain/job-plans.ts`) | M5 | Built |
+| `moveOpenNotes`, `deleteOpenNotes` | Save and hold open notes around an action on several (`windows/main/batch-notes.ts`) | M5 | Built |
+| `BatchDeleteService` | Several notes to the Recycle Bin as one saved job | M5 | Built |
 | `RecycleBin` | Delete to the Windows Recycle Bin (`src/main/platform/recycle-bin.ts`) | M1 | Built |
 | `ShellOpen` | Open in the default app, show in File Explorer, web links after checking | M4 | Planned |
 | `VaultProtocol` | The one app protocol serving files inside open vaults (`src/main/platform/vault-protocol.ts`) | M2 | Built |

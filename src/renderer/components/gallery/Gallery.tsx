@@ -12,6 +12,7 @@ import { NotesPaneMenu } from '../NotesPaneMenu';
 import { TabStrip } from '../TabStrip';
 import { Notice } from '../Notice';
 import { BackgroundProgress } from '../BackgroundProgress';
+import { SelectionBar } from '../SelectionBar';
 import { BacklinksList } from '../BacklinksList';
 import { Dialog } from '../Dialog';
 import { Tooltip } from '../Tooltip';
@@ -219,6 +220,10 @@ const MenusDemo: React.FC = () => {
           <Button onClick={() => setVault((v) => !v)}>Open the vault menu</Button>
         </div>
       </Section>
+      <Section name="SelectionBar" hint="Stands in for the list header while notes are selected">
+        <SelectionBar count={2} busy={false} onMove={() => {}} onArchive={() => {}} onDelete={() => {}} onDone={() => {}} />
+      </Section>
+
       <Section name="NotesPaneMenu" height={420}>
         <div style={{ position: 'absolute', right: 16, top: 16 }}>
           <Button onClick={() => setNotesMenu((v) => !v)}>Open the notes pane menu</Button>

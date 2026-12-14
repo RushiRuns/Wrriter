@@ -20,6 +20,7 @@ import { FolderService } from './folder-service';
 import { NoteService } from './note-service';
 import { TagService } from './tag-service';
 import { LinkService } from './link-service';
+import { BatchDeleteService } from './batch-delete-service';
 import { SearchService } from './search-service';
 import { IndexClient } from './index-client';
 import { AttachmentService } from './attachment-service';
@@ -66,6 +67,7 @@ export class WindowService {
   private readonly noteService: NoteService;
   private readonly tagService: TagService;
   private readonly linkService: LinkService;
+  private readonly batchDeleteService: BatchDeleteService;
   private readonly searchService: SearchService;
   private readonly attachmentService: AttachmentService;
   private readonly importService: ImportService;
@@ -125,6 +127,11 @@ export class WindowService {
         indexClient: this.indexClient,
         vaultReader: this.vaultReader
       });
+    // Registered here, before any interrupted job is taken up again
+    this.batchDeleteService = new BatchDeleteService(
+      options.jobService ?? new JobService(new JobsStore(path.join(process.cwd(), '.wrriter'))),
+      this.noteService
+    );
     this.searchService =
       options.searchService ??
       new SearchService({
@@ -612,6 +619,16 @@ export class WindowService {
     this.ipcRouter.register('note.move', async (args) =>
       this.activeVault
         ? this.linkService.moveNoteWithLinks(this.activeVault.id, this.activeVault.path, args.oldPath, args.newPath)
+        : err({ kind: 'vaultUnavailable' })
+    );
+    this.ipcRouter.register('note.moveMany', async (args) =>
+      this.activeVault
+        ? this.linkService.moveNotesWithLinks(this.activeVault.id, this.activeVault.path, args.paths, args.folder)
+        : err({ kind: 'vaultUnavailable' })
+    );
+    this.ipcRouter.register('note.deleteMany', async (args) =>
+      this.activeVault
+        ? this.batchDeleteService.deleteNotes(this.activeVault.id, this.activeVault.path, args.paths)
         : err({ kind: 'vaultUnavailable' })
     );
     this.ipcRouter.register('note.duplicate', async (args) =>

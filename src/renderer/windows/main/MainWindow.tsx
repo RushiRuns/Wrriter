@@ -42,6 +42,8 @@ import {
 } from '../../editor/path-events';
 import { freeNotePath } from './new-note';
 import { deleteOpenNote, deleteFailedNotice, deletedWithoutLastTextNotice } from './delete-note';
+import { deleteOpenNotes, moveOpenNotes } from './batch-notes';
+import { SelectionBar } from '../../components/SelectionBar';
 import { describeSaveError } from '../../editor/save-coordinator';
 import {
   createNoteForLink,
@@ -221,6 +223,13 @@ export const MainWindow: React.FC = () => {
   const [noteContextMenu, setNoteContextMenu] = useState<{ x: number; y: number; note: NoteListItem } | null>(null);
   const [showNewFolderModal, setShowNewFolderModal] = useState(false);
   const [moveNoteModalTarget, setMoveNoteModalTarget] = useState<NoteListItem | null>(null);
+  // Select notes: the ticked paths, and the list they were ticked in. Showing another list leaves it
+  const [selection, setSelection] = useState<{ view: string; paths: ReadonlySet<string> } | null>(null);
+  const selectionAnchorRef = useRef<string | null>(null);
+  const [batchDialog, setBatchDialog] = useState<'move' | 'delete' | null>(null);
+  const batchDialogRef = useRef(batchDialog);
+  batchDialogRef.current = batchDialog;
+  const [batchBusy, setBatchBusy] = useState(false);
   const [moveNoteSearch, setMoveNoteSearch] = useState('');
   const [importProgress, setImportProgress] = useState<{
     jobId: string;
@@ -432,6 +441,8 @@ export const MainWindow: React.FC = () => {
         setVaultMenuOpen(false);
         setShowNewFolderModal(false);
         setMoveNoteModalTarget(null);
+        if (batchDialogRef.current) setBatchDialog(null);
+        else setSelection(null);
       }
     };
     const handleCloseAllMenus = (except?: string) => {
@@ -1001,6 +1012,115 @@ export const MainWindow: React.FC = () => {
     await refreshNotes();
     await refreshFolders();
   };
+
+  const listView = `${activeVault?.vaultId ?? ''}|${activeTile}|${selectedFolder ?? ''}|${selectedTag ?? ''}`;
+  const ticked = selection && selection.view === listView ? selection.paths : null;
+
+  const startSelecting = () => {
+    setNoteContextMenu(null);
+    selectionAnchorRef.current = null;
+    // The search view has no rows to tick, so the list of all notes is shown
+    if (activeTile === 'search') {
+      handleSelectTile('notes');
+      setSelection({ view: `${activeVault?.vaultId ?? ''}|notes||`, paths: new Set() });
+    } else {
+      setSelection({ view: listView, paths: new Set() });
+    }
+  };
+
+  const stopSelecting = () => {
+    setSelection(null);
+    setBatchDialog(null);
+  };
+
+  const toggleTick = (notePath: string, range: boolean) => {
+    if (!ticked || batchBusy) return;
+    const next = new Set(ticked);
+    const order = [...notes.filter((n) => n.pinned), ...notes.filter((n) => !n.pinned)].map((n) => n.path);
+    const from = order.indexOf(selectionAnchorRef.current ?? '');
+    const to = order.indexOf(notePath);
+    if (range && from >= 0 && to >= 0) {
+      for (const p of order.slice(Math.min(from, to), Math.max(from, to) + 1)) next.add(p);
+    } else if (!next.delete(notePath)) {
+      next.add(notePath);
+    }
+    selectionAnchorRef.current = notePath;
+    setSelection({ view: listView, paths: next });
+  };
+
+  // Only notes still in the list count: one removed by another program is not acted on
+  const tickedPaths = ticked ? notes.filter((n) => ticked.has(n.path)).map((n) => n.path) : [];
+  const countOfNotes = (count: number) => `${count} note${count === 1 ? '' : 's'}`;
+
+  const moveTicked = async (paths: string[], folder: string) => {
+    const move = window.wrriter?.note?.moveMany;
+    setBatchDialog(null);
+    if (!move || paths.length === 0) return stopSelecting();
+    setBatchBusy(true);
+    const res = await moveOpenNotes(paths, (list) => move({ paths: list, folder }));
+    setBatchBusy(false);
+    if (!res.ok) {
+      setNoticeMessage('Could not move the notes. They are still where they were.');
+      return;
+    }
+    const { moved, failed } = res.value;
+    for (const { from, to } of moved) {
+      if (selectedNotePathRef.current === from) {
+        selectedNotePathRef.current = to;
+        setSelectedNotePath(to);
+      }
+      const hist = tabHistoriesRef.current.get(from);
+      if (hist) {
+        tabHistoriesRef.current.delete(from);
+        tabHistoriesRef.current.set(to, { stack: hist.stack.map((p) => (p === from ? to : p)), index: hist.index });
+      }
+    }
+    stopSelecting();
+    await refreshNotes();
+    await refreshFolders();
+    const left = failed.length > 0 ? `. ${countOfNotes(failed.length)} could not be moved: ${failed[0]!.reason}` : '';
+    setNoticeMessage(`Moved ${countOfNotes(moved.length)} to ${folder || 'Notes'}${left}`);
+  };
+
+  const archiveTicked = () => {
+    const folder = archiveFolderName(folders.map((f) => f.name));
+    void moveTicked(tickedPaths.filter((p) => !isArchived(p)), folder);
+  };
+
+  const deleteTicked = async () => {
+    const remove = window.wrriter?.note?.deleteMany;
+    const paths = tickedPaths;
+    setBatchDialog(null);
+    if (!remove || paths.length === 0) return;
+    setBatchBusy(true);
+    const res = await deleteOpenNotes(paths, (list) => remove({ paths: list }));
+    setBatchBusy(false);
+    if (!res.ok) {
+      setNoticeMessage('Could not delete the notes. They are still here.');
+      return;
+    }
+    const gone = new Set(res.value.deleted);
+    const remaining = notesRef.current.filter((n) => !gone.has(n.path));
+    setNotes(remaining);
+    if (selectedNotePathRef.current && gone.has(selectedNotePathRef.current)) {
+      const next = remaining[0] ?? null;
+      selectedNotePathRef.current = next?.path ?? null;
+      setSelectedNotePath(next?.path ?? null);
+      setNoteTitle(next?.title ?? 'Welcome to Wrriter');
+      if (!next) setNoteContent('');
+    }
+    setTotalVaultNotesCount((prev) => Math.max(0, prev - gone.size));
+    stopSelecting();
+    await refreshNotes();
+    await refreshFolders();
+    const failed = res.value.failed.length;
+    setNoticeMessage(
+      `${countOfNotes(gone.size)} moved to the Recycle Bin${failed > 0 ? `. ${countOfNotes(failed)} could not be deleted and ${failed === 1 ? 'is' : 'are'} still here` : ''}`
+    );
+  };
+
+  const startSelectingRef = useRef(startSelecting);
+  startSelectingRef.current = startSelecting;
 
   // Copy wikilink action
   const handleCopyWikilink = (note: NoteListItem) => {
@@ -1996,6 +2116,13 @@ export const MainWindow: React.FC = () => {
         }
       },
       {
+        id: 'wrriter:select-notes',
+        title: 'Select notes',
+        category: 'File',
+        keywords: ['select', 'multiple', 'several', 'bulk'],
+        run: () => startSelectingRef.current()
+      },
+      {
         id: 'wrriter:archive-note',
         title: 'Archive note',
         category: 'File',
@@ -2328,7 +2455,9 @@ export const MainWindow: React.FC = () => {
         <div
           className="lh"
           style={{
-            height: 48,
+            // Two rows while notes are being selected
+            height: ticked ? 'auto' : 48,
+            minHeight: 48,
             display: 'flex',
             alignItems: 'center',
             padding: '0 8px 0 16px',
@@ -2336,6 +2465,20 @@ export const MainWindow: React.FC = () => {
             borderBottom: '1px solid var(--div)'
           }}
         >
+          {ticked ? (
+            <SelectionBar
+              count={tickedPaths.length}
+              busy={batchBusy}
+              onMove={() => {
+                setMoveNoteSearch('');
+                setBatchDialog('move');
+              }}
+              onArchive={archiveTicked}
+              onDelete={() => setBatchDialog('delete')}
+              onDone={stopSelecting}
+            />
+          ) : (
+          <>
           {/* Folder Name */}
           {activeTile === 'tags' && selectedTag ? (
             <>
@@ -2435,8 +2578,11 @@ export const MainWindow: React.FC = () => {
               onNewFolder={() => setShowNewFolderModal(true)}
               onImportNotes={() => void handleImportNotes('files')}
               onImportFolder={() => void handleImportNotes('folder')}
+              onSelectNotes={startSelecting}
             />
           </div>
+          </>
+          )}
         </div>
 
         {/* Note List / Virtualized Note Rows / Search View */}
@@ -2492,16 +2638,19 @@ export const MainWindow: React.FC = () => {
                       renderItem={(note) => (
                         <NoteRow
                           note={note}
-                          isSelected={selectedNotePath === note.path}
+                          isSelected={ticked ? ticked.has(note.path) : selectedNotePath === note.path}
+                          ticked={ticked ? ticked.has(note.path) : undefined}
                           showDates={showDates}
                           showPreviews={showPreviews}
                           showImages={showImages}
-                          onSelect={(e) => handleSelectNote(e, note.path)}
+                          onSelect={(e) => (ticked ? toggleTick(note.path, Boolean(e?.shiftKey)) : handleSelectNote(e, note.path))}
                           onReorder={handleReorderNotes}
                           onNotice={(msg) => setNoticeMessage(msg)}
                           onContextMenu={(e, item) => {
                             e.preventDefault();
                             e.stopPropagation();
+                            // The menu acts on one note, so it is not offered while several are being chosen
+                            if (ticked) return;
                             if (selectedNotePath !== item.path) {
                               handleSelectNote(undefined, item.path);
                             }
@@ -2523,16 +2672,19 @@ export const MainWindow: React.FC = () => {
                   renderItem={(note) => (
                     <NoteRow
                       note={note}
-                      isSelected={selectedNotePath === note.path}
+                      isSelected={ticked ? ticked.has(note.path) : selectedNotePath === note.path}
+                      ticked={ticked ? ticked.has(note.path) : undefined}
                       showDates={showDates}
                       showPreviews={showPreviews}
                       showImages={showImages}
-                      onSelect={(e) => handleSelectNote(e, note.path)}
+                      onSelect={(e) => (ticked ? toggleTick(note.path, Boolean(e?.shiftKey)) : handleSelectNote(e, note.path))}
                       onReorder={handleReorderNotes}
                       onNotice={(msg) => setNoticeMessage(msg)}
                       onContextMenu={(e, item) => {
                         e.preventDefault();
                         e.stopPropagation();
+                        // The menu acts on one note, so it is not offered while several are being chosen
+                        if (ticked) return;
                         if (selectedNotePath !== item.path) {
                           handleSelectNote(undefined, item.path);
                         }
@@ -3075,6 +3227,62 @@ export const MainWindow: React.FC = () => {
           </Dialog>
         );
       })()}
+
+      {ticked && batchDialog === 'move' && (
+        <Dialog isOpen={true} onClose={() => setBatchDialog(null)} title={`Move ${countOfNotes(tickedPaths.length)} to folder`} width={420}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--s-3)' }}>
+            <input
+              autoFocus
+              type="text"
+              className="find-input"
+              style={{
+                width: '100%',
+                height: 'var(--wc-d)',
+                padding: '0 var(--s-2)',
+                borderRadius: 'var(--r-s)',
+                border: '1px solid var(--line)',
+                color: 'var(--tx)'
+              }}
+              placeholder="Filter destination folders..."
+              value={moveNoteSearch}
+              onChange={(e) => setMoveNoteSearch(e.target.value)}
+            />
+            <div className="folder-choices">
+              {[{ relPath: '', label: 'Notes (Root)' }, ...flattenFolderNodes(folders).map((f) => ({ relPath: f.relPath, label: f.relPath }))]
+                .filter((f) => f.label.toLowerCase().includes(moveNoteSearch.trim().toLowerCase()))
+                .map((f) => (
+                  <button key={f.relPath} type="button" className="fr" onClick={() => void moveTicked(tickedPaths, f.relPath)}>
+                    <FolderClosedIcon style={{ width: 14, height: 14, flexShrink: 0 }} />
+                    <span>{f.label}</span>
+                  </button>
+                ))}
+            </div>
+            <div className="dialog-buttons">
+              <button type="button" className="fb" onClick={() => setBatchDialog(null)}>
+                Cancel
+              </button>
+            </div>
+          </div>
+        </Dialog>
+      )}
+
+      {ticked && batchDialog === 'delete' && (
+        <Dialog isOpen={true} onClose={() => setBatchDialog(null)} title={`Delete ${countOfNotes(tickedPaths.length)}?`} width={420}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--s-3)' }}>
+            <p style={{ margin: 0, color: 'var(--tx2)' }}>
+              They go to the Windows Recycle Bin, where you can get them back.
+            </p>
+            <div className="dialog-buttons">
+              <button type="button" className="fb" onClick={() => setBatchDialog(null)}>
+                Cancel
+              </button>
+              <button type="button" className="destructive" onClick={() => void deleteTicked()}>
+                Delete {countOfNotes(tickedPaths.length)}
+              </button>
+            </div>
+          </div>
+        </Dialog>
+      )}
 
       {/* Command Palette Overlay */}
       <CommandPalette

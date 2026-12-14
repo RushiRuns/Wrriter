@@ -10,6 +10,14 @@ import {
   type Validator
 } from './validators';
 
+/** The notes chosen for an action on several at once */
+function validatePathList(value: unknown): Result<string[]> {
+  if (!Array.isArray(value) || value.length === 0 || !value.every((p) => typeof p === 'string' && p.trim() !== '')) {
+    return err({ kind: 'validation', field: 'paths', reason: 'expected a list of note paths' });
+  }
+  return ok(value as string[]);
+}
+
 export type ThemeName = 'light' | 'dark' | 'system';
 export type AccentName = 'sky' | 'yellow' | 'coral' | 'mint' | 'lilac';
 
@@ -195,6 +203,31 @@ export interface RenameNoteArgs {
 export interface MoveNoteArgs {
   readonly oldPath: string;
   readonly newPath: string;
+}
+
+export interface MoveNotesArgs {
+  readonly paths: readonly string[];
+  /** '' is the top of the vault */
+  readonly folder: string;
+}
+
+export interface BatchFailure {
+  readonly path: string;
+  readonly reason: string;
+}
+
+export interface MoveNotesResult {
+  readonly moved: readonly { readonly from: string; readonly to: string }[];
+  readonly failed: readonly BatchFailure[];
+}
+
+export interface DeleteNotesArgs {
+  readonly paths: readonly string[];
+}
+
+export interface DeleteNotesResult {
+  readonly deleted: readonly string[];
+  readonly failed: readonly BatchFailure[];
 }
 
 export interface DuplicateNoteArgs {
@@ -635,6 +668,8 @@ export interface IpcChannelTable {
   'note.setOrder': { args: SetNoteOrderArgs; result: void };
   'note.rename': { args: RenameNoteArgs; result: NoteJobResult };
   'note.move': { args: MoveNoteArgs; result: NoteJobResult };
+  'note.moveMany': { args: MoveNotesArgs; result: MoveNotesResult };
+  'note.deleteMany': { args: DeleteNotesArgs; result: DeleteNotesResult };
   'note.duplicate': { args: DuplicateNoteArgs; result: DuplicateNoteResult };
   'note.startDrag': { args: NoteStartDragArgs; result: void };
   'folder.create': { args: CreateFolderArgs; result: void };
@@ -875,6 +910,21 @@ export const IPC_VALIDATORS: { readonly [K in IpcChannel]: Validator<IpcChannelT
     const newPath = validateNonEmptyString('newPath', input['newPath']);
     if (!newPath.ok) return newPath;
     return ok({ oldPath: oldPath.value, newPath: newPath.value });
+  },
+
+  'note.moveMany': (input: unknown): Result<MoveNotesArgs> => {
+    if (!isObject(input)) return err({ kind: 'validation', field: 'args', reason: 'expected object' });
+    const paths = validatePathList(input['paths']);
+    if (!paths.ok) return paths;
+    const folder = input['folder'];
+    if (typeof folder !== 'string') return err({ kind: 'validation', field: 'folder', reason: 'expected string' });
+    return ok({ paths: paths.value, folder });
+  },
+
+  'note.deleteMany': (input: unknown): Result<DeleteNotesArgs> => {
+    if (!isObject(input)) return err({ kind: 'validation', field: 'args', reason: 'expected object' });
+    const paths = validatePathList(input['paths']);
+    return paths.ok ? ok({ paths: paths.value }) : paths;
   },
 
   'note.move': (input: unknown): Result<MoveNoteArgs> => {

@@ -14,6 +14,8 @@ export interface NoteRowProps {
   onContextMenu: (e: React.MouseEvent, note: NoteListItem) => void;
   onReorder?: ((draggedPath: string, targetPath: string, position: 'before' | 'after') => void) | undefined;
   onNotice?: ((message: string) => void) | undefined;
+  /** Set while notes are being selected: whether this one is ticked */
+  ticked?: boolean | undefined;
 }
 
 export function handleNoteDragStart(
@@ -76,8 +78,10 @@ export const NoteRow: React.FC<NoteRowProps> = ({
   onSelect,
   onContextMenu,
   onReorder,
-  onNotice
+  onNotice,
+  ticked
 }) => {
+  const selecting = ticked !== undefined;
   const [dropIndicator, setDropIndicator] = useState<'top' | 'bottom' | null>(null);
 
   const dateStr = note.modified
@@ -93,7 +97,7 @@ export const NoteRow: React.FC<NoteRowProps> = ({
     <div
       className={`row ${isSelected ? 'sel' : ''}`}
       data-note-path={note.path}
-      draggable={true}
+      draggable={!selecting}
       onDragStart={(e) => handleNoteDragStart(e, note, onNotice)}
       onDragOver={(e) => {
         if (e.dataTransfer.types.includes('application/x-wrriter-note')) {
@@ -130,6 +134,12 @@ export const NoteRow: React.FC<NoteRowProps> = ({
         }
       }}
       onContextMenu={(e) => onContextMenu(e, note)}
+      onKeyDown={(e) => {
+        if (selecting && (e.key === ' ' || e.key === 'Enter')) {
+          e.preventDefault();
+          onSelect();
+        }
+      }}
       style={{
         height: 80,
         boxSizing: 'border-box',
@@ -139,9 +149,11 @@ export const NoteRow: React.FC<NoteRowProps> = ({
         borderBottom: dropIndicator === 'bottom' ? '2px solid var(--accent)' : undefined
       }}
       tabIndex={0}
-      role="button"
-      aria-selected={isSelected}
+      role={selecting ? 'checkbox' : 'button'}
+      aria-checked={ticked}
+      aria-selected={selecting ? undefined : isSelected}
     >
+      {selecting && <span className={`row-tick ${ticked ? 'on' : ''}`} aria-hidden="true" />}
       <div className="rtx" style={{ userSelect: 'none', WebkitUserSelect: 'none', pointerEvents: 'none' }}>
         {/* Title line */}
         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>

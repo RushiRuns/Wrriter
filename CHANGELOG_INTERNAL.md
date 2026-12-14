@@ -8,6 +8,8 @@
 
 ---
 
+[2026-12-14] - V1 gaps, step 2c: Select notes (decision 4). Tick several notes (click, Space, Shift+click a range), then Move, Archive or Delete them; Delete asks with the count. Each batch is one job on the pending jobs list, saved before the first file is touched, so a quit halfway finishes at the next start. Links are rewritten in one pass over the vault (planBatchMoveLinks), not once per note, which would read the whole vault for every note moved. Unit tests and tests/e2e/select-notes.e2e.ts. Full runs: 2,172 unit tests pass; end to end 179 passed, 1 skipped, 1 failed once (menus.e2e.ts, Move to folder flyout; passed 3 of 3 alone). The selection bar is not in the mockup: to be shown to Krishna. - Architecturally: job finders may now do the change itself (notes.move, notes.delete) as well as look for files; new IPC calls note.moveMany and note.deleteMany.
+
 [2026-12-14] - V1 gaps, step 2b: Archive (decision 4). A fifth tile lists the Archive folder; Archive in the editor menu, the right-click menu and the palette moves the note there with its links; Move to folder added to the editor menu, where the hand-off draws it. Unit and e2e tests (tests/e2e/archive.e2e.ts). Not yet shown beside the mockup. - Architecturally: a new vault folder, Archive/ (SCHEMA.md); sidebar place may be 'archive'.
 
 [2026-12-14] - V1 gaps, step 2a: Ctrl+D pins and unpins the open note (shortcut list, palette, both menus). A shortcut the Features docs do not list. - Architecturally: none.

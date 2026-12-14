@@ -8,6 +8,8 @@
 
 ---
 
+[2026-12-14] - V1 gaps, step 1c: npm audit fix without --force; the critical finding is gone, one high (tar) and 18 moderate remain inside electron-builder, none in shipped code (docs/verification/audit-2026-12-14.md). - Architecturally: none.
+
 [2026-12-14] - V1 gaps, step 1b: the colour check now covers components.css (its raw colours became tokens in tokens.css); build and build:win run the quick benchmark set; the empty job worker entry is removed. Quick set on the reference machine, built bundle, 50,000 notes: all five pass (rescan 412 ms). - Architecturally: none.
 
 [2026-12-14] - V1 gaps, step 1a: ESLint and dependency-cruiser run again and are part of npm run check; the 50 blocking calls in src/main are gone (48 existsSync replaced by pathExists, link plans run through planWithExists); 5 floating promises handled; the 228 uses of any are warnings until cleared. - Architecturally: TypeScript 6 added beside 7 for the lint tools (ADR-W17).

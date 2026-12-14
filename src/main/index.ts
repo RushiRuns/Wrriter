@@ -199,11 +199,6 @@ ipcRouter.register('window.closeBlocked', () => {
 });
 
 void app.whenReady().then(async () => {
-  if (process.argv.includes('--benchmark-launch')) {
-    app.quit();
-    return;
-  }
-
   // Before anything reads the settings
   await bringTrialSettings();
 

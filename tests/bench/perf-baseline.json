@@ -1,0 +1,58 @@
+{
+  "First index of 50,000 notes (from app start)": {
+    "median": 127.8,
+    "unit": "s"
+  },
+  "Start to a usable window (warm)": {
+    "median": 2215,
+    "unit": "ms"
+  },
+  "Relaunch with nothing changed, index up to date": {
+    "median": 13.1,
+    "unit": "s"
+  },
+  "Open a 10 KB note": {
+    "median": 80.1,
+    "unit": "ms"
+  },
+  "Open a 1 MB note": {
+    "median": 315.8,
+    "unit": "ms"
+  },
+  "Switch tab": {
+    "median": 80.9,
+    "unit": "ms"
+  },
+  "Quick switcher, key press to results": {
+    "median": 15.3,
+    "unit": "ms"
+  },
+  "First search results on 50,000 notes": {
+    "median": 79,
+    "unit": "ms"
+  },
+  "First page of the note list, 50,000 notes": {
+    "median": 554.3,
+    "unit": "ms"
+  },
+  "Replace all of 5,000 matches in a 1 MB note": {
+    "median": 370.1,
+    "unit": "ms"
+  },
+  "Rename a note with 5,000 links": {
+    "median": 39.2,
+    "unit": "s"
+  },
+  "Move a folder of 5,000 notes": {
+    "median": 42.7,
+    "unit": "s"
+  },
+  "Links left pointing at the old folder": {
+    "median": 0,
+    "unit": "notes"
+  },
+  "Import 5,000 notes": {
+    "median": 22.9,
+    "unit": "s"
+  }
+}

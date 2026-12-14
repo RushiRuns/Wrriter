@@ -8,6 +8,8 @@
 
 ---
 
+[2026-12-14] - Speed: `npm run perf` drives the packaged app over its remote debugging port and times every row of PERFORMANCE.md; an installer build runs the quick set and fails at 20% worse than the stored numbers. The launch benchmark, which timed start to quit, is gone. Numbers: docs/reports/speed-report.md. Architecturally: a new measuring script outside the app, and the app's --benchmark-launch switch removed
+
 [2026-12-14] - Tests: the pinned-note test skips the temporary file of a save in progress, which made it fail now and then. Architecturally: none
 
 [2026-12-14] - Note list: a view with no note reads only its own folder. It read the whole vault, so on 50,000 notes an emptied Inbox or an empty Archive took 14 s to open; now 2 ms (reference machine, packaged build, warm, Defender on). Architecturally: the list's fallback scan can be limited to one folder

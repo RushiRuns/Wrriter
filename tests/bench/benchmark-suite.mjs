@@ -1,6 +1,5 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
 import Database from 'better-sqlite3';
 
 function median(values) {
@@ -170,31 +169,6 @@ export async function runBenchmarks(options = {}) {
     p95: Number(percentile(timesScan, 95).toFixed(2)),
     target: 3000
   };
-
-  // --- Benchmark 6: Packaged App Launch to Ready ---
-  const exePath = path.join(cwd, 'dist/win-unpacked/Wrriter.exe');
-  if (fs.existsSync(exePath) && !isQuick) {
-    console.log('Running Benchmark: Packaged app launch latency...');
-    const timesLaunch = [];
-    for (let i = 0; i < 3; i++) {
-      const t0 = performance.now();
-      const child = spawn(exePath, ['--benchmark-launch'], {
-        env: { ...process.env, ELECTRON_RUN_AS_NODE: undefined }
-      });
-      await new Promise((resolve) => {
-        child.on('close', resolve);
-        // Timeout safety after 5s
-        setTimeout(resolve, 5000);
-      });
-      const t1 = performance.now();
-      timesLaunch.push(t1 - t0);
-    }
-    results.metrics['packagedAppLaunchMs'] = {
-      median: Number(median(timesLaunch).toFixed(2)),
-      p95: Number(percentile(timesLaunch, 95).toFixed(2)),
-      target: 2000
-    };
-  }
 
   // Cleanup temp files
   try {

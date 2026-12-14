@@ -87,6 +87,7 @@ const api: WrriterApi = {
     setPaneWidths: (args: SetPaneWidthsArgs) => invoke('window.setPaneWidths', args),
     setPlace: (args: SidebarPlace) => invoke('window.setPlace', args),
     setOpenTabs: (args) => invoke('window.setOpenTabs', args),
+    startBackgroundWork: () => invoke('window.startBackgroundWork', {}),
     firstPaintComplete: () => invoke('window.firstPaintComplete', {})
   },
   vault: {

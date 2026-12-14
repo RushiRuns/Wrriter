@@ -87,6 +87,7 @@ export type WindowCloseArgs = Record<string, never>;
 /** Sent by a window that held its close back because a note could not be saved */
 export type WindowCloseBlockedArgs = Record<string, never>;
 export type FirstPaintCompleteArgs = Record<string, never>;
+export type StartBackgroundWorkArgs = Record<string, never>;
 export interface SetPaneWidthsArgs {
   readonly sidebarWidth: number;
   readonly listWidth: number;
@@ -648,6 +649,7 @@ export interface IpcChannelTable {
   'window.setPaneWidths': { args: SetPaneWidthsArgs; result: void };
   'window.setPlace': { args: SidebarPlace; result: void };
   'window.setOpenTabs': { args: SetOpenTabsArgs; result: void };
+  'window.startBackgroundWork': { args: StartBackgroundWorkArgs; result: void };
   'window.firstPaintComplete': { args: FirstPaintCompleteArgs; result: void };
   'vault.open': { args: OpenVaultArgs; result: VaultInfo };
   'vault.create': { args: CreateVaultArgs; result: VaultInfo };
@@ -729,6 +731,7 @@ export const IPC_VALIDATORS: { readonly [K in IpcChannel]: Validator<IpcChannelT
   'window.maximize': validateEmptyArgs,
   'window.close': validateEmptyArgs,
   'window.closeBlocked': validateEmptyArgs,
+  'window.startBackgroundWork': validateEmptyArgs,
   'window.firstPaintComplete': validateEmptyArgs,
 
   'window.setPaneWidths': (input: unknown): Result<SetPaneWidthsArgs> => {

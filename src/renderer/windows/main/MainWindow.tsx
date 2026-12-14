@@ -582,13 +582,17 @@ export const MainWindow: React.FC = () => {
       }
 
 
-      // 4. Load initial folders and notes
+      // 4. The saved state is on screen: the index and the watcher start now. The lists are read from the
+      // index, and reading every file of a large vault first would hold the index back for as long
+      await window.wrriter?.window?.startBackgroundWork?.();
+
+      // 5. Load initial folders and notes
       const place = restorePlace(savedPlace);
       if (place.tile === 'tags') void refreshTags();
       await refreshFolders();
       await refreshNotes(place.folder, startSort, place.tag);
 
-      // 5. Notify main process that first paint is complete
+      // 6. Notify main process that first paint is complete
       if (window.wrriter?.window?.firstPaintComplete) {
         void window.wrriter.window.firstPaintComplete();
       }

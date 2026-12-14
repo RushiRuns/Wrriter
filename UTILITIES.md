@@ -123,6 +123,7 @@ Record every request here as it is written, so a second one is not added for the
 | `window.close` | `{}` | `void` | M1 | Built |
 | `window.setPaneWidths` | `{ sidebarWidth: number, listWidth: number }` | `void` | M1 | Built |
 | `window.firstPaintComplete` | `{}` | `void` | M1 | Built |
+| `window.startBackgroundWork` | `{}` | `void` | M5 | Built |
 | `vault.open` | `{ path: string }` | `VaultInfo` | M1 | Built (Contract & Router) |
 | `vault.close` | `{}` | `void` | M1 | Built (Contract & Router) |
 | `vault.getActive` | `{}` | `VaultInfo \| null` | M1 | Built (Contract & Router) |

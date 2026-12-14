@@ -8,6 +8,8 @@
 
 ---
 
+[2026-12-14] - Start-up: the index and the watcher now start when the saved notes are on screen, not after every file of the vault has been read, and requests that arrive together share one index worker. On 50,000 notes, packaged: first index 403 s to 143 s, relaunch with nothing changed 57 s to 15.5 s. Both are still over their targets (120 s and 3 s). 182 end-to-end tests pass, 1 skipped.
+
 [2026-12-14] - V1 gaps, step 1 (rest): all 230 uses of any removed, and lint now fails on a new one. Types only. Unit tests 2,176 of 2,176; end to end 181 passed, 1 skipped, 1 failed: the byte-keeping test could not click a list row that moved as the list re-sorted. The test now looks for the row again and passed 4 times in a row. Noticed, not changed: in image.ts the width attribute on the picture is never set, because an HTMLCollection has no find; the shown width comes from a style, so nothing looks different. - Architecturally: editor commands are declared to TipTap types; the job param shapes are type aliases.
 
 [2026-12-14] - V1 gaps, step 3 (full-size results): mid-save kills, 100 each for LF and CRLF with BOM, left the old or the new version every time. Kills during jobs over 5,000 files, 3 for each of five kinds of job, ended with every file right; the 100-kill run at that size is still to be done. The mid-save test now lets the cursor settle before typing: keys sent within milliseconds of a click in a 1 MB note can be ignored, which made the test type in the wrong place. - Architecturally: nothing new.

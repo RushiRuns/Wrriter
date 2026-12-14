@@ -42,6 +42,7 @@ export class IndexClient {
   private changedListeners: (() => void)[] = [];
   private currentStatus: IndexStatus = { isIndexing: false, totalNotes: 0 };
   private isStarted = false;
+  private opening: Promise<IndexWorkerTransport> | null = null;
 
   constructor(options: IndexClientOptions = {}) {
     this.workerScriptPath =
@@ -118,11 +119,17 @@ export class IndexClient {
     });
   }
 
-  private async ensureTransport(): Promise<IndexWorkerTransport> {
-    if (this.transport) {
-      return this.transport;
-    }
+  private ensureTransport(): Promise<IndexWorkerTransport> {
+    if (this.transport) return Promise.resolve(this.transport);
+    // Requests that arrive while the worker is being made share it: each would otherwise make its own,
+    // and the later ones would ask a worker that was never told which vault to read
+    this.opening ??= this.openTransport().finally(() => {
+      this.opening = null;
+    });
+    return this.opening;
+  }
 
+  private async openTransport(): Promise<IndexWorkerTransport> {
     // Try Electron utilityProcess (ADR-W11)
     try {
       const electron = await import('electron');
@@ -300,6 +307,8 @@ export class IndexClient {
   }
 
   async close(): Promise<void> {
+    // A worker still being made is closed too, not left running behind
+    if (this.opening) await this.opening.catch(() => undefined);
     if (!this.transport) return;
     try {
       await this.sendRequest<void>('close', {});

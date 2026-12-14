@@ -240,4 +240,28 @@ describe('WindowService and Startup Flow', () => {
     expect(updatedCache).not.toBeNull();
     expect(updatedCache?.firstPageNotes.length).toBe(2);
   });
+
+  it('starts the index when the saved state is on screen, and calls the window ready only after its notes are drawn', async () => {
+    await appDataStore.saveVaults([{ id: 'vault-early', name: 'Early', path: tmpVault, createdAt: 100, lastOpenedAt: 500 }]);
+    const indexClient = { start: vi.fn().mockResolvedValue({ ok: true }), getNotes: vi.fn().mockResolvedValue({ ok: true, value: [] }) };
+    const windowService = new WindowService({
+      appDataStore,
+      ipcRouter: mockRouter as any,
+      vaultReader: new VaultReader(),
+      indexClient: indexClient as any
+    });
+    await registeredHandlers.get('app.getStartupState')!({});
+    let ready = false;
+    void windowService.whenMainWindowReady().then(() => (ready = true));
+
+    await registeredHandlers.get('window.startBackgroundWork')!({});
+    // Started by the time the answer goes back: the window asks for its list next
+    expect(indexClient.start).toHaveBeenCalledTimes(1);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(ready).toBe(false);
+
+    await registeredHandlers.get('window.firstPaintComplete')!({});
+    await vi.waitFor(() => expect(ready).toBe(true));
+    expect(indexClient.start).toHaveBeenCalledTimes(1);
+  });
 });

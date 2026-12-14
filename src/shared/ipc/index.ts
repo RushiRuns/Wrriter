@@ -58,6 +58,7 @@ export interface WrriterApi {
     setPaneWidths(args: SetPaneWidthsArgs): Promise<Result<void>>;
     setPlace(args: SidebarPlace): Promise<Result<void>>;
     setOpenTabs(args: SetOpenTabsArgs): Promise<Result<void>>;
+    startBackgroundWork(): Promise<Result<void>>;
     firstPaintComplete(): Promise<Result<void>>;
   };
   readonly vault: {

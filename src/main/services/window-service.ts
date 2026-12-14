@@ -90,6 +90,8 @@ export class WindowService {
 
   private boundsSaveTimer: NodeJS.Timeout | null = null;
   private isIdleWorkStarted = false;
+  /** True once the main window has drawn its notes and listens for messages */
+  private isMainWindowReady = false;
   /** True after the index worker was shut down for the tray, until it has started again */
   private indexShutDownWhileIdle = false;
   /** Counts tray pauses, so idle work that was still starting when one happened can see it and stop */
@@ -317,6 +319,7 @@ export class WindowService {
       return this.mainWindow;
     }
     this.isIdleWorkStarted = false;
+    this.isMainWindowReady = false;
     // 1. Before the window: the settings and the window state, nothing else (Startup)
     const [settings, windowState] = await Promise.all([
       this.appDataStore.getSettings(),
@@ -558,9 +561,17 @@ export class WindowService {
       return ok(undefined);
     });
 
-    // 3. First Paint Completed -> Start Idle Tasks
+    // 3. The saved state is on screen: start the index and the watcher. The window reads its lists next,
+    // from the index, so this must not wait for them
+    this.ipcRouter.register('window.startBackgroundWork', async () => {
+      this.triggerIdleWork();
+      return ok(undefined);
+    });
+
+    // The notes are drawn and the window listens: what was waiting to be shown in it can be sent
     this.ipcRouter.register('window.firstPaintComplete', async () => {
       this.triggerIdleWork();
+      this.markMainWindowReady();
       return ok(undefined);
     });
 
@@ -986,6 +997,7 @@ export class WindowService {
     }
 
     this.isIdleWorkStarted = false;
+    this.isMainWindowReady = false;
     return indexWorkerShutDown;
   }
 
@@ -1012,7 +1024,7 @@ export class WindowService {
    * longer than `timeoutMs`: a window with no vault never gets that far.
    */
   whenMainWindowReady(timeoutMs = 15_000): Promise<void> {
-    if (this.isIdleWorkStarted) return Promise.resolve();
+    if (this.isMainWindowReady) return Promise.resolve();
     return new Promise((resolve) => {
       const timer = setTimeout(resolve, timeoutMs);
       this.readyWaiters.push(() => {
@@ -1029,39 +1041,49 @@ export class WindowService {
     if (win && !win.isDestroyed()) win.webContents.send('app:notice', { message });
   }
 
+  private markMainWindowReady(): void {
+    this.isMainWindowReady = true;
+    for (const ready of this.readyWaiters.splice(0)) ready();
+  }
+
+  private async startIndex(): Promise<void> {
+    if (!this.indexClient || !this.activeVault) return;
+    const startedAt = performance.now();
+    try {
+      await this.indexClient.start(
+        this.activeVault.id,
+        this.activeVault.path,
+        this.appDataStore.getAppDataDir(),
+        folderOnScreen(this.firstPaintState)
+      );
+      // The real time to start the worker, to weigh against the memory it saves while idle
+      const afterShutdown = this.indexShutDownWhileIdle;
+      this.indexShutDownWhileIdle = false;
+      this.logPerformance(
+        `index worker started in ${Math.round(performance.now() - startedAt)} ms (${afterShutdown ? 'after an idle shutdown' : 'at startup'})`
+      );
+    } catch {
+      // Ignore index worker startup errors
+    }
+  }
+
   /**
    * After the first paint, when idle: start the watcher and index worker, then interrupted jobs.
    */
   triggerIdleWork(): void {
     if (this.isIdleWorkStarted) return;
     this.isIdleWorkStarted = true;
-    for (const ready of this.readyWaiters.splice(0)) ready();
     const pausesAtStart = this.trayPauseCount;
     const pausedSinceStart = (): boolean => this.trayPauseCount !== pausesAtStart;
+
+    // 1. Start index worker (M3). Asked for at once, not on a later turn: the window asks for its list
+    // next, and that request has to find the index started
+    const indexStarted = this.startIndex();
 
     // Use setImmediate to defer until the current event loop iteration completes
     setImmediate(async () => {
       if (!this.activeVault) return;
-      // 1. Start index worker (M3)
-      if (this.indexClient && this.activeVault) {
-        const startedAt = performance.now();
-        try {
-          await this.indexClient.start(
-            this.activeVault.id,
-            this.activeVault.path,
-            this.appDataStore.getAppDataDir(),
-            folderOnScreen(this.firstPaintState)
-          );
-          // The real time to start the worker, to weigh against the memory it saves while idle
-          const afterShutdown = this.indexShutDownWhileIdle;
-          this.indexShutDownWhileIdle = false;
-          this.logPerformance(
-            `index worker started in ${Math.round(performance.now() - startedAt)} ms (${afterShutdown ? 'after an idle shutdown' : 'at startup'})`
-          );
-        } catch {
-          // Ignore index worker startup errors
-        }
-      }
+      await indexStarted;
 
       // The window was closed to the tray while the index worker was starting: nothing runs now
       if (pausedSinceStart()) return;

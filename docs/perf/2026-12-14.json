@@ -1,0 +1,559 @@
+{
+  "about": {
+    "when": "2026-12-14T10-40-00",
+    "machine": "AMD Ryzen 5 5600H with Radeon Graphics, 7 GB, Windows build 26300",
+    "build": "dist\\win-unpacked\\Wrriter.exe",
+    "lagOver50ms": 199,
+    "worstLagMs": 399,
+    "lagByGroup": {
+      "start": {
+        "times": 10,
+        "longestMs": 134
+      },
+      "open": {
+        "times": 1,
+        "longestMs": 56
+      },
+      "search": {
+        "times": 2,
+        "longestMs": 52
+      },
+      "list": {
+        "times": 2,
+        "longestMs": 55
+      },
+      "replace": {
+        "times": 7,
+        "longestMs": 64
+      },
+      "typing": {
+        "times": 3,
+        "longestMs": 55
+      },
+      "frames": {
+        "times": 1,
+        "longestMs": 53
+      },
+      "quicknote": {
+        "times": 0,
+        "longestMs": 0
+      },
+      "capture": {
+        "times": 2,
+        "longestMs": 60
+      },
+      "tray": {
+        "times": 21,
+        "longestMs": 99
+      },
+      "jobs": {
+        "times": 146,
+        "longestMs": 399
+      },
+      "memory": {
+        "times": 4,
+        "longestMs": 64
+      }
+    }
+  },
+  "installerMB": 103.14,
+  "results": [
+    {
+      "metric": "First index of 50,000 notes (from app start)",
+      "median": 145.8,
+      "high": 145.8,
+      "tail": 0.95,
+      "unit": "s",
+      "target": 120,
+      "runs": 1,
+      "verdict": "MISS",
+      "note": "Once. Indexing itself began 2 s after the start and took 144 s",
+      "run": "2026-12-14T11-54-37"
+    },
+    {
+      "metric": "Start to a usable window (warm)",
+      "median": 2130,
+      "high": 2292,
+      "tail": 0.95,
+      "unit": "ms",
+      "target": 2000,
+      "runs": 20,
+      "verdict": "MISS",
+      "note": "To the first notes in the list. Cold and first after install need a reboot and a clean PC",
+      "run": "2026-12-14T11-54-37"
+    },
+    {
+      "metric": "Relaunch with nothing changed, index up to date",
+      "median": 13.5,
+      "high": 14.3,
+      "tail": 0.95,
+      "unit": "s",
+      "target": 3,
+      "runs": 20,
+      "verdict": "MISS",
+      "note": "From app start",
+      "run": "2026-12-14T11-54-37"
+    },
+    {
+      "metric": "Open a 10 KB note",
+      "median": 74.3,
+      "high": 89.4,
+      "tail": 0.95,
+      "unit": "ms",
+      "target": 50,
+      "runs": 20,
+      "verdict": "MISS",
+      "note": "From Enter in the quick switcher, which opens it the way the list does",
+      "run": "2026-12-14T10-40-00"
+    },
+    {
+      "metric": "Open a 1 MB note",
+      "median": 287.4,
+      "high": 305.2,
+      "tail": 0.95,
+      "unit": "ms",
+      "target": 150,
+      "runs": 20,
+      "verdict": "MISS",
+      "note": "From Enter in the quick switcher, which opens it the way the list does",
+      "run": "2026-12-14T10-40-00"
+    },
+    {
+      "metric": "Switch tab",
+      "median": 109.5,
+      "high": 112.6,
+      "tail": 0.95,
+      "unit": "ms",
+      "target": 50,
+      "runs": 20,
+      "verdict": "MISS",
+      "note": "",
+      "run": "2026-12-14T10-40-00"
+    },
+    {
+      "metric": "Quick switcher, key press to results",
+      "median": 12.8,
+      "high": 16.6,
+      "tail": 0.95,
+      "unit": "ms",
+      "target": 30,
+      "runs": 20,
+      "verdict": "pass",
+      "note": "",
+      "run": "2026-12-14T10-40-00"
+    },
+    {
+      "metric": "First search results on 50,000 notes",
+      "median": 62.8,
+      "high": 76,
+      "tail": 0.95,
+      "unit": "ms",
+      "target": 200,
+      "runs": 20,
+      "verdict": "pass",
+      "note": "",
+      "run": "2026-12-14T10-40-00"
+    },
+    {
+      "metric": "First page of the note list, 50,000 notes",
+      "median": 554.3,
+      "high": 565.3,
+      "tail": 0.95,
+      "unit": "ms",
+      "target": 100,
+      "runs": 20,
+      "verdict": "MISS",
+      "note": "",
+      "run": "2026-12-14T13-25-48"
+    },
+    {
+      "metric": "Replace all of 5,000 matches in a 1 MB note",
+      "median": 366.2,
+      "high": 402.5,
+      "tail": 0.95,
+      "unit": "ms",
+      "target": 1000,
+      "runs": 20,
+      "verdict": "pass",
+      "note": "",
+      "run": "2026-12-14T10-40-00"
+    },
+    {
+      "metric": "Key press to letter, 1 MB note, all animations on",
+      "median": 32.8,
+      "high": 40.9,
+      "tail": 0.99,
+      "unit": "ms",
+      "target": 8,
+      "runs": 102,
+      "verdict": "MISS",
+      "note": "p99 target 16. Measured to two frames after the change, so it includes that wait for the screen",
+      "run": "2026-12-14T10-40-00"
+    },
+    {
+      "metric": "Key press to letter, 1 MB note, normal",
+      "median": 31.4,
+      "high": 38.6,
+      "tail": 0.99,
+      "unit": "ms",
+      "target": 8,
+      "runs": 200,
+      "verdict": "MISS",
+      "note": "p99 target 16. Measured to two frames after the change, so it includes that wait for the screen",
+      "run": "2026-12-14T10-40-00"
+    },
+    {
+      "metric": "Dropped frames: command palette opening",
+      "median": 8,
+      "high": 8,
+      "tail": 0.95,
+      "unit": "frames",
+      "runs": 1,
+      "verdict": "",
+      "note": "of 573 drawn over 10 runs of it, longest gap 149.7 ms",
+      "run": "2026-12-14T10-40-00"
+    },
+    {
+      "metric": "Dropped frames: quick switcher opening",
+      "median": 15,
+      "high": 15,
+      "tail": 0.95,
+      "unit": "frames",
+      "runs": 1,
+      "verdict": "",
+      "note": "of 524 drawn over 10 runs of it, longest gap 74.9 ms",
+      "run": "2026-12-14T10-40-00"
+    },
+    {
+      "metric": "Dropped frames: panes hiding and showing",
+      "median": 7,
+      "high": 7,
+      "tail": 0.95,
+      "unit": "frames",
+      "runs": 1,
+      "verdict": "",
+      "note": "of 542 drawn over 10 runs of it, longest gap 75.1 ms",
+      "run": "2026-12-14T10-40-00"
+    },
+    {
+      "metric": "Dropped frames: find bar opening",
+      "median": 1,
+      "high": 1,
+      "tail": 0.95,
+      "unit": "frames",
+      "runs": 1,
+      "verdict": "",
+      "note": "of 553 drawn over 10 runs of it, longest gap 25 ms",
+      "run": "2026-12-14T10-40-00"
+    },
+    {
+      "metric": "Dropped frames: switching tabs",
+      "median": 28,
+      "high": 28,
+      "tail": 0.95,
+      "unit": "frames",
+      "runs": 1,
+      "verdict": "",
+      "note": "of 476 drawn over 10 runs of it, longest gap 58.3 ms",
+      "run": "2026-12-14T10-40-00"
+    },
+    {
+      "metric": "Quick Note start, from a closed app to the typing cursor",
+      "median": 390,
+      "high": 407,
+      "tail": 0.95,
+      "unit": "ms",
+      "runs": 20,
+      "verdict": "",
+      "note": "The --quick-note shortcut. The table sets no target for it",
+      "run": "2026-12-14T10-40-00"
+    },
+    {
+      "metric": "Quick capture visible, window made at the shortcut",
+      "median": 140,
+      "high": 155,
+      "tail": 0.95,
+      "unit": "ms",
+      "target": 300,
+      "runs": 20,
+      "verdict": "pass",
+      "note": "From the request reaching the app; the 120 ms entrance is on top when made at the shortcut",
+      "run": "2026-12-14T10-40-00"
+    },
+    {
+      "metric": "Quick capture visible, window kept ready",
+      "median": 9,
+      "high": 10,
+      "tail": 0.95,
+      "unit": "ms",
+      "target": 300,
+      "runs": 20,
+      "verdict": "pass",
+      "note": "From the request reaching the app; the 120 ms entrance is on top when made at the shortcut",
+      "run": "2026-12-14T10-40-00"
+    },
+    {
+      "metric": "Rename a note with 5,000 links",
+      "median": 37.5,
+      "high": 37.5,
+      "tail": 0.95,
+      "unit": "s",
+      "target": 30,
+      "runs": 1,
+      "verdict": "MISS",
+      "note": "Once. Control back after 23 ms",
+      "run": "2026-12-14T11-23-47"
+    },
+    {
+      "metric": "Links left pointing at the old folder",
+      "median": 0,
+      "high": 0,
+      "tail": 0.95,
+      "unit": "notes",
+      "target": 0,
+      "runs": 1,
+      "verdict": "pass",
+      "note": "5000 now point at the new one",
+      "run": "2026-12-14T11-23-47"
+    },
+    {
+      "metric": "Import 5,000 notes",
+      "median": 25.8,
+      "high": 25.8,
+      "tail": 0.95,
+      "unit": "s",
+      "target": 60,
+      "runs": 1,
+      "verdict": "pass",
+      "note": "Once",
+      "run": "2026-12-14T11-23-47"
+    },
+    {
+      "metric": "Memory, main window open on 50,000 notes",
+      "median": 638,
+      "high": 638,
+      "tail": 0.95,
+      "unit": "MB",
+      "target": 600,
+      "runs": 1,
+      "verdict": "MISS",
+      "note": "Working set of all processes, added up. Private working set, as Task Manager shows it: 302 MB",
+      "run": "2026-12-14T11-23-47"
+    },
+    {
+      "metric": "Move a folder of 5,000 notes",
+      "median": 42.7,
+      "high": 42.7,
+      "tail": 0.95,
+      "unit": "s",
+      "target": 30,
+      "runs": 1,
+      "verdict": "MISS",
+      "note": "Once. Control back after 74 ms. Asked 60 s after the rename ended: sooner than that it can be refused",
+      "run": "2026-12-14T11-23-47"
+    },
+    {
+      "metric": "Memory idle in the tray, index worker kept, capture window made at the shortcut",
+      "median": 618.1,
+      "high": 708.5,
+      "tail": 0.95,
+      "unit": "MB",
+      "target": 200,
+      "runs": 10,
+      "verdict": "MISS",
+      "note": "Working set of all processes, added up. Private working set, as Task Manager shows it: median 355 MB",
+      "run": "2026-12-14T12-53-15"
+    },
+    {
+      "metric": "Opening from the tray, request to notes on screen, index worker kept, capture window made at the shortcut",
+      "median": 1884,
+      "high": 2028,
+      "tail": 0.95,
+      "unit": "ms",
+      "target": 500,
+      "runs": 10,
+      "verdict": "MISS",
+      "note": "As a click on the tray icon",
+      "run": "2026-12-14T12-53-15"
+    },
+    {
+      "metric": "Opening from the tray by starting Wrriter again, index worker kept, capture window made at the shortcut",
+      "median": 1967,
+      "high": 2113,
+      "tail": 0.95,
+      "unit": "ms",
+      "target": 500,
+      "runs": 10,
+      "verdict": "MISS",
+      "note": "As the desktop shortcut: includes starting the second copy",
+      "run": "2026-12-14T12-53-15"
+    },
+    {
+      "metric": "Opening from the tray, window ready as the app logs it, index worker kept, capture window made at the shortcut",
+      "median": 175,
+      "high": 201,
+      "tail": 0.95,
+      "unit": "ms",
+      "target": 500,
+      "runs": 10,
+      "verdict": "pass",
+      "note": "",
+      "run": "2026-12-14T12-53-15"
+    },
+    {
+      "metric": "Memory idle in the tray, index worker shut down, capture window made at the shortcut",
+      "median": 312.7,
+      "high": 398.5,
+      "tail": 0.95,
+      "unit": "MB",
+      "target": 200,
+      "runs": 10,
+      "verdict": "MISS",
+      "note": "Working set of all processes, added up. Private working set, as Task Manager shows it: median 129 MB",
+      "run": "2026-12-14T12-53-15"
+    },
+    {
+      "metric": "Opening from the tray, request to notes on screen, index worker shut down, capture window made at the shortcut",
+      "median": 1943,
+      "high": 2163,
+      "tail": 0.95,
+      "unit": "ms",
+      "target": 500,
+      "runs": 10,
+      "verdict": "MISS",
+      "note": "As a click on the tray icon",
+      "run": "2026-12-14T12-53-15"
+    },
+    {
+      "metric": "Opening from the tray by starting Wrriter again, index worker shut down, capture window made at the shortcut",
+      "median": 2022,
+      "high": 2244,
+      "tail": 0.95,
+      "unit": "ms",
+      "target": 500,
+      "runs": 10,
+      "verdict": "MISS",
+      "note": "As the desktop shortcut: includes starting the second copy",
+      "run": "2026-12-14T12-53-15"
+    },
+    {
+      "metric": "Opening from the tray, window ready as the app logs it, index worker shut down, capture window made at the shortcut",
+      "median": 164,
+      "high": 196,
+      "tail": 0.95,
+      "unit": "ms",
+      "target": 500,
+      "runs": 10,
+      "verdict": "pass",
+      "note": "",
+      "run": "2026-12-14T12-53-15"
+    },
+    {
+      "metric": "Index worker start after an idle shutdown",
+      "median": 774,
+      "high": 793,
+      "tail": 0.95,
+      "unit": "ms",
+      "runs": 10,
+      "verdict": "",
+      "note": "",
+      "run": "2026-12-14T12-53-15"
+    },
+    {
+      "metric": "Memory idle in the tray, index worker kept, capture window kept ready",
+      "median": 694.4,
+      "high": 743.8,
+      "tail": 0.95,
+      "unit": "MB",
+      "target": 200,
+      "runs": 10,
+      "verdict": "MISS",
+      "note": "Working set of all processes, added up. Private working set, as Task Manager shows it: median 361 MB",
+      "run": "2026-12-14T12-53-15"
+    },
+    {
+      "metric": "Opening from the tray, request to notes on screen, index worker kept, capture window kept ready",
+      "median": 1876,
+      "high": 1934,
+      "tail": 0.95,
+      "unit": "ms",
+      "target": 500,
+      "runs": 10,
+      "verdict": "MISS",
+      "note": "As a click on the tray icon",
+      "run": "2026-12-14T12-53-15"
+    },
+    {
+      "metric": "Opening from the tray by starting Wrriter again, index worker kept, capture window kept ready",
+      "median": 1962,
+      "high": 2017,
+      "tail": 0.95,
+      "unit": "ms",
+      "target": 500,
+      "runs": 10,
+      "verdict": "MISS",
+      "note": "As the desktop shortcut: includes starting the second copy",
+      "run": "2026-12-14T12-53-15"
+    },
+    {
+      "metric": "Opening from the tray, window ready as the app logs it, index worker kept, capture window kept ready",
+      "median": 170,
+      "high": 175,
+      "tail": 0.95,
+      "unit": "ms",
+      "target": 500,
+      "runs": 10,
+      "verdict": "pass",
+      "note": "",
+      "run": "2026-12-14T12-53-15"
+    },
+    {
+      "metric": "Memory idle in the tray, index worker shut down, capture window kept ready",
+      "median": 410.9,
+      "high": 549.7,
+      "tail": 0.95,
+      "unit": "MB",
+      "target": 200,
+      "runs": 10,
+      "verdict": "MISS",
+      "note": "Working set of all processes, added up. Private working set, as Task Manager shows it: median 158 MB",
+      "run": "2026-12-14T12-53-15"
+    },
+    {
+      "metric": "Opening from the tray, request to notes on screen, index worker shut down, capture window kept ready",
+      "median": 1922,
+      "high": 2030,
+      "tail": 0.95,
+      "unit": "ms",
+      "target": 500,
+      "runs": 10,
+      "verdict": "MISS",
+      "note": "As a click on the tray icon",
+      "run": "2026-12-14T12-53-15"
+    },
+    {
+      "metric": "Opening from the tray by starting Wrriter again, index worker shut down, capture window kept ready",
+      "median": 2003,
+      "high": 2115,
+      "tail": 0.95,
+      "unit": "ms",
+      "target": 500,
+      "runs": 10,
+      "verdict": "MISS",
+      "note": "As the desktop shortcut: includes starting the second copy",
+      "run": "2026-12-14T12-53-15"
+    },
+    {
+      "metric": "Opening from the tray, window ready as the app logs it, index worker shut down, capture window kept ready",
+      "median": 159,
+      "high": 168,
+      "tail": 0.95,
+      "unit": "ms",
+      "target": 500,
+      "runs": 10,
+      "verdict": "pass",
+      "note": "",
+      "run": "2026-12-14T12-53-15"
+    }
+  ]
+}

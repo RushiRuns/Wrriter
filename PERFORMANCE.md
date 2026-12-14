@@ -71,43 +71,69 @@ Each of these gets a real number in the milestone that builds it, with the same 
 
 ## Measured Baselines
 
-*Recorded on reference machine with packaged build (`dist/win-unpacked/Wrriter.exe`, NSIS installer), Windows Defender on, 50,000-note test vault (`tests/vault-gen/sample-run`). Full suite results saved in `tests/bench/results.json` and `tests/bench/baseline.json`.*
+*14 December 2026. Packaged build (`dist/win-unpacked/Wrriter.exe`), 50,000-note test vault, Windows Defender on, 120 Hz screen, made with `npm run perf`. Causes and first fixes of the misses are in `docs/reports/speed-report.md`; the numbers are in `docs/perf/2026-12-14.json`. No target was changed.*
 
 ### Reference Machine
-- **OS:** 64-bit Windows 11 Home Single Language, Build 26200
+- **OS:** 64-bit Windows 11 Home Single Language, Build 26300 (26200 before 14 December)
 - **CPU:** AMD Ryzen 5 5600H (6 cores, 12 threads, 3.30 GHz base / 4.20 GHz boost)
 - **RAM:** 8 GB DDR4 (7.35 GB usable)
 - **Disk:** INTEL SSDPEKNW512G8H (512 GB NVMe SSD)
 - **Defender:** Real-time protection ON
 
-### Measured Metrics (20 runs each, median & p95)
-| Metric | Target | Measured Median | Measured p95 | Status |
-|---|---|---|---|---|
-| Read 10 KB note | < 50 ms | **0.17 ms** | 0.21 ms | **PASS** |
-| Read 1 MB note | < 150 ms | **2.86 ms** | 4.12 ms | **PASS** |
-| Replace all 5,000 matches in 1 MB note | < 1,000 ms | **0.44 ms** | 0.48 ms | **PASS** |
-| SQLite query latency | < 30 ms | **0.14 ms** | 0.19 ms | **PASS** |
-| Full filesystem rescan (50,000 notes) | < 3,000 ms | **1,229.04 ms** | 1,321.31 ms | **PASS** |
-| Packaged app launch latency (warm) | < 2,000 ms | **320.61 ms** | 406.09 ms | **PASS** |
-| Installer package size | < 120 MB | **78.2 MB** | — | **PASS** |
-| Production JS/CSS bundle size | Lean bundle | **228.45 KB** (70.72 KB gzip) | — | **PASS** |
+### Measured
 
-What two rows do not show: the SQLite query latency is a search over 500 notes, not 50,000, and the launch latency times start to quit over 3 runs, not start to a usable window.
+| Row | Limit | Median | p95 | Runs | Result |
+|---|---|---|---|---|---|
+| Start to the first notes, warm | 2 s | 2.13 s | 2.29 s | 20 | **Miss** |
+| Frames: panes hiding and showing | none lost | 7 lost |  | 10 | **Miss** |
+| Back to the list of all 50,000 notes | 100 ms | 554 ms | 565 ms | 20 | **Miss** |
+| Open a 10 KB note | 50 ms | 74 ms | 89 ms | 20 | **Miss** |
+| Open a 1 MB note | 150 ms | 287 ms | 305 ms | 20 | **Miss** |
+| Switch tab | 50 ms | 110 ms | 113 ms | 20 | **Miss** |
+| Key press to letter, 1 MB, all animations (102 letters; p95 column is the 99th percentile) | 8 ms, 99th 16 ms | 33 ms | 41 ms | 102 | **Miss** |
+| Key press to letter, 1 MB, normal (200 letters; p95 column is the 99th percentile) | 8 ms, 99th 16 ms | 31 ms | 39 ms | 200 | **Miss** |
+| Replace all 5,000 matches, 1 MB | 1 s | 366 ms | 403 ms | 20 | Pass |
+| Frames: command palette | none lost | 8 lost |  | 10 | **Miss** |
+| Frames: find bar | none lost | 1 lost |  | 10 | **Miss** |
+| Frames: switching tabs | none lost | 28 lost |  | 10 | **Miss** |
+| First search results | 200 ms | 63 ms | 76 ms | 20 | Pass |
+| Quick switcher | 30 ms | 13 ms | 17 ms | 20 | Pass |
+| Frames: quick switcher | none lost | 15 lost |  | 10 | **Miss** |
+| First index (other runs today: 124 to 143 s) | 2 min | 145.8 s |  | 1 | **Miss** |
+| Relaunch, index up to date | 3 s | 13.5 s | 14.3 s | 20 | **Miss** |
+| Rename a note with 5,000 links (other runs today: 39, 39 and 54 s) | 30 s | 37.5 s |  | 1 | **Miss** |
+| Move a folder of 5,000 notes, links done (control back in under 0.1 s; other runs today: 41 and 66 s) | 30 s | 42.7 s |  | 1 | **Miss** |
+| Links left wrong after that move | 0 | 0 |  | 1 | Pass |
+| Import 5,000 notes | 60 s | 25.8 s |  | 1 | Pass |
+| Quick capture, window made at the shortcut | 300 ms | 140 ms | 155 ms | 20 | Pass |
+| Quick capture, window kept ready | 300 ms | 9 ms | 10 ms | 20 | Pass |
+| Quick Note start, app closed | none | 390 ms | 407 ms | 20 | Report |
+| Memory in the tray, index kept, capture at shortcut (355 MB in Task Manager) | 200 MB | 618 MB | 709 MB | 10 | **Miss** |
+| Open from the tray to notes, index kept, capture at shortcut | 500 ms | 1.88 s | 2.03 s | 10 | **Miss** |
+| Memory in the tray, index kept, capture ready (361 MB in Task Manager) | 200 MB | 694 MB | 744 MB | 10 | **Miss** |
+| Open from the tray to notes, index kept, capture ready | 500 ms | 1.88 s | 1.93 s | 10 | **Miss** |
+| Memory in the tray, index shut down, capture at shortcut (129 MB in Task Manager) | 200 MB | 313 MB | 399 MB | 10 | **Miss** |
+| Open from the tray to notes, index shut down, capture at shortcut | 500 ms | 1.94 s | 2.16 s | 10 | **Miss** |
+| Memory in the tray, index shut down, capture ready (158 MB in Task Manager) | 200 MB | 411 MB | 550 MB | 10 | **Miss** |
+| Open from the tray to notes, index shut down, capture ready | 500 ms | 1.92 s | 2.03 s | 10 | **Miss** |
+| Open from the tray, window ready | 500 ms | 175 ms | 201 ms | 10 | Pass |
+| Index worker start after a shut down | none | 774 ms | 793 ms | 10 | Report |
+| Memory, window open on 50,000 notes (302 MB in Task Manager) | 600 MB | 638 MB |  | 1 | **Miss** |
+| Installer size | 120 MB | 103.14 MB |  | 1 | Pass |
+| Main process blocked over 50 ms (one run of every row; longest 399 ms, 523 ms in another run) | never | 199 times |  | 1 | **Miss** |
 
-### Initial Findings
-- All measured targets pass with substantial headroom (launch is ~321 ms against the 2,000 ms target; 50k note rescan is ~1.23 s against the 3.0 s target).
-- Installer is 78.2 MB, well below the 120 MB ceiling.
-- JavaScript bundles total 228 KB uncompressed (70 KB gzip), ensuring instantaneous browser window evaluation.
-- No performance numbers have been loosened; zero regressions detected against baseline.
+Not measured: cold start, first start after install, a slow disk, memory after 8 hours.
+
+The table that stood here before timed single file reads, a search of 500 notes and a start to quit. Those are not the rows above, so it was removed.
 
 ---
 
 ## The Benchmark Harness
 
 - Built in M1, right after the day-one check and before any feature. It holds the test vault generator, scripted benchmarks that run against the packaged app, and one command that runs them all and writes the results to a file in the repository.
-- The **quick set** runs on every build and fails the build when a result is more than 20% worse than the stored baseline. It covers what can be measured without a person: indexing, note open, rename and move jobs, import, replace all, and the memory of the index worker.
+- The **quick set** runs on every build and fails the build when a result is more than 20% worse than the stored baseline. It covers what can be measured without a person: indexing, note open, rename and move jobs, import, replace all, and the memory of the index worker. The rows timed in the packaged app run when the installer is built (`npm run build:win`, or `npm run perf -- --quick`), and there a difference under 20 ms, 2 s or 30 MB is ignored as noise.
 - The **full set** covers what needs the real screen, such as cold start and frame times. It runs on the reference machine and is reported per milestone.
-- The **lag monitor** is built into development builds. It logs every block of the main process longer than 50 ms and every long task in a window longer than 50 ms, with where it came from. Offenders are found while the code is written, not in M5.
+- The **lag monitor** is built into development builds. It logs every block of the main process longer than 50 ms and every long task in a window longer than 50 ms, with where it came from. Offenders are found while the code is written, not in M5. **Not yet:** it records how long each block lasted, not where it came from.
 - Profile first. Nothing is optimised without a trace showing where the time goes.
 
 ---
@@ -120,7 +146,7 @@ What two rows do not show: the SQLite query latency is a search over 500 notes, 
 
 **2. Show when ready.** The window is shown only when its first frame is ready, so there is no white flash.
 
-**3. First paint from saved state.** Open tabs, pane widths and the first page of the note list come from the app data folder. Nothing waits for the index, the watcher, the settings window or the vault list.
+**3. First paint from saved state.** Open tabs, pane widths and the first page of the note list come from the app data folder. Nothing waits for the index, the watcher, the settings window or the vault list. **Not yet:** the first page of the list is saved and sent to the window, and not shown (`docs/reports/speed-report.md`).
 
 **4. Idle loading.** After the first paint: the index worker, the watcher, the command palette (prepared at once so Ctrl+Shift+P is instant), interrupted jobs. On first use only: the settings window, extra code block languages, and in Version 2 the PDF viewer and other Version 2 parts.
 
@@ -244,7 +270,9 @@ The running app writes the real numbers to `logs/performance.log` (Settings, Ope
 
 To measure: on the reference machine, packaged build, Windows Defender on, set each mode in turn, restart Wrriter, and press the shortcut several times from the tray. "Visible" is the first frame; the 120 ms entrance is added on top of it, and in ready mode it has already played while the window was hidden. Record the numbers for both modes in `CHANGELOG_INTERNAL.md` with the machine and the Defender state, then record the choice below.
 
-**Choice:** not recorded yet. Krishna decides after the numbers above are in. Until then the default is approach B (on demand).
+**Measured 14 December:** visible in 140 ms made at the shortcut, 9 ms kept ready.
+
+**Choice:** not recorded yet. Krishna decides. Until then the default is approach B (on demand).
 
 ### Measuring the index worker idle shutdown
 
@@ -257,7 +285,9 @@ The running app writes these lines to `logs/performance.log`:
 
 To measure: on the reference machine, packaged build, Windows Defender on, close the window to the tray, wait a minute, open it from the tray, and read the lines. Do it with the setting off and on, several times each. Record the numbers in `CHANGELOG_INTERNAL.md` with the machine and the Defender state, then record the choice here.
 
-**Choice:** not recorded yet. Krishna decides after the numbers are in. Until then the setting is off.
+**Measured 14 December:** shut down, Wrriter in the tray used 313 MB instead of 618 MB (Task Manager: 129 instead of 355), and the worker starts again in 0.8 s.
+
+**Choice:** not recorded yet. Krishna decides. Until then the setting is off.
 
 ---
 
@@ -281,18 +311,18 @@ Record the numbers in `CHANGELOG_INTERNAL.md` with the machine and the Defender 
 
 Run on the reference machine, packaged build, Windows Defender on, before every release. A box is ticked only when a saved result shows it.
 
-- [ ] (only the warm launch is in the table) Cold start under target, reported cold, warm and first after install
-- [ ] Quick capture under 300 ms to the cursor, reported for both approaches with and without the entrance animation (not measured yet: see "Measuring the two quick capture approaches")
-- [ ] (not measured in the packaged app) Key-to-screen in a 1 MB note under target with all animations on
-- [ ] (the quick set is incomplete and not run by the build) Every quick-set row passes against the stored baseline
-- [ ] (no slow-disk times) Rename, move and import within budget on the SSD, with the slow-disk times reported
-- [ ] (no saved result) Main process never blocked over 50 ms during the full set
-- [ ] (the app log shows 223 to 327 MB idle in the tray, over 200) Memory under target idle in the tray and with the 50,000-note vault open
-- [ ] (only simulated) The 8-hour run shows no steady memory growth
+- [ ] (warm measured, a miss; cold and first after install not measured) Cold start under target, reported cold, warm and first after install
+- [ ] Quick capture under 300 ms to the cursor, reported for both approaches with and without the entrance animation (both approaches pass, timed from the request reaching the app; the entrance not timed on its own)
+- [ ] (measured, a miss) Key-to-screen in a 1 MB note under target with all animations on
+- [ ] (run on installer builds; see the speed report for how much the folder move varies) Every quick-set row passes against the stored baseline
+- [ ] (rename and folder move are over; no slow-disk times) Rename, move and import within budget on the SSD, with the slow-disk times reported
+- [ ] (measured, a miss) Main process never blocked over 50 ms during the full set
+- [ ] (tray 313 to 694 MB as the app counts it, over 200) Memory under target idle in the tray and with the 50,000-note vault open
+- [ ] (not run) The 8-hour run shows no steady memory growth
 - [ ] (no saved result) No white flash in either theme on start
 - [x] Installer under 120 MB, size report attached
-- [ ] (no frame report) Dropped frames reported for every animation, reviewed with the slow-motion switch
+- [ ] (counted for five animations, not every one, and not reviewed) Dropped frames reported for every animation, reviewed with the slow-motion switch
 - [ ] (no saved result) Nothing animates and nothing runs while idle in the tray
 - [ ] (developer tools have open reports) Dependency vulnerability audit clean
-- [ ] (Playwright has no row) Every dependency added since the last release has a DEPENDENCIES.md entry
-- [ ] (most rows not measured) Every miss has a cause and a first fix, and no number was loosened without Krishna
+- [ ] (the type definition packages have no entry) Every dependency added since the last release has a DEPENDENCIES.md entry
+- [ ] (some causes are not traced) Every miss has a cause and a first fix, and no number was loosened without Krishna

@@ -8,6 +8,8 @@
 
 ---
 
+[2026-12-14] - Records: speed report and M1 to M5 reports from the 14 December numbers (reference machine, packaged build, warm, Defender on; 9 rows pass, 26 miss, 2 have no target), clean PC checklist, Windows 10 recorded as not tested, and plan ticks matched to what is proved. Architecturally: none
+
 [2026-12-14] - Speed: `npm run perf` drives the packaged app over its remote debugging port and times every row of PERFORMANCE.md; an installer build runs the quick set and fails at 20% worse than the stored numbers. The launch benchmark, which timed start to quit, is gone. Numbers: docs/reports/speed-report.md. Architecturally: a new measuring script outside the app, and the app's --benchmark-launch switch removed
 
 [2026-12-14] - Tests: the pinned-note test skips the temporary file of a save in progress, which made it fail now and then. Architecturally: none

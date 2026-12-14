@@ -109,13 +109,13 @@ Nothing that depends on a row is built until it is decided. Rows 15 to 17 are ne
 - [x] Security baseline in every window: context isolation on, Node off, sandbox on, a strict Content Security Policy, navigation and new windows denied, every permission request denied
 - [x] Preload bridge that exposes `window.wrriter` with the fixed request list from `shared/ipc` and nothing else. The router checks the sender and every argument. Pick own validators or zod
 - [x] `Result`, `AppError`, `toMessage`, `Clock`, `TestClock` and `IdGenerator` in `shared/`
-- [ ] (lint did not run with TypeScript 7) Lint and build checks from the first commit: no synchronous file call in the main process after startup, no floating promises, the layer import rules
+- [x] Lint and build checks from the first commit: no synchronous file call in the main process after startup, no floating promises, the layer import rules (`npm run check` runs `lint` and `checks:deps`; they run from 14 Dec 2026, not from the first commit)
 - [x] ADRs W01 to W05 and W07 to W10 written (ARCHITECTURE.md, Decision Records). W06, W11 and W12 follow the checks below
 
 ### Day-one checks (reported to Krishna before any feature is built)
 
 - [x] better-sqlite3 installs inside the packaged app on Windows and runs one query in the main process and one inside a worker, for each worker type being considered (utility process, worker thread). ADR-W11 records the choice
-- [ ] (the files were created before watching started) The vault generator makes the 50,000-note test vault. The file watcher survives 50,000 files created at once, with no freeze and no lost track, and the full rescan by modified time and size runs when Windows reports lost events. ADR-W12 records the library (chokidar, @parcel/watcher or `fs.watch`)
+- [x] The vault generator makes the 50,000-note test vault. The file watcher survives 50,000 files created at once, with no freeze and no lost track, and the full rescan by modified time and size runs when Windows reports lost events. ADR-W12 records the library (chokidar, @parcel/watcher or `fs.watch`) (tests/stress/burst.stress.ts)
 - [x] Both results reported to Krishna in plain words. If either fails, Antigravity stops and tells Krishna before choosing another approach
 - [ ] (not run on Windows 10 or a clean Windows 11: see audit B2) Window check on Windows 10 and 11, with a frameless window, three drawn buttons and the corners Windows draws: dragging, double-click to maximise, Win+arrow keys, drag to the edge to snap, resizing from every edge and corner, and the corners when maximised. The report says what happens to the snap layouts flyout and whether a workaround exists. Question 1 decides the fallback. ADR-W06 records the result
 
@@ -123,8 +123,8 @@ Nothing that depends on a row is built until it is decided. Rows 15 to 17 are ne
 
 - [x] Vault generator complete: 50,000 notes, some of 1 MB, one note with 200 headings, 5,000 notes that link to one note, nested folders
 - [x] Scripted benchmarks against the packaged app, and one command that runs them all and writes the results to a file in the repo
-- [ ] (the build does not run the benchmark) The quick set runs on every build and fails it at 20% worse than the stored baseline. The full set runs on the reference machine once per milestone
-- [x] Lag monitor in development builds: every main process block and every window long task over 50 ms, with where it came from
+- [ ] (the quick set runs on builds from 14 Dec; the full set was run once, not once per milestone) The quick set runs on every build and fails it at 20% worse than the stored baseline. The full set runs on the reference machine once per milestone
+- [ ] (it records how long a block lasted, not where it came from) Lag monitor in development builds: every main process block and every window long task over 50 ms, with where it came from
 - [x] Size report on every build
 - [x] First numbers recorded in PERFORMANCE.md (Measured Baselines), then the budget tuned once with Krishna. From then on a number changes only by Krishna's decision
 
@@ -143,7 +143,7 @@ Nothing that depends on a row is built until it is decided. Rows 15 to 17 are ne
 
 - [x] `VaultReader`
 - [x] `SafeWriter`: a dot-prefixed temp file beside the note, flush, rename over the note, line endings and byte order mark kept, a byte comparison so unchanged bytes are never written, the write remembered so the watcher ignores it, and a retry with the text kept when another app has the file locked
-- [ ] (no test ends the app mid-save) SafeWriter kill test: the process ended in the middle of saving a large note, 100 times, and no note is ever damaged. Plus a locked file, Windows line endings and a byte order mark
+- [x] SafeWriter kill test: the process ended in the middle of saving a large note, 100 times, and no note is ever damaged. Plus a locked file, Windows line endings and a byte order mark (tests/stress/kill-save.stress.ts: 100 kills with LF, 100 with CRLF and a byte order mark; locked file in tests/main/safe-writer.test.ts)
 - [x] Watcher adapter on the ADR-W12 library: events batched, Wrriter's own writes ignored for a moment, a full rescan on lost events
 - [x] `JobsStore`: one file per vault in the app data folder, saved the safe way, ticks in batches of about 100, room for encrypted entries in Version 2
 - [x] `JobRunner` in the main process (ADR-W11 amendment): one job at a time, about 4 to 8 files in parallel, each through `SafeWriter` with its flush
@@ -162,7 +162,7 @@ Nothing that depends on a row is built until it is decided. Rows 15 to 17 are ne
 
 - [x] Before the first window: read settings and create the window hidden, in the theme's background colour. Nothing else. The single-instance lock joins in M4
 - [x] The window is shown when its first frame is ready. The right theme is applied before the first frame with no fade, and there is no white flash
-- [x] First paint from saved state: pane widths and the first page of the note list. Open tabs join in M2
+- [ ] (the first page is saved and sent to the window, and never shown) First paint from saved state: pane widths and the first page of the note list. Open tabs join in M2
 - [x] After the first paint, when idle: start the watcher and bring the list up to date. The index worker joins in M3
 
 ### Vaults
@@ -196,13 +196,13 @@ Nothing that depends on a row is built until it is decided. Rows 15 to 17 are ne
 **Done when**
 
 - [x] The day-one checks and the window check were each reported to Krishna in plain words, and ADR-W06, W11 and W12 are written (Windows 10 not run)
-- [ ] (the build does not run the benchmark) The quick benchmark set runs on every build, and the first numbers are in PERFORMANCE.md
+- [x] The quick benchmark set runs on every build, and the first numbers are in PERFORMANCE.md (`bench:quick` on every build, the packaged-app quick set on installer builds; docs/reports/speed-report.md)
 - [x] The motion foundations and every build check existed before the first animated feature
 - [x] An existing folder of notes opens as a vault, and comparing every file before and after shows nothing changed except the new `.wrriter` folder
 - [x] A fresh install shows the two vault buttons
 - [x] Two vaults can be added and switched, and removing one leaves its folder untouched on disk
 - [x] Renaming a vault folder in File Explorer shows it as unavailable with Locate and Remove, with no crash and nothing deleted
-- [ ] (no test ends the app mid-save) The SafeWriter kill test passes 100 times
+- [x] The SafeWriter kill test passes 100 times (tests/stress/kill-save.stress.ts)
 - [x] Scrolling the 50,000-note test vault stays smooth, and expanding a folder in it feels instant
 - [x] A folder renamed in File Explorer updates in the tree while Wrriter is open
 - [x] Pinning a note does not change the note file
@@ -329,7 +329,7 @@ Nothing that depends on a row is built until it is decided. Rows 15 to 17 are ne
 - [x] Every Done when line of UI hand-off sections 4 to 8 passes, except the parts waiting on a decision
 - [x] The Weekly plan note matches the screenshots in light and dark on all five accents, except the parts waiting on a decision
 - [x] Twelve tabs open and close by mouse and keyboard, and the hidden-tab check is reported
-- [ ] (not measured in the packaged app) Key press to letter on screen in a 1 MB note is within budget with all animations on
+- [ ] (measured, over budget: docs/reports/speed-report.md) Key press to letter on screen in a 1 MB note is within budget with all animations on
 - [x] Each UI slice was shown beside the screenshots before the next one started
 - [ ] The M2 report is sent, and Krishna says go
 
@@ -385,7 +385,7 @@ Nothing that depends on a row is built until it is decided. Rows 15 to 17 are ne
 - [x] Note move job: the moved note's image paths and path-style links to it are rewritten. Triggered by Move to folder if decision 4 keeps it, and by dragging from M4
 - [x] Job progress such as `Updating links 120 of 3,400`: where it shows waits on open item 15
 - [x] Link updates, tag renames and folder moves have no cancel button
-- [ ] (the 100-run tests are simulated) Random-stop test, 100 times each: renaming a note with 5,000 links, moving a folder of 5,000 notes, renaming a tag used by 5,000 notes. After each restart every link is right and nothing else in any note changed. The job design is fixed before M3 counts as done
+- [ ] (real kills run 3 times at full size and 8 times at 200 files, not 100) Random-stop test, 100 times each: renaming a note with 5,000 links, moving a folder of 5,000 notes, renaming a tag used by 5,000 notes. After each restart every link is right and nothing else in any note changed. The job design is fixed before M3 counts as done
 - [x] A rename done outside Wrriter updates no links
 
 ### Search and switching
@@ -402,11 +402,11 @@ Nothing that depends on a row is built until it is decided. Rows 15 to 17 are ne
 
 - [x] Deleting the index file and restarting rebuilds it, and nothing is lost
 - [x] The window stays usable while the first index of 50,000 notes is built, and a second launch with nothing changed reads no notes again
-- [ ] (the benchmark searches 500 notes, not 50,000) First search results on 50,000 notes in under 200 ms, and quick switcher results in under 30 ms
+- [x] First search results on 50,000 notes in under 200 ms, and quick switcher results in under 30 ms (docs/reports/speed-report.md)
 - [x] The tag list opens instantly on 50,000 notes, a nested tag shows as a tree, and renaming a tag keeps every count right
 - [x] Setting a tag or status writes only that key, and a note with keys such as `aliases` keeps them untouched
 - [x] Renaming a note with 200 links to it updates all of them and nothing else in those notes
-- [ ] (the 100-run tests are simulated) All three random-stop tests pass 100 times
+- [ ] (real kills run 3 times at full size and 8 times at 200 files, not 100) All three random-stop tests pass 100 times
 - [x] Opening a note with 500 backlinks shows the count with no delay
 - [x] A vault of 50,000 notes receiving all its files from Syncthing at once stays usable and ends fully indexed
 - [ ] The M3 report is sent, and Krishna says go
@@ -421,12 +421,12 @@ Nothing that depends on a row is built until it is decided. Rows 15 to 17 are ne
 
 - [x] `SingleInstance`: the lock is taken first at startup. A second launch from the Start menu, a shortcut or login hands its request to the running copy and starts no second engine
 - [x] `Tray`: the icon and its menu (New quick note, Open Wrriter, Quit), and a click on the icon opens the main window. Keep running in the background is on by default, with no question on first launch
-- [x] Closing the main window to the tray destroys it. Only the main process, the tray, the hotkey and the quick capture window stay alive. Opening from the tray rebuilds it from saved state, with tabs and the first page of the list in under 500 ms
+- [ ] (the notes take about 2 s to appear, over 500 ms) Closing the main window to the tray destroys it. Only the main process, the tray, the hotkey and the quick capture window stay alive. Opening from the tray rebuilds it from saved state, with tabs and the first page of the list in under 500 ms
 - [x] With keep running in the background off, closing the last window quits Wrriter fully
 - [x] `LoginItem`: Start with Windows is off by default, starts Wrriter hidden, and is offered only while keep running in the background is on
 - [x] `Hotkey`: Ctrl+Alt+N by default, changeable without a restart, confirms it was registered, and says plainly when the combination is taken
 - [x] While idle in the tray nothing runs: no timers, no polling, no rendering, no animation
-- [ ] (shutdown-on memory not measured, no choice recorded) Index worker idle shutdown: memory saved measured against start time, and Krishna chooses
+- [ ] (memory and start time measured; Krishna has not chosen) Index worker idle shutdown: memory saved measured against start time, and Krishna chooses
 
 ### Quick capture and pop-out (not drawn in the mockup, shown to Krishna)
 
@@ -434,11 +434,11 @@ Nothing that depends on a row is built until it is decided. Rows 15 to 17 are ne
 - [x] The top strip holds the pin toggle, open in main window and close. Whether it hides until the cursor reaches it waits on open item 16
 - [x] Quick capture: a blank note with a live cursor, no file until something is typed, saved into `Inbox/` (made at the first capture, an existing one used as it is, made again if deleted), named `Quick note YYYY-MM-DD HH.mm` when the first line is empty. Escape closes. Every capture is a fresh note. One capture window at a time, and the hotkey brings it forward. Open in main window moves the note to a tab
 - [x] A capture goes to the last active vault, or to a fixed vault chosen in settings
-- [ ] (not measured) Two approaches built and measured, a hidden window kept ready and a window made on demand: hotkey to cursor with and without the 120 ms entrance, and idle memory with and without the index worker kept alive. Krishna picks
+- [ ] (measured from the request reaching the app, not from the hotkey; the entrance not timed on its own) Two approaches built and measured, a hidden window kept ready and a window made on demand: hotkey to cursor with and without the 120 ms entrance, and idle memory with and without the index worker kept alive. Krishna picks
 - [x] Entrance: a fade and a 6 px rise over 120 ms, the cursor live from the first frame, skipped if the first frame is late. Escape fades out at Fast, and the hotkey during that fade brings it back
 - [x] Pop-out from the note right-click menu, the tab right-click menu and the palette. Any number, one note each. The same note stays in step across windows through small changes. A pop-out survives closing the main window, does not reopen after a restart, and shows the same notice when its note is deleted or renamed outside Wrriter
 - [x] The Inbox tile shows the Inbox folder
-- [ ] (start time not measured) The Quick Note start flag: Wrriter starts showing only the small window. The installer makes the Start menu shortcut in M5. Its start time to a typing cursor is measured and reported, with no number promised
+- [x] The Quick Note start flag: Wrriter starts showing only the small window. The installer makes the Start menu shortcut in M5. Its start time to a typing cursor is measured and reported, with no number promised (docs/reports/speed-report.md)
 
 ### Attachments
 
@@ -472,7 +472,7 @@ Nothing that depends on a row is built until it is decided. Rows 15 to 17 are ne
 - [x] Ctrl+Alt+N opens quick capture while another app has focus, and opening and closing it without typing leaves no file
 - [x] A quick capture shows up in the Inbox of the last active vault, and a setting can fix one vault instead
 - [x] A quick capture window and two pop-outs are open at the same time, and typing in a pop-out updates the same note in the main window
-- [ ] (not measured, no choice recorded) The capture report lists both approaches, with and without the entrance, and Krishna has picked one
+- [ ] (both measured; Krishna has not picked one) The capture report lists both approaches, with and without the entrance, and Krishna has picked one
 - [x] Closing the main window to the tray leaves no main window running, and launching Wrriter twice never makes two processes
 - [x] Every Done when line in Features 5 for dragging, attachments and importing passes
 - [x] Importing 5,000 notes finishes in under 60 s, and cancelling stops quickly
@@ -497,24 +497,24 @@ Nothing that depends on a row is built until it is decided. Rows 15 to 17 are ne
 
 ### Measured and polished
 
-- [ ] (only six timings recorded) Speed report: the full set on the reference machine, packaged build, Windows Defender on, cold, warm and first after install, with the slow-disk run beside it. Every budget row shows pass or miss, each miss has its cause and a first fix, and no number was loosened without Krishna
-- [ ] (only simulated) The 8-hour memory run: opening notes, typing, searching, switching vaults, opening and closing windows. If undo history grows memory steadily, undo is capped and the number reported
-- [ ] (no frame report) Motion polish pass with Krishna: every animation reviewed with the slow-motion switch, dropped frames reported, any cut animation recorded
-- [ ] (not run offline) With the network cable unplugged, every feature except downloading from a website works
+- [ ] (cold start, first after install and slow disk not measured) Speed report: the full set on the reference machine, packaged build, Windows Defender on, cold, warm and first after install, with the slow-disk run beside it. Every budget row shows pass or miss, each miss has its cause and a first fix, and no number was loosened without Krishna
+- [ ] (not run yet) The 8-hour memory run: opening notes, typing, searching, switching vaults, opening and closing windows. If undo history grows memory steadily, undo is capped and the number reported
+- [ ] (frames counted; no review with Krishna) Motion polish pass with Krishna: every animation reviewed with the slow-motion switch, dropped frames reported, any cut animation recorded
+- [ ] (run with web requests blocked, not with the cable out) With the network cable unplugged, every feature except downloading from a website works
 - [x] A note with a script tag shows it as text and runs nothing
 - [x] The Electron security checklist checked against the Electron version in use
-- [ ] (npm audit reports problems in developer tools, no saved output) The dependency audit is clean, and every dependency has its DEPENDENCIES.md entry
-- [ ] (ticked without data) The PERFORMANCE.md pre-ship checklist is fully ticked
+- [ ] (developer tools have open advisories: docs/verification/audit-2026-12-14.md) The dependency audit is clean, and every dependency has its DEPENDENCIES.md entry
+- [ ] (several boxes are still open) The PERFORMANCE.md pre-ship checklist is fully ticked
 - [x] Release notes with highlights only, and no long dashes
 - [ ] (no tag) The Version 1 release tagged in git
 
 **Done when** (the Version 1 Done when list in the versions doc)
 
 - [x] The day-one checks of the search library and the file watcher, and the window check on Windows 10 and 11, were each reported to Krishna in plain words (Windows 10 not run)
-- [ ] (no written reports) Each of M1 to M5 ended with a report, and Krishna said go before the next one started
-- [ ] (pin shortcut, Archive and Select notes missing) Every Done when check of the Version 1 features in Features 1 to 9 and the UI hand-off passes
+- [ ] (reports written on 14 Dec, after the work; no go recorded) Each of M1 to M5 ended with a report, and Krishna said go before the next one started
+- [ ] (the saved first page of the note list is not shown) Every Done when check of the Version 1 features in Features 1 to 9 and the UI hand-off passes
 - [x] The round-trip check passes on every build
-- [ ] (most rows not measured) The speed report shows every budget row as pass or miss, each miss has its cause and a first fix, and no number was loosened without Krishna
+- [ ] (several misses have no traced cause) The speed report shows every budget row as pass or miss, each miss has its cause and a first fix, and no number was loosened without Krishna
 - [x] An existing folder of notes opens as a vault and nothing in it changes until a note is edited
 - [ ] (Windows 10 not run; clean Windows 11 not run yet) The installer works on a clean Windows 10 and a clean Windows 11 without administrator rights
 - [x] Krishna uses Wrriter as his only notes app

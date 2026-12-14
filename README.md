@@ -62,6 +62,10 @@ It opens folders of standard markdown files as vaults without proprietary lock-i
    npm run test:installer
    ```
 
+## Which Windows
+
+Version 1 is made and tested on Windows 11 (64-bit). **It has not been run on Windows 10.** The window there would have square corners (see `docs/decisions/ADR-W06-window-shell.md`).
+
 ## Windows SmartScreen Warning
 
 When running the installer on Windows, Windows SmartScreen may display a warning:

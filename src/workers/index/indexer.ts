@@ -45,6 +45,10 @@ export class Indexer {
   private isIndexingActive = false;
   private batchUpdateTimer: NodeJS.Timeout | null = null;
   private pendingBatchPaths = new Set<string>();
+  /** Set while nothing may be read, so that a folder can be renamed */
+  private hold: { readonly released: Promise<void>; readonly release: () => void } | null = null;
+  /** The groups of files open now */
+  private readonly openReads = new Set<Promise<unknown>>();
 
   constructor(
     vaultRoot: string,
@@ -88,6 +92,7 @@ export class Indexer {
 
       const scanDirectory = async (currentDir: string, relPrefix = ''): Promise<void> => {
         let entries: fs.Dirent[] = [];
+        await this.whileHeld();
         try {
           entries = await fs.promises.readdir(currentDir, { withFileTypes: true });
         } catch {
@@ -133,6 +138,7 @@ export class Indexer {
       let unchangedCount = 0;
 
       for (const relPath of allDiscovered) {
+        await this.whileHeld();
         try {
           const fullPath = path.join(this.vaultRoot, relPath);
           const stat = await fs.promises.stat(fullPath);
@@ -191,7 +197,7 @@ export class Indexer {
 
       for (let i = 0; i < filesToProcess.length; i += this.concurrency) {
         const slice = filesToProcess.slice(i, i + this.concurrency);
-        const parsedResults = await Promise.all(
+        const parsedResults = await this.readGroup(() => Promise.all(
           slice.map(async ({ relPath, stat }) => {
             try {
               const fullPath = path.join(this.vaultRoot, relPath);
@@ -222,7 +228,7 @@ export class Indexer {
               return null;
             }
           })
-        );
+        ));
 
         for (const item of parsedResults) {
           if (item) {
@@ -294,7 +300,7 @@ export class Indexer {
 
     for (let i = 0; i < relPaths.length; i += this.concurrency) {
       const slice = relPaths.slice(i, i + this.concurrency);
-      const parsedResults = await Promise.all(
+      const parsedResults = await this.readGroup(() => Promise.all(
         slice.map(async (relPath) => {
           const fullPath = path.join(this.vaultRoot, relPath);
           try {
@@ -329,7 +335,7 @@ export class Indexer {
             return null;
           }
         })
-      );
+      ));
 
       for (const item of parsedResults) {
         if (item) pendingItems.push(item);
@@ -344,6 +350,43 @@ export class Indexer {
     }
 
     flush();
+  }
+
+  /**
+   * Stops the reading of files and waits until those open now are closed. Windows refuses to rename a
+   * folder while a file inside it is open. A release that never comes is given up on after maxMs.
+   */
+  async holdReading(maxMs = 10_000): Promise<void> {
+    if (!this.hold) {
+      let done!: () => void;
+      const released = new Promise<void>((resolve) => { done = resolve; });
+      const timer = setTimeout(() => this.releaseReading(), maxMs);
+      this.hold = { released, release: () => { clearTimeout(timer); done(); } };
+    }
+    await Promise.allSettled([...this.openReads]);
+  }
+
+  releaseReading(): void {
+    const hold = this.hold;
+    this.hold = null;
+    hold?.release();
+  }
+
+  private async whileHeld(): Promise<void> {
+    while (this.hold) await this.hold.released;
+  }
+
+  /** Reads one group of files, counted as open until all of them are closed */
+  private async readGroup<T>(read: () => Promise<T>): Promise<T> {
+    // Looked at here and not through whileHeld: nothing may come between the look and the reading
+    while (this.hold) await this.hold.released;
+    const group = read();
+    this.openReads.add(group);
+    try {
+      return await group;
+    } finally {
+      this.openReads.delete(group);
+    }
   }
 
   /**
@@ -391,6 +434,7 @@ export class Indexer {
       for (const notePath of onDisk) {
         const before = indexed.get(notePath);
         if (before) {
+          await this.whileHeld();
           const stat = await fs.promises.stat(path.join(this.vaultRoot, notePath)).catch(() => null);
           if (stat && stat.mtimeMs === before.mtime_ms && stat.size === before.size) continue;
         }

@@ -209,6 +209,20 @@ export class IndexClient {
     return this.notifyIfDone(await this.sendRequest<void>('foldersChanged', { folders }));
   }
 
+  /**
+   * Runs an action while the worker reads no file: Windows refuses to rename a folder while a file
+   * inside it is open. A worker that is not running reads nothing, and is not started for this.
+   */
+  async whileNotReading<T>(action: () => Promise<T>): Promise<T> {
+    if (!this.transport && !this.opening) return action();
+    await this.sendRequest<void>('holdReading', {});
+    try {
+      return await action();
+    } finally {
+      void this.sendRequest<void>('releaseReading', {});
+    }
+  }
+
   /** Tells the listeners that the index changed, when the worker did what it was asked */
   private notifyIfDone(result: Result<void>): Result<void> {
     if (result.ok) this.notifyChanged();

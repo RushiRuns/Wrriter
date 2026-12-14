@@ -596,10 +596,18 @@ export class LinkService {
 
     // 2. One rename on disk, control back at once (M3)
     try {
-      await renameFolder(oldFullPath, newFullPath);
+      const rename = () => renameFolder(oldFullPath, newFullPath);
+      await (this.indexClient ? this.indexClient.whileNotReading(rename) : rename());
     } catch (error) {
       await this.jobService.dropJob(job.value);
-      return err({ kind: 'unexpected', message: (error as Error | undefined)?.message || 'Failed to rename folder' });
+      const code = (error as NodeJS.ErrnoException | undefined)?.code;
+      const inUse = code === 'EPERM' || code === 'EACCES' || code === 'EBUSY';
+      return err({
+        kind: 'unexpected',
+        message: inUse
+          ? `The folder "${path.basename(normOld)}" is in use, so it was not moved or renamed. Close the programs that have its files open, then try again.`
+          : (error as Error | undefined)?.message || 'Failed to rename folder'
+      });
     }
     await this.orderService.relocate(vaultRoot, { kind: 'folder', from: normOld, to: normNew });
     // The notes keep their files but not their paths, so the index drops the old and adds the new

@@ -37,6 +37,8 @@ export type IndexWorkerIncomingMessage =
   | { id: string; type: 'notesBatchChanged'; payload: { paths: string[] } }
   | { id: string; type: 'noteDeleted'; payload: { path: string } }
   | { id: string; type: 'foldersChanged'; payload: { folders: string[] } }
+  | { id: string; type: 'holdReading'; payload?: Record<string, never> }
+  | { id: string; type: 'releaseReading'; payload?: Record<string, never> }
   | { id: string; type: 'query.getNotes'; payload: IndexWorkerGetNotesPayload }
   | { id: string; type: 'query.getFolderCounts'; payload?: Record<string, never> }
   | { id: string; type: 'query.getTitleList'; payload?: Record<string, never> }
@@ -144,6 +146,18 @@ export class IndexWorkerCore {
             return;
           }
           this.indexer.deleteFiles([msg.payload.path]);
+          this.postMessage({ id, ok: true });
+          return;
+        }
+
+        case 'holdReading': {
+          await this.indexer?.holdReading();
+          this.postMessage({ id, ok: true });
+          return;
+        }
+
+        case 'releaseReading': {
+          this.indexer?.releaseReading();
           this.postMessage({ id, ok: true });
           return;
         }

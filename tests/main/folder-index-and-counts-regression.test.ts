@@ -165,7 +165,8 @@ describe('The index follows a folder that changes (bug 27)', () => {
     await write('Old/a.md');
     const index = {
       foldersChanged: vi.fn(async () => ok(undefined)),
-      notesBatchChanged: vi.fn(async () => ok(undefined))
+      notesBatchChanged: vi.fn(async () => ok(undefined)),
+      whileNotReading: <T>(action: () => Promise<T>) => action()
     };
     const jobs = new JobService(new JobsStore(path.join(root, 'appdata')));
     const links = new LinkService({ jobService: jobs, indexClient: index as any });

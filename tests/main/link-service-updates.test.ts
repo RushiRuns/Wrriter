@@ -23,6 +23,7 @@ class FakeIndex {
   noteChanged = vi.fn(async () => ok(undefined));
   noteDeleted = vi.fn(async () => ok(undefined));
   foldersChanged = vi.fn(async (_folders: string[]) => ok(undefined));
+  whileNotReading = <T>(action: () => Promise<T>) => action();
   constructor(
     private readonly backlinkSources: string[],
     private readonly titles: Array<{ path: string; title: string; mtime_ms: number }> = []

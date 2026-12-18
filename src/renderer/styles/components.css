@@ -848,6 +848,18 @@
   color: var(--tx2);
 }
 
+/* Words in a row can be picked with a double-click or a triple-click (see NoteRow); the rest of the
+   row stays unselectable so a press on it still opens or drags the note */
+.row .t1, .row .dt, .row .pv {
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.row ::selection {
+  background: var(--selbg);
+  color: var(--tx);
+}
+
 .row.sel .t1 {
   color: var(--pick-1);
 }

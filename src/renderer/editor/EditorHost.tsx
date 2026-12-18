@@ -33,6 +33,7 @@ import { AutolinkExtension } from './extensions/autolink';
 import { MarkdownShortcutsExtension } from './extensions/markdown-shortcuts';
 import { PasteHandlerExtension } from './extensions/paste-handler';
 import { CaretSyncExtension } from './extensions/caret-sync';
+import { WordSelectionExtension } from './extensions/word-selection';
 import { DropHandlerExtension } from './extensions/drop-handler';
 import { attachmentNotePath } from './quick-capture';
 import { createNoteDropTarget, type DropTargetHost } from './drop-target';
@@ -1286,6 +1287,7 @@ export const EditorHost: React.FC<EditorHostProps> = ({
         WebLinkMark,
         AutolinkExtension,
         CaretSyncExtension,
+        WordSelectionExtension,
         MarkdownShortcutsExtension,
         PlaceholderExtension,
         PasteHandlerExtension.configure({

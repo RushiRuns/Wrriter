@@ -3,6 +3,7 @@ import type { NoteListItem } from '../../shared/ipc/contracts';
 import { toMessage } from '../../shared/result';
 import { pictureSources } from '../editor/asset-vault';
 import { PinIcon } from './icons';
+import { extendByWords, offsetAtPoint, wordAt } from '../editor/word-select';
 
 export interface NoteRowProps {
   note: NoteListItem;
@@ -69,6 +70,67 @@ export function handleNoteDragStart(
   }
 }
 
+/** The line of text in a row (title, date or preview) that a point is on */
+function textLineAt(row: HTMLElement, x: number, y: number): HTMLElement | null {
+  for (const line of Array.from(row.querySelectorAll<HTMLElement>('.t1, .pv, .dt'))) {
+    const box = line.getBoundingClientRect();
+    if (x >= box.left && x <= box.right && y >= box.top && y <= box.bottom) return line;
+  }
+  return null;
+}
+
+/**
+ * Double-click on a word in a row picks the word, triple-click the whole line, and a double-click
+ * held while the pointer moves along the line grows the pick one word at a time. A plain press does
+ * what it always did: it opens the note, and it can start a drag.
+ */
+export function pickWordsInRow(event: React.MouseEvent<HTMLElement>): void {
+  if (event.button !== 0 || event.detail < 2 || event.shiftKey || event.ctrlKey || event.altKey || event.metaKey) return;
+  const line = textLineAt(event.currentTarget, event.clientX, event.clientY);
+  const textNode = line?.firstChild;
+  if (!line || !textNode || textNode.nodeType !== Node.TEXT_NODE) return;
+  const text = textNode as Text;
+  // The press is the pick: it must not also start a drag of the row or a pick of the browser's own
+  event.preventDefault();
+
+  const pick = (anchor: number, head: number) => {
+    window.getSelection()?.setBaseAndExtent(text, anchor, text, head);
+  };
+
+  if (event.detail >= 3) {
+    pick(0, text.length);
+    return;
+  }
+
+  const here = offsetAtPoint(line, event.clientX, event.clientY);
+  const word = here && here.node === text ? wordAt(text.data, here.offset) : null;
+  if (!word) return;
+  pick(word.from, word.to);
+
+  const box = line.getBoundingClientRect();
+  const onMove = (move: MouseEvent) => {
+    if (move.buttons === 0) {
+      stop();
+      return;
+    }
+    // Along the line only: above or below it is still on this line
+    const x = Math.min(Math.max(move.clientX, box.left), box.right - 1);
+    const y = Math.min(Math.max(move.clientY, box.top + 1), box.bottom - 1);
+    const hit = offsetAtPoint(line, x, y);
+    if (!hit || hit.node !== text) return;
+    const under = wordAt(text.data, hit.offset) ?? { from: hit.offset, to: hit.offset };
+    // Past the end of the text, the last word
+    const next = extendByWords(word, move.clientX >= box.right ? { from: text.length, to: text.length } : under);
+    pick(next.anchor, next.head);
+  };
+  const stop = () => {
+    document.removeEventListener('mousemove', onMove, true);
+    document.removeEventListener('mouseup', stop, true);
+  };
+  document.addEventListener('mousemove', onMove, true);
+  document.addEventListener('mouseup', stop, true);
+}
+
 export const NoteRow: React.FC<NoteRowProps> = ({
   note,
   isSelected,
@@ -126,6 +188,7 @@ export const NoteRow: React.FC<NoteRowProps> = ({
           }
         }
       }}
+      onMouseDown={pickWordsInRow}
       onClick={(e) => onSelect(e)}
       onAuxClick={(e) => {
         if (e.button === 1) {

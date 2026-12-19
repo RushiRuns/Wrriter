@@ -3315,6 +3315,16 @@
   text-decoration-color: var(--tx3);
 }
 
+/* The gap between two tasks is the task's own margin: the paragraph inside adds none */
+.task-content > .edp {
+  margin-bottom: var(--s-1);
+}
+
+.task-content > :last-child,
+.task-content .task:last-child {
+  margin-bottom: 0;
+}
+
 /* Wikilink auto-suggest popover */
 .wls-popover {
   min-width: 260px;

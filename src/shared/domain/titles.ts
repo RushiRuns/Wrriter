@@ -40,6 +40,20 @@ function isImageOnlyLine(line: string): boolean {
   return IMAGE_ONLY_LINE.test(line) ||/^!\[\[[^\]]+\]\]$/.test(line);
 }
 
+/** A task's bullet and box (`- [ ]`, `- [x]` or a custom state) at the start of a line */
+const TASK_MARKER = /^[-*+]\s+\[[^\]]\](?:\s+|$)/;
+
+/** A task's box left without its bullet, as older versions saved it in a preview */
+const LEFTOVER_TASK_BOX = /^\[[ xX/]\](?:\s+|$)/;
+
+/**
+ * A preview saved by an older version can still start with a task's box. The search index keeps
+ * previews until the note changes, so the list removes it when it draws the row.
+ */
+export function stripTaskBox(preview: string): string {
+  return preview.replace(LEFTOVER_TASK_BOX, '');
+}
+
 /** Lines the title and the preview both pass over */
 function isSkippedTitleLine(line: string): boolean {
   return !line || isSeparatorLine(line) || isImageOnlyLine(line) || /^#{1,6}\s*$/.test(line);
@@ -255,9 +269,10 @@ export function extractNotePreviewAndImage(markdown: string | undefined): NotePr
     const cleaned = line
       .replace(/^#{1,6}\s+/, '')
       .replace(/^>\s*/, '')
+      // Before the bullet rule, which would leave the task's box behind
+      .replace(TASK_MARKER, '')
       .replace(/^[-*+]\s+/, '')
       .replace(/^\d+\.\s+/, '')
-      .replace(/^-\s*\[[ xX]\]\s*/, '')
       .replace(IMAGES, '')
       .replace(/!\[\[[^\]]+\]\]/g, '')
       .replace(/<img[^>]*>/gi, '')

@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import type { NoteListItem } from '../../shared/ipc/contracts';
 import { toMessage } from '../../shared/result';
 import { pictureSources } from '../editor/asset-vault';
+import { stripTaskBox } from '../../shared/domain/titles';
 import { PinIcon } from './icons';
 import { extendByWords, offsetAtPoint, wordAt } from '../editor/word-select';
 
@@ -245,7 +246,7 @@ export const NoteRow: React.FC<NoteRowProps> = ({
         {/* Preview line */}
         {showPreviews && (
           <span className="pv">
-            {note.preview || 'No preview text'}
+            {stripTaskBox(note.preview) || 'No preview text'}
           </span>
         )}
       </div>

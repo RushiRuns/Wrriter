@@ -388,7 +388,8 @@ export const TaskItemNode = Node.create({
           'data-task-toggle': 'true'
         },
         [
-          'svg',
+          // The namespace is needed: without it the browser makes an unknown HTML element and no tick is drawn
+          'http://www.w3.org/2000/svg svg',
           {
             class: 'chk-tick-svg',
             viewBox: '0 0 24 24',
@@ -397,7 +398,8 @@ export const TaskItemNode = Node.create({
           ['polyline', { points: '20 6 9 17 4 12' }]
         ]
       ],
-      ['div', { class: 'task-content' }, 0]
+      // A finished task is not spell checked: red underlines over struck text are noise
+      ['div', { class: 'task-content', ...(isChecked && { spellcheck: 'false' }) }, 0]
     ];
   }
 });

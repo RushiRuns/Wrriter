@@ -141,6 +141,7 @@ flowchart TD
 | File / Folder | Purpose |
 |---|---|
 | [`src/renderer/windows/main/MainWindow.tsx`](file:///c:/Dev/Wrriter/src/renderer/windows/main/MainWindow.tsx) | The primary application container: 3-pane layout (sidebar, note list, editor), tabs, modals. |
+| [`src/renderer/windows/main/note-place.ts`](file:///c:/Dev/Wrriter/src/renderer/windows/main/note-place.ts) | Which tile and folder the sidebar shows for the note of a chosen tab. |
 | [`src/renderer/windows/main/index.tsx`](file:///c:/Dev/Wrriter/src/renderer/windows/main/index.tsx) | React DOM root mount point. |
 | [`src/renderer/windows/main/index.html`](file:///c:/Dev/Wrriter/src/renderer/windows/main/index.html) | HTML document for the main window. |
 | **`src/renderer/editor/`** | TipTap WYSIWYG Editor System |

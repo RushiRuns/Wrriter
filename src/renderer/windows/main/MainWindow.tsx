@@ -57,6 +57,7 @@ import { wikilinkTargetFor } from '../../../shared/domain/wikilinks';
 import type { Result } from '../../../shared/result';
 import { runVaultChange } from './vault-change';
 import { openFromCapture } from './open-from-capture';
+import { placeOfNote } from './note-place';
 import { setAssetVault } from '../../editor/asset-vault';
 import { EditorMenu } from '../../components/menu/EditorMenu';
 import { ContextMenu, type ContextMenuItem } from '../../components/menu/ContextMenu';
@@ -207,6 +208,9 @@ export const MainWindow: React.FC = () => {
   const [listLoaded, setListLoaded] = useState(false);
   const [totalVaultNotesCount, setTotalVaultNotesCount] = useState<number>(0);
   const [selectedNotePath, setSelectedNotePath] = useState<string | null>(null);
+  // The note whose row is to be scrolled into view, after its tab was chosen
+  const [revealPath, setRevealPath] = useState<string | null>(null);
+  const handleRevealed = useCallback(() => setRevealPath(null), []);
   // The tabs that were open when Wrriter last closed, given to the editor once at startup
   const [restoredTabs, setRestoredTabs] = useState<readonly RestoredTab[]>([]);
   const [noteTitle, setNoteTitle] = useState('Welcome to Wrriter');
@@ -1357,6 +1361,23 @@ export const MainWindow: React.FC = () => {
     window.addEventListener('wrriter:tag-clicked', onTagClicked);
     return () => window.removeEventListener('wrriter:tag-clicked', onTagClicked);
   }, []);
+
+  // Choosing a tab moves the folder pane and the note list to where its note is
+  const showNoteInPanes = async (notePath: string): Promise<void> => {
+    const place = placeOfNote(notePath, activeTile);
+    // A row asked for before is not wanted now
+    setRevealPath(null);
+    if (place.tile !== activeTile || place.folder !== selectedFolder) {
+      markListSwap();
+      setActiveTile(place.tile);
+      setSelectedFolder(place.folder);
+      setSelectedTag(null);
+      selectedTagRef.current = null;
+      // Waited for: the row is scrolled to in the new list, not in the one being replaced
+      await refreshNotes(place.folder, sortBy, null);
+    }
+    setRevealPath(notePath);
+  };
 
   const handleToggleBothPanes = useCallback(() => {
     if (sidebarOpen || listWidth > 0) {
@@ -2663,6 +2684,8 @@ export const MainWindow: React.FC = () => {
                     <VirtualList
                       items={pinnedNotes}
                       getKey={getNotePathKey}
+                      revealKey={revealPath}
+                      onRevealed={handleRevealed}
                       renderItem={(note) => (
                         <NoteRow
                           note={note}
@@ -2697,6 +2720,8 @@ export const MainWindow: React.FC = () => {
                 <VirtualList
                   items={unpinnedNotes}
                   getKey={getNotePathKey}
+                  revealKey={revealPath}
+                  onRevealed={handleRevealed}
                   renderItem={(note) => (
                     <NoteRow
                       note={note}
@@ -2962,10 +2987,13 @@ export const MainWindow: React.FC = () => {
           onSelectTab={(path) => {
             setSelectedNotePath(path);
             if (path) {
-              const matched = notes.find((n) => n.path === path);
+              // The tab's note may be in another folder than the one listed
+              const matched = notes.find((n) => n.path === path) ?? linkTargets.find((t) => t.path === path);
               if (matched) {
                 setNoteTitle(matched.title);
               }
+              selectedNotePathRef.current = path;
+              void showNoteInPanes(path);
             }
           }}
           onTabsUpdate={(tabsList, activePath) => {

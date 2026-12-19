@@ -59,7 +59,7 @@ Each of these exists exactly once. A second copy is a bug.
 | `IdGenerator`, `TestIdGenerator` | `shared/id-generator.ts` | Injected ID generator, sequential test generator | M1 | Built |
 | `Result`, `AppError`, `toMessage` | `shared/result.ts` | Typed results and plain error messages | M1 | Built |
 | `names` | `shared/domain/names.ts` | Windows-safe names, reserved names, 100-character cap, numbering on clash, case-only clash check | M1 | Built |
-| `titles` | `shared/domain/titles.ts` | Title from the first line, Untitled numbering, when a file follows its title | M2 | Built |
+| `titles` | `shared/domain/titles.ts` | Title from the first line, Untitled numbering, when a file follows its title, the list preview and `stripTaskBox` for previews saved with a task box | M2 | Built |
 | `frontmatter` | `shared/domain/frontmatter.ts` | Read and edit the owned keys, keep every other key, comment and the order | M2 / M3 | Built |
 | `wikilinks` | `shared/domain/wikilinks.ts` | Parse `[[...]]` forms, rewrite on rename keeping alias and heading | M3 | Built |
 | `links` | `shared/domain/links.ts` | Resolve a plain link: same folder first, then most recently modified | M3 | Built |
@@ -201,7 +201,7 @@ Record every query here as it is written.
 | `Tile`, `TileGrid` | Icon tiles, three to a row, tiles come from a list (`src/renderer/windows/main/MainWindow.tsx`) | M1 | Built |
 | `FolderTree`, `FolderRow` | Folder row with the icon that turns into the expand chevron on hover (`src/renderer/components/FolderTree.tsx`) | M1 | Built |
 | `NoteRow` | Note row: title, date, preview, thumbnail (`src/renderer/components/NoteRow.tsx`) | M1 | Built |
-| `VirtualList` | Virtualised, windowed list with FLIP glide (`src/renderer/components/VirtualList.tsx`) | M1 | Built |
+| `VirtualList` | Virtualised, windowed list with FLIP glide and `revealKey` to scroll a row into view (`src/renderer/components/VirtualList.tsx`) | M1 | Built |
 | `VaultButton`, `VaultMenu` | The vault button and its popup menu (`src/renderer/components/VaultMenu.tsx`) | M1 | Built |
 | `NotesPaneMenu` | The three-dot options menu of the notes pane (`src/renderer/components/NotesPaneMenu.tsx`) | M1 | Built |
 | `Menu`, `MenuItem` | The one menu look for every menu (`src/renderer/components/menu/`) | M2 | Built |

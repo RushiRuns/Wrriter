@@ -18,6 +18,10 @@ export interface VirtualListProps<T> {
    * for the rows on screen.
    */
   onVisibleRangeChange?: ((startIndex: number, endIndex: number) => void) | undefined;
+  /** The key of a row to scroll into view, for a row chosen from outside the list */
+  revealKey?: string | null | undefined;
+  /** Called once that row has been brought into view, so the request is made only once */
+  onRevealed?: (() => void) | undefined;
 }
 
 /**
@@ -72,6 +76,17 @@ export function computeVirtualWindow(
   return { isVirtual, startIndex, endIndex, offsetY };
 }
 
+/** Where to scroll so that a row is seen, in the middle of the view; null when it already is */
+export function revealScrollTop(
+  rowTop: number,
+  rowHeight: number,
+  scrollTop: number,
+  viewportHeight: number
+): number | null {
+  if (rowTop >= scrollTop && rowTop + rowHeight <= scrollTop + viewportHeight) return null;
+  return Math.max(0, rowTop - (viewportHeight - rowHeight) / 2);
+}
+
 /**
  * Helper to determine whether list items have actually reordered or changed membership,
  * warranting a FLIP glide animation. Pure selection changes, content edits, or title updates
@@ -95,7 +110,9 @@ export function VirtualList<T>({
   className = 'rows',
   style,
   enableGlideAnimation = true,
-  onVisibleRangeChange
+  onVisibleRangeChange,
+  revealKey,
+  onRevealed
 }: VirtualListProps<T>): React.ReactElement {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const rafIdRef = useRef<number | null>(null);
@@ -160,6 +177,21 @@ export function VirtualList<T>({
       }
     };
   }, []);
+
+  // Brings the asked-for row into view. The row may not be drawn yet, so its place is worked out
+  // from its index. Declared after the effect above, which is then listening for the scroll
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!revealKey || !el) return;
+    const index = items.findIndex((item, i) => getKey(item, i) === revealKey);
+    if (index < 0) return;
+    const scroller = getScrollParent(el) ?? el;
+    const listTop =
+      scroller === el ? 0 : el.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop;
+    const target = revealScrollTop(listTop + index * itemHeight, itemHeight, scroller.scrollTop, scroller.clientHeight);
+    if (target !== null) scroller.scrollTop = target;
+    onRevealed?.();
+  }, [revealKey, items, itemHeight, getKey, onRevealed]);
 
   // Handle scroll events with RAF (for direct container scroll in standalone mode)
   const handleScroll = useCallback(() => {

@@ -291,7 +291,8 @@ describe('Typing Touches and Motion System (Features 8, ADR-W09)', () => {
       expect(buttonSpec?.[1]?.class).toContain('chk on');
 
       const svgSpec = buttonSpec?.[2] as any[];
-      expect(svgSpec?.[0]).toBe('svg');
+      // With the namespace, or the browser draws no tick
+      expect(svgSpec?.[0]).toBe('http://www.w3.org/2000/svg svg');
       expect(svgSpec?.[1]?.class).toBe('chk-tick-svg');
 
       const polylineSpec = svgSpec?.[2] as any[];

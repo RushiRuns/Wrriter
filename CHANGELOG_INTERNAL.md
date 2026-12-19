@@ -8,6 +8,8 @@
 
 ---
 
+[2026-12-19] - Task list and tabs: a finished task now shows its tick (the SVG was made without its namespace), tasks sit 4 px apart as in the mockup, finished tasks are not spell checked, and the list preview no longer starts with [x]. Choosing a tab now moves the folder pane and the note list to the tab's note and scrolls to its row. Architecturally: none
+
 [2026-12-14] - Reports: start-up, tray and long-job rows measured again after the two fixes. npm run perf now asks for the folder move as soon as the rename ends, and fails when it finds no process to read memory from (one run had reported 0 MB as a pass). Stored gate numbers changed for two rows: start-up 2215 to 490 ms, folder move 42.7 to 51 s (now asked sooner)
 
 [2026-12-14] - Start-up: the first page of the note list, saved and never shown, is now drawn at once when the same folder, tag and order open. On 50,000 notes the first notes show in 0.49 s instead of 2.13 s (reference machine, packaged build, warm, Defender on). Architecturally: the first-paint file gains firstPageView, the list request saves the page instead of a background re-read, and saves of that file are queued

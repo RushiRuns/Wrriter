@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   extractTitleFromBody, noteTitle,
   extractNotePreviewAndImage,
+  stripTaskBox,
   isSeparatorLine
 } from '../../src/shared/domain/titles';
 import { lightIndexNote } from '../../src/shared/markdown/light-index';
@@ -77,5 +78,24 @@ describe('the name a note is shown under', () => {
   it('is the file name of a note that was renamed, or has no first line', () => {
     expect(noteTitle('Openings, sorted by experience', 'Career/Openings.md')).toBe('Openings');
     expect(noteTitle('', 'Untitled 2.md')).toBe('Untitled 2');
+  });
+});
+
+describe('the preview of a task list', () => {
+  it('shows the text of the task without its bullet or box', () => {
+    for (const box of ['[ ]', '[x]', '[X]', '[/]', '[-]']) {
+      expect(extractNotePreviewAndImage(`Title\n- ${box} buy tea`).preview).toBe('buy tea');
+    }
+    expect(extractNotePreviewAndImage('Title\n> * [x] quoted task').preview).toBe('quoted task');
+  });
+
+  it('keeps a link or a bracket that is not a task box', () => {
+    expect(extractNotePreviewAndImage('Title\n- [a](https://example.com) link').preview).toBe('a link');
+    expect(stripTaskBox('[1] A reference')).toBe('[1] A reference');
+  });
+
+  it('takes the box off a preview that an older version saved', () => {
+    expect(stripTaskBox('[x] infracloud systems')).toBe('infracloud systems');
+    expect(stripTaskBox('[ ]')).toBe('');
   });
 });

@@ -1,6 +1,6 @@
 import { Node, mergeAttributes } from '@tiptap/core';
 import type { Node as PMNode } from '@tiptap/pm/model';
-import type { EditorState } from '@tiptap/pm/state';
+import { NodeSelection, Plugin, PluginKey, TextSelection, type EditorState } from '@tiptap/pm/state';
 import type { EditorView, NodeView } from '@tiptap/pm/view';
 import { flipGlide } from '../../motion';
 import { vaultAssetPath } from '../../../shared/domain/attachments';
@@ -345,9 +345,70 @@ export function createImageNodeView(options: ImageNodeViewOptions): NodeView {
   };
 }
 
+/** The picture or attached file that is selected, if one is */
+function selectedPicture(state: EditorState): NodeSelection | null {
+  const { selection } = state;
+  return selection instanceof NodeSelection && ['image', 'fileChip'].includes(selection.node.type.name)
+    ? selection
+    : null;
+}
+
+/** Moves the caret to an empty line at `pos`, making the line if there is none there */
+function caretOnEmptyLine(view: EditorView, pos: number): void {
+  const { state } = view;
+  const next = state.doc.resolve(pos).nodeAfter;
+  let tr = state.tr;
+  if (next?.type.name !== 'paragraph' || next.content.size > 0) {
+    tr = tr.insert(pos, state.schema.nodes['paragraph']!.create());
+  }
+  view.dispatch(tr.setSelection(TextSelection.create(tr.doc, pos + 1)).scrollIntoView());
+}
+
+/**
+ * A selected picture or attached file is not written over: what is typed goes on a line under it.
+ * Above one at the top of a note there is nothing to click, so an arrow up or left makes a line there.
+ */
+function pictureKeys(): Plugin {
+  const writeBelow = (view: EditorView): void => {
+    const picture = selectedPicture(view.state);
+    if (picture) caretOnEmptyLine(view, picture.to);
+  };
+  return new Plugin({
+    key: new PluginKey('pictureKeys'),
+    props: {
+      // A click on the picture that is already selected (as one at the top of a note is when it opens)
+      // changes nothing for the editor, so the browser's own caret would win: the selection is put back
+      handleClickOn(view, _pos, _node, nodePos, _event, direct) {
+        if (!direct || selectedPicture(view.state)?.from !== nodePos) return false;
+        view.focus();
+        return true;
+      },
+      handleKeyDown(view, event) {
+        if (event.key !== 'ArrowUp' && event.key !== 'ArrowLeft') return false;
+        if (event.shiftKey || event.ctrlKey || event.altKey || event.metaKey) return false;
+        if (selectedPicture(view.state)?.from !== 0) return false;
+        caretOnEmptyLine(view, 0);
+        return true;
+      },
+      // The caret moves first and the key is left alone, so it is typed on the new line as usual
+      handleKeyPress(view, event) {
+        if (event.charCode && event.charCode !== 13) writeBelow(view);
+        return false;
+      },
+      // Writing with an input method starts without a key press
+      handleDOMEvents: {
+        compositionstart(view) {
+          writeBelow(view);
+          return false;
+        }
+      }
+    }
+  });
+}
+
 export const ImageNode = Node.create({
   name: 'image',
-  group: 'block',
+  group: 'block cellBlock',
   atom: true,
   selectable: true,
   draggable: true,
@@ -425,6 +486,10 @@ export const ImageNode = Node.create({
         }
       }
     ];
+  },
+
+  addProseMirrorPlugins() {
+    return [pictureKeys()];
   },
 
   addNodeView() {

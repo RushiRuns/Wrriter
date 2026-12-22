@@ -1,6 +1,7 @@
 import { type Node as PMNode, type Mark, type Schema, Slice, Fragment } from '@tiptap/pm/model';
 import { ReplaceStep, Transform } from '@tiptap/pm/transform';
 import { findPassThroughSpans } from '../../shared/markdown/pass-through';
+import { isPullQuoteType } from './extensions/callout';
 
 export interface FindOptions {
   readonly matchCase: boolean;
@@ -13,6 +14,8 @@ export interface FindMatch {
   readonly text: string;
   readonly isProtected: boolean;
   readonly marks?: readonly Mark[] | undefined;
+  /** In a callout's title, which is not text of the note: `from` is where the callout starts */
+  readonly inCalloutTitle?: boolean | undefined;
 }
 
 export interface FindResult {
@@ -168,6 +171,14 @@ export function findMatchesInDoc(
 
   // Traverse block textblocks to accurately compute protected spans relative to the block
   doc.descendants((node, pos) => {
+    // A callout's title is shown above its text. It is found but, like a link, not replaced.
+    if (node.type.name === 'callout' && !isPullQuoteType(String(node.attrs['type'] ?? ''))) {
+      for (const found of String(node.attrs['title'] ?? '').matchAll(regex)) {
+        matches.push({ from: pos, to: pos + 1, text: found[0], isProtected: true, inCalloutTitle: true });
+        skippedMatches++;
+      }
+      return true;
+    }
     if (!node.isTextblock) return true;
 
     const blockText = node.textContent;
@@ -290,6 +301,20 @@ export function findMatchesInDoc(
     totalMatches: matches.length,
     skippedMatches
   };
+}
+
+/** The first match at or after a place in the note; the first of all when there is none after it */
+export function matchIndexAt(matches: readonly FindMatch[], pos: number): number {
+  return Math.max(0, matches.findIndex((m) => m.from >= pos));
+}
+
+/** The next match after `index`, going round, that can be replaced; -1 when there is none */
+export function nextReplaceable(matches: readonly FindMatch[], index: number): number {
+  for (let step = 1; step < matches.length; step++) {
+    const next = (index + step) % matches.length;
+    if (!matches[next]!.isProtected) return next;
+  }
+  return -1;
 }
 
 /**

@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
+import { linkAddress } from '../../src/renderer/editor/link-edit';
 
 describe('External Web Link Opening in Default Browser', () => {
   it('ensures window-factory delegates http/https links to shell.openExternal in setWindowOpenHandler', () => {
@@ -20,9 +21,11 @@ describe('External Web Link Opening in Default Browser', () => {
   });
 
   it('normalizes web URLs without protocol to https:// in link creation and click handling', () => {
+    // Ctrl+K and the floating toolbar both write links through this one function
+    expect(linkAddress('example.com')).toBe('https://example.com');
+    expect(linkAddress('http://example.com')).toBe('http://example.com');
     const toolbarPath = path.resolve(__dirname, '../../src/renderer/components/FloatingToolbar.tsx');
-    const toolbarContent = fs.readFileSync(toolbarPath, 'utf-8');
-    expect(toolbarContent).toContain('https://');
+    expect(fs.readFileSync(toolbarPath, 'utf-8')).toContain('linkChange(');
 
     const editorHostPath = path.resolve(__dirname, '../../src/renderer/editor/EditorHost.tsx');
     const editorHostContent = fs.readFileSync(editorHostPath, 'utf-8');

@@ -42,10 +42,14 @@ export const DocNode = Node.create({
 
 export const ParagraphNode = Node.create({
   name: 'paragraph',
-  group: 'block',
+  // cellBlock: what a table cell can hold (text, pictures and files; a markdown cell holds no more)
+  group: 'block cellBlock',
   content: 'inline*',
+  // A new line in a paragraph is a line break (Shift+Enter). Without this the editor turns it into a
+  // space when it reads back what was typed, and when its own text is copied and pasted.
+  whitespace: 'pre',
   parseHTML() {
-    return [{ tag: 'p' }];
+    return [{ tag: 'p.edp', preserveWhitespace: 'full' }, { tag: 'p' }];
   },
   renderHTML({ HTMLAttributes }) {
     return ['p', mergeAttributes(HTMLAttributes, { class: 'edp' }), 0];

@@ -25,7 +25,7 @@ export function fileChipAttrsFor(saved: { fileName: string; relativePath: string
 
 export const FileChipNode = Node.create({
   name: 'fileChip',
-  group: 'block',
+  group: 'block cellBlock',
   selectable: true,
   draggable: true,
   inline: false,

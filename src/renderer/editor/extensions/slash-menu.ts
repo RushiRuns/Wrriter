@@ -6,6 +6,7 @@ import type { EditorView } from '@tiptap/pm/view';
 import {
   SLASH_MENU_ITEMS,
   filterSlashItems,
+  slashItemsAt,
   type FilterResult
 } from './slash-menu-items';
 
@@ -56,6 +57,22 @@ export function shouldFlipAbove(input: {
   const roomBelow = input.viewportHeight - input.caretBottom;
   const roomAbove = input.caretTop;
   return roomBelow < input.menuHeight + MENU_GAP && roomAbove > roomBelow;
+}
+
+/** Where the menu goes: at the caret line, above it when it does not fit below */
+export function slashMenuCoords(
+  view: Pick<EditorView, 'state' | 'coordsAtPos'>,
+  filterResult: FilterResult,
+  viewportHeight: number
+): NonNullable<SlashMenuState['coords']> {
+  const { top, bottom, left } = view.coordsAtPos(view.state.selection.$from.pos);
+  const flipAbove = shouldFlipAbove({
+    caretTop: top,
+    caretBottom: bottom,
+    viewportHeight,
+    menuHeight: estimateSlashMenuHeight(filterResult.items.length, filterResult.activeGroups.length)
+  });
+  return { top, bottom, left, flipAbove };
 }
 
 /** Moves the selection to an item (used when the mouse moves over it). A no-op for the same or a missing item. */
@@ -178,7 +195,7 @@ export const SlashMenuExtension = Extension.create<SlashMenuOptions>({
               if (movedAway || command.linePos !== tr.mapping.map(prevState.linePos, -1)) return closedState();
             }
 
-            const filterResult = filterSlashItems(SLASH_MENU_ITEMS, command.query);
+            const filterResult = filterSlashItems(slashItemsAt(tr.selection.$from), command.query);
             const itemsCount = filterResult.items.length;
             // Nothing matches and the user is writing on: it was not a command
             if (itemsCount === 0 && /\s/.test(command.query)) return closedState();
@@ -253,43 +270,40 @@ export const SlashMenuExtension = Extension.create<SlashMenuOptions>({
           }
         },
 
-        view() {
+        view(editorView) {
+          const show = (view: EditorView) => {
+            const state = slashMenuPluginKey.getState(view.state);
+            if (!state || !state.isOpen) {
+              options.onStateChange?.(null);
+              return;
+            }
+
+            // Calculate DOM coordinates for positioning
+            try {
+              options.onStateChange?.({
+                ...state,
+                coords: slashMenuCoords(view, state.filterResult, window.innerHeight)
+              });
+            } catch {
+              options.onStateChange?.(state);
+            }
+          };
+
+          // The menu is placed in the window, so it is moved with the caret when the note scrolls.
+          // Scrolling does not bubble: it is heard on the way down.
+          const follow = (event: Event) => {
+            // Its own list scrolling moves nothing
+            if ((event.target as Element | null)?.closest?.('.sm')) return;
+            if (slashMenuPluginKey.getState(editorView.state)?.isOpen) show(editorView);
+          };
+          window.addEventListener('scroll', follow, true);
+          window.addEventListener('resize', follow);
+
           return {
-            update(view) {
-              const state = slashMenuPluginKey.getState(view.state);
-              if (!state || !state.isOpen) {
-                options.onStateChange?.(null);
-                return;
-              }
-
-              // Calculate DOM coordinates for positioning
-              try {
-                const pos = view.state.selection.$from.pos;
-                const coords = view.coordsAtPos(pos);
-                const flipAbove = shouldFlipAbove({
-                  caretTop: coords.top,
-                  caretBottom: coords.bottom,
-                  viewportHeight: window.innerHeight,
-                  menuHeight: estimateSlashMenuHeight(
-                    state.filterResult.items.length,
-                    state.filterResult.activeGroups.length
-                  )
-                });
-
-                const updatedCoords = {
-                  top: coords.top,
-                  bottom: coords.bottom,
-                  left: coords.left,
-                  flipAbove
-                };
-
-                options.onStateChange?.({
-                  ...state,
-                  coords: updatedCoords
-                });
-              } catch {
-                options.onStateChange?.(state);
-              }
+            update: show,
+            destroy() {
+              window.removeEventListener('scroll', follow, true);
+              window.removeEventListener('resize', follow);
             }
           };
         }

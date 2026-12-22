@@ -1,4 +1,5 @@
 import type { Editor } from '@tiptap/core';
+import type { ResolvedPos } from '@tiptap/pm/model';
 import { encodeAttachmentPath } from '../../../shared/domain/attachments';
 
 export interface SlashMenuItem {
@@ -92,7 +93,11 @@ export const SLASH_MENU_ITEMS: readonly SlashMenuItem[] = [
     iconName: 'SlashQuoteIcon',
     paletteCommand: 'wrriter:insert-quote',
     action: (editor) => {
-      editor.chain().focus().toggleBlockquote().run();
+      const chain = editor.chain().focus();
+      // The first line of a list point has to stay a plain line, so the point leaves its list, as it
+      // does for Heading
+      if (!editor.can().toggleBlockquote()) chain.clearNodes();
+      chain.toggleBlockquote().run();
     }
   },
 
@@ -261,6 +266,21 @@ export const SLASH_MENU_ITEMS: readonly SlashMenuItem[] = [
   }
 ];
 
+/**
+ * A table cell is one line of the note's file and holds text and pictures only. The other items
+ * cannot work there, so they are not offered.
+ */
+const CELL_ITEMS: readonly SlashMenuItem[] = SLASH_MENU_ITEMS.filter((item) => item.id === 'image');
+
+/** The items that can work at a place in the note */
+export function slashItemsAt($pos: ResolvedPos): readonly SlashMenuItem[] {
+  for (let depth = $pos.depth; depth > 0; depth--) {
+    const name = $pos.node(depth).type.name;
+    if (name === 'tableCell' || name === 'tableHeader') return CELL_ITEMS;
+  }
+  return SLASH_MENU_ITEMS;
+}
+
 export interface FilterResult {
   readonly items: readonly SlashMenuItem[];
   readonly activeGroups: readonly ('Text' | 'Lists' | 'Blocks' | 'Media')[];
@@ -279,11 +299,10 @@ export function filterSlashItems(
   const cleanQuery = query.trim().toLowerCase();
 
   if (!cleanQuery) {
-    const groups: ('Text' | 'Lists' | 'Blocks' | 'Media')[] = ['Text', 'Lists', 'Blocks', 'Media'];
     return {
       items,
-      activeGroups: groups,
-      hasMatches: true
+      activeGroups: Array.from(new Set(items.map((i) => i.group))),
+      hasMatches: items.length > 0
     };
   }
 

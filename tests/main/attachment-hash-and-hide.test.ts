@@ -40,7 +40,7 @@ describe('Saving an attachment', () => {
       const res = await service.saveAttachment(vault, 'Note.md', 'copy.png', bytes);
 
       expect(res.ok).toBe(true);
-      if (res.ok) expect(res.value.fileName).toBe('first.png');
+      if (res.ok) expect(res.value.relativePath).toBe('attachments/first.png');
       const readStored = readFile.mock.calls.filter((c) => String(c[0]).includes('attachments'));
       expect(readStored).toEqual([]);
     });
@@ -67,7 +67,7 @@ describe('Saving an attachment', () => {
 
       const res = await service.saveAttachment(vault, 'Note.md', 'new.png', Buffer.from('3333'));
 
-      expect(res.ok && res.value.fileName).toBe('c.png');
+      expect(res.ok && res.value.relativePath).toBe('attachments/c.png');
     });
   });
 

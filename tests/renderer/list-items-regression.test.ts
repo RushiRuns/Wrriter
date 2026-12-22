@@ -176,7 +176,8 @@ describe('List Items with Complex Content Serialization Regression', () => {
     const serialized = tipTapDocToMarkdown(doc);
 
     expect(serialized).toBe(
-      '1. Step 1: First line\n' +
+      // The backslash marks the line break, or the two lines are read back as one
+      '1. Step 1: First line\\\n' +
         // Indented to the content of "1. ", so other markdown readers keep it in the item
         '   Step 1: Second line\n' +
         '   1. Substep A\n' +

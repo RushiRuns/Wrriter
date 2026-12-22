@@ -674,16 +674,15 @@ export function markdownToTipTapDoc(source: string, keepEmptyLines = true): TipT
       const quoteText = rawLines
         .map((l) => l.replace(/^[ ]{0,3}>[ \t]?/, ''))
         .join('\n')
-        .trim();
+        .replace(/^(?:[ \t]*\n)+/, '')
+        .trimEnd();
 
-      const paragraphs = quoteText ? quoteText.split(/\n\s*\n/) : [''];
-
+      // Read as blocks, as a callout's body is: lists, pictures and code in a quote stay what they are
       content.push({
         type: 'blockquote',
-        content: paragraphs.map((p) => ({
-          type: 'paragraph',
-          content: parseInlineMarkdown(p)
-        }))
+        content: quoteText
+          ? markdownToTipTapDoc(`\n${quoteText}`, false).content
+          : [{ type: 'paragraph', content: [] }]
       });
       continue;
     }
@@ -712,12 +711,7 @@ export function markdownToTipTapDoc(source: string, keepEmptyLines = true): TipT
         const headerNodes: TipTapNodeJSON[] = headerCells.map((cellText, idx) => ({
           type: 'tableHeader',
           attrs: { align: alignments[idx] ?? null },
-          content: [
-            {
-              type: 'paragraph',
-              content: parseTableCell(cellText)
-            }
-          ]
+          content: parseTableCell(cellText)
         }));
 
         const rowNodes: TipTapNodeJSON[] = [
@@ -733,12 +727,7 @@ export function markdownToTipTapDoc(source: string, keepEmptyLines = true): TipT
           const cellNodes: TipTapNodeJSON[] = cells.map((cellText, idx) => ({
             type: 'tableCell',
             attrs: { align: alignments[idx] ?? null },
-            content: [
-              {
-                type: 'paragraph',
-                content: parseTableCell(cellText)
-              }
-            ]
+            content: parseTableCell(cellText)
           }));
           rowNodes.push({
             type: 'tableRow',
@@ -1014,6 +1003,9 @@ function readList(lines: readonly string[], from: number, out: TipTapNodeJSON[])
   return i;
 }
 
+/** An odd number of backslashes at the end: the last one marks a line break, the rest are text */
+const ENDS_IN_BREAK = /(?<!\\)(?:\\\\)*\\$/;
+
 function readListItem(marker: ListMarker, body: readonly string[]): TipTapNodeJSON {
   let lines = [...body];
   while (lines.length > 0 && isBlank(lines[lines.length - 1]!)) lines.pop();
@@ -1034,7 +1026,11 @@ function readListItem(marker: ListMarker, body: readonly string[]): TipTapNodeJS
     ) {
       k++;
     }
-    text = [text, ...lines.slice(0, k).map((l) => l.trim())].filter(Boolean).join(' ');
+    // A line ending in a backslash is a line break (Shift+Enter); any other wrap is a space
+    text = [text, ...lines.slice(0, k).map((l) => l.trim())]
+      .filter(Boolean)
+      .reduce((all, line) => (ENDS_IN_BREAK.test(all) ? `${all.slice(0, -1)}\n${line}` : `${all} ${line}`), '')
+      .trimStart();
     lines = lines.slice(k);
   }
 
@@ -1060,13 +1056,38 @@ function splitTableRow(line: string): string[] {
   return out.length > 0 ? out : [''];
 }
 
-/** The text of a cell as the editor holds it: <br> (outside code) is a line break */
+/**
+ * The blocks of a cell as the editor holds it. <br> (outside code) is a line break, and a picture or
+ * file on a line of its own is a picture or file, not the text of its link.
+ */
 function parseTableCell(text: string): TipTapNodeJSON[] {
   const withBreaks = text
     .split(/(`[^`]*`)/)
     .map((part, i) => (i % 2 === 1 ? part : part.replace(/<br\s*\/?>/gi, '\n')))
     .join('');
-  return parseInlineMarkdown(withBreaks);
+
+  const blocks: TipTapNodeJSON[] = [];
+  let lines: string[] = [];
+  const endText = () => {
+    if (lines.length > 0) blocks.push({ type: 'paragraph', content: parseInlineMarkdown(lines.join('\n')) });
+    lines = [];
+  };
+  for (const line of withBreaks.split('\n')) {
+    const alone = /^!?\[.*\](\(.*\)|\])$/.test(line.trim())
+      ? markdownToTipTapDoc(`\n${line.trim()}`, false).content
+      : [];
+    const [only] = alone;
+    if (alone.length === 1 && (only!.type === 'image' || only!.type === 'fileChip')) {
+      endText();
+      blocks.push(only!);
+    } else {
+      lines.push(line);
+    }
+  }
+  endText();
+  // A cell begins with a line of text, empty or not
+  if (blocks[0]?.type !== 'paragraph') blocks.unshift({ type: 'paragraph', content: [] });
+  return blocks;
 }
 
 /** A heading is one line */
@@ -1424,7 +1445,10 @@ function serializeListItem(item: TipTapNodeJSON, prefix: string): string {
   }
 
   const [head, ...rest] = parts;
-  const headLines = serializeBlockNode(head!).split('\n');
+  let headText = serializeBlockNode(head!);
+  // Wrapped lines of a point are read as one line, so its line breaks are marked
+  if (head!.type === 'paragraph') headText = headText.replace(/\n/g, '\\\n');
+  const headLines = headText.split('\n');
   const resultLines: string[] = [`${prefix}${headLines[0] ?? ''}`];
   for (const line of headLines.slice(1)) resultLines.push(line ? `${pad}${line}` : '');
 

@@ -1,5 +1,5 @@
 import { Extension } from '@tiptap/core';
-import { Plugin, PluginKey } from '@tiptap/pm/state';
+import { NodeSelection, Plugin, PluginKey } from '@tiptap/pm/state';
 import type { EditorView } from '@tiptap/pm/view';
 
 export interface FloatingToolbarState {
@@ -96,7 +96,10 @@ export const FloatingToolbarExtension = Extension.create<FloatingToolbarOptions>
             }
 
             const { selection } = tr;
-            if (selection.empty) {
+            // A picture or attached file holds no text, so there is nothing for the buttons to change
+            const pickedBlock =
+              selection instanceof NodeSelection && ['image', 'fileChip'].includes(selection.node.type.name);
+            if (selection.empty || pickedBlock) {
               return {
                 ...prevState,
                 isVisible: false,
@@ -173,19 +176,23 @@ export const FloatingToolbarExtension = Extension.create<FloatingToolbarOptions>
         },
 
         view() {
-          // Where the toolbar was placed when the selection appeared. The toolbar never follows the
-          // selection after that (UI hand-off section 8), so it stays here until the selection clears.
+          // Where the toolbar was placed when the selection appeared. It never follows the
+          // selection after that (UI hand-off section 8).
           let anchored: { top: number; left: number } | null = null;
-
+          let range: { from: number; to: number } | null = null;
           return {
             update(view) {
               const state = floatingToolbarPluginKey.getState(view.state);
               if (!state || !state.isVisible || view.state.selection.empty) {
                 anchored = null;
+                range = null;
                 options.onStateChange?.(null);
                 return;
               }
-
+              // A selection that shares nothing with the last one is a new one, placed afresh
+              const { from, to } = view.state.selection;
+              if (range && (to < range.from || from > range.to)) anchored = null;
+              range = { from, to };
               if (!anchored) {
                 try {
                   anchored = placeToolbar(view);

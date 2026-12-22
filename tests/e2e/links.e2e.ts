@@ -57,7 +57,9 @@ test('4: a [[Folder/Note]] link makes the note in the folder and never resets it
   await page.keyboard.type('typed in the plan');
   await expect.poll(() => saved('Work/Plan.md')).toContain('typed in the plan');
 
-  await openRow(page, 'Home.md');
+  // The note list has followed the link into Work, so Home.md is not in it: go Back
+  await page.keyboard.press('Alt+ArrowLeft');
+  await expect(editor(page).locator('h1')).toHaveText('Home');
   await page.waitForTimeout(600);
   await link(page, 'Plan').click();
 
@@ -65,6 +67,30 @@ test('4: a [[Folder/Note]] link makes the note in the folder and never resets it
   expect(saved('Work/Plan.md')).toContain('typed in the plan');
   expect(filesIn('.')).toEqual(['Home.md']);
   expect(filesIn('Work')).toEqual(['Plan.md']);
+});
+
+test('an email link opens the mail app and makes no note', async () => {
+  const page = await start(
+    { 'Home.md': '# Home\n\n[Write to me](mailto:someone@example.com?subject=Hi&attach=C:/secret.txt)\n' },
+    'Home.md'
+  );
+  // Stands in for Windows, so no mail program is started
+  const standsIn = await t.app.evaluate(({ shell }) => {
+    const opened: string[] = [];
+    (globalThis as any).opened = opened;
+    const standIn = async (url: string) => void opened.push(url);
+    shell.openExternal = standIn;
+    return shell.openExternal === standIn;
+  });
+  // Without this the click below would start the real one
+  expect(standsIn).toBe(true);
+
+  await editor(page).getByText('Write to me').click();
+
+  await expect
+    .poll(() => t.app.evaluate(() => (globalThis as any).opened))
+    .toEqual(['mailto:someone@example.com?subject=Hi']);
+  expect(filesIn('.')).toEqual(['Home.md']);
 });
 
 test('26: a backlink from a note in a folder opens that note and makes nothing', async () => {

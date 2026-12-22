@@ -18,6 +18,7 @@ export interface WindowFactoryOptions {
 
 import { applyEnglishSpellChecker } from '../platform/spellcheck';
 import { APP_CONTENT_SECURITY_POLICY, appUrlForHtml } from '../platform/app-protocol';
+import { externalUrlFor } from '../platform/external-url';
 
 let sessionSecurityConfigured = false;
 
@@ -57,6 +58,12 @@ export function configureSessionSecurity(): void {
   });
 }
 
+/** The one place that hands an address to Windows */
+function openOutside(url: string): void {
+  const outside = externalUrlFor(url);
+  if (outside) void shell.openExternal(outside);
+}
+
 /**
  * Creates an Electron window adhering strictly to the security baseline defined in ARCHITECTURE.md:
  * - Context isolation on
@@ -93,28 +100,14 @@ export function createSecureWindow(options: WindowFactoryOptions): BrowserWindow
 
   const window = new BrowserWindow(windowOptions);
 
-  // Deny new in-app windows and navigation; delegate external http(s) links to default browser
+  // Deny new in-app windows and navigation; web links go to the browser, email links to the mail app
   window.webContents.setWindowOpenHandler((details) => {
-    try {
-      const parsed = new URL(details.url);
-      if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
-        void shell.openExternal(details.url);
-      }
-    } catch {
-      // Ignore invalid URL
-    }
+    openOutside(details.url);
     return { action: 'deny' };
   });
   window.webContents.on('will-navigate', (event, navigationUrl) => {
     event.preventDefault();
-    try {
-      const parsed = new URL(navigationUrl);
-      if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
-        void shell.openExternal(navigationUrl);
-      }
-    } catch {
-      // Ignore invalid URL
-    }
+    openOutside(navigationUrl);
   });
   window.webContents.on('will-redirect', (event) => {
     event.preventDefault();

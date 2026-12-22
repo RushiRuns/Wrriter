@@ -54,9 +54,14 @@ export function stripTaskBox(preview: string): string {
   return preview.replace(LEFTOVER_TASK_BOX, '');
 }
 
+/** A line that is only an HTML comment, such as the one that keeps a table's column widths */
+const COMMENT_ONLY_LINE = /^<!--(?:(?!-->).)*-->$/;
+/** The line of dashes under a table's first row */
+const TABLE_RULE = /^\|[\s:|-]*-[\s:|-]*\|$/;
+
 /** Lines the title and the preview both pass over */
 function isSkippedTitleLine(line: string): boolean {
-  return !line || isSeparatorLine(line) || isImageOnlyLine(line) || /^#{1,6}\s*$/.test(line);
+  return !line || isSeparatorLine(line) || isImageOnlyLine(line) || /^#{1,6}\s*$/.test(line) || COMMENT_ONLY_LINE.test(line);
 }
 
 /**
@@ -131,12 +136,18 @@ export function formatDefaultTitle(existingTitles: readonly string[]): string {
   return `Untitled ${counter}`;
 }
 
+/** The name a new note has before it has a title: Untitled, Untitled 2 and so on */
+function isPlaceholderName(name: string): boolean {
+  return /^untitled(?: [1-9]\d*)?$/i.test(name);
+}
+
 /**
  * Whether the file is named after this title (case-insensitive). A number added to avoid a clash
- * counts as a match (SCHEMA.md, Title).
+ * counts as a match, and a file still called Untitled has no name of its own yet (SCHEMA.md, Title).
  */
 export function fileFollowsTitle(fileName: string, title: string): boolean {
   const base = fileName.replace(/\.md$/i, '').toLowerCase();
+  if (isPlaceholderName(base)) return true;
   const sanitized = sanitizeFileName(title).toLowerCase();
   if (base === sanitized) return true;
   const suffix = base.startsWith(`${sanitized} `) ? base.slice(sanitized.length + 1) : '';
@@ -189,6 +200,8 @@ export function shouldRenameFileOnLeave(params: TitleRenameCheckParams): boolean
 
   // The new title must call for another name than the file and its title already have
   const sanitizedCurrent = sanitizeFileName(currentTrimmed).toLowerCase();
+  // One Untitled is not traded for another
+  if (isPlaceholderName(initialBase) && isPlaceholderName(sanitizedCurrent)) return false;
   return sanitizedCurrent !== initialBase && sanitizedCurrent !== sanitizedInitial;
 }
 
@@ -261,12 +274,16 @@ export function extractNotePreviewAndImage(markdown: string | undefined): NotePr
     if (titleAt < 0 || lineIndex <= titleAt) continue;
     if (!line) continue;
 
-    // Skip pure horizontal rules and empty headings
+    // Skip pure horizontal rules, empty headings, comments and the rule under a table's first row
     if (/^(?:---|\*\*\*|___)$/.test(line)) continue;
     if (/^#{1,6}\s*$/.test(line)) continue;
+    if (COMMENT_ONLY_LINE.test(line) || TABLE_RULE.test(line)) continue;
 
     // Strip markdown formatting to produce clean preview text
-    const cleaned = line
+    // A table's row reads as the words of its cells
+    const words = /^\|.*\|$/.test(line) ? line.slice(1, -1).split(/(?<!\\)\|/).join(' ') : line;
+    const cleaned = words
+      .replace(/<br\s*\/?>/gi, ' ')
       .replace(/^#{1,6}\s+/, '')
       .replace(/^>\s*/, '')
       // Before the bullet rule, which would leave the task's box behind

@@ -1363,29 +1363,6 @@ export const MainWindow: React.FC = () => {
     return () => window.removeEventListener('wrriter:tag-clicked', onTagClicked);
   }, []);
 
-  // Choosing a tab moves the folder pane and the note list to where its note is
-  const showNoteInPanes = async (notePath: string): Promise<void> => {
-    // A file from outside the vaults is in no folder or list: the panes stay where they are
-    if (isExternalNotePath(notePath)) {
-      selectedNotePathRef.current = notePath;
-      setRevealPath(null);
-      return;
-    }
-    const place = placeOfNote(notePath, activeTile);
-    // A row asked for before is not wanted now
-    setRevealPath(null);
-    if (place.tile !== activeTile || place.folder !== selectedFolder) {
-      markListSwap();
-      setActiveTile(place.tile);
-      setSelectedFolder(place.folder);
-      setSelectedTag(null);
-      selectedTagRef.current = null;
-      // Waited for: the row is scrolled to in the new list, not in the one being replaced
-      await refreshNotes(place.folder, sortBy, null);
-    }
-    setRevealPath(notePath);
-  };
-
   const handleToggleBothPanes = useCallback(() => {
     if (sidebarOpen || listWidth > 0) {
       prevPaneWidthsRef.current = {
@@ -1538,6 +1515,46 @@ export const MainWindow: React.FC = () => {
   );
   const linkLookup = useMemo(() => createLinkLookup(linkTargets), [linkTargets]);
 
+  // Moves the folder pane and the note list to where a note is, for one opened from anywhere but
+  // the list: a tab, Back and Forward, a link or the quick switcher
+  const showNoteInPanes = async (notePath: string): Promise<void> => {
+    // A file from outside the vaults is in no folder or list: the panes stay where they are
+    if (isExternalNotePath(notePath)) {
+      selectedNotePathRef.current = notePath;
+      setRevealPath(null);
+      return;
+    }
+    // The note may be in another folder than the one listed
+    const known = linkTargets.find((t) => t.path === notePath);
+    if (known) setNoteTitle(known.title);
+    selectedNotePathRef.current = notePath;
+    const place = placeOfNote(notePath, activeTile);
+    // A row asked for before is not wanted now
+    setRevealPath(null);
+    if (place.tile !== activeTile || place.folder !== selectedFolder) {
+      markListSwap();
+      setActiveTile(place.tile);
+      setSelectedFolder(place.folder);
+      setSelectedTag(null);
+      selectedTagRef.current = null;
+      // Waited for: the row is scrolled to in the new list, not in the one being replaced
+      await refreshNotes(place.folder, sortBy, null);
+      // Another note was opened meanwhile
+      if (selectedNotePathRef.current !== notePath) return;
+    }
+    setRevealPath(notePath);
+  };
+  const showNoteInPanesRef = useRef(showNoteInPanes);
+  showNoteInPanesRef.current = showNoteInPanes;
+
+  const openAndShowNote = useCallback(
+    (e: React.MouseEvent | undefined, notePath: string) => {
+      handleSelectNote(e, notePath);
+      void showNoteInPanesRef.current(notePath);
+    },
+    [handleSelectNote]
+  );
+
   // Per-tab navigation: canGoBack and canGoForward. A note in the history still exists if it is
   // anywhere in the vault, not only in the folder on screen, so history that came back after a
   // restart is not skipped as deleted.
@@ -1561,10 +1578,9 @@ export const MainWindow: React.FC = () => {
       if (target === null) return;
       replaceTargetRef.current = target;
       setSelectedNotePath(target);
-      const match = linkTargets.find((t) => t.path === target);
-      if (match) setNoteTitle(match.title);
+      void showNoteInPanesRef.current(target);
     },
-    [selectedNotePath, noteStillExists, linkTargets]
+    [selectedNotePath, noteStillExists]
   );
 
   const handleGoBack = useCallback(() => stepHistory(-1), [stepHistory]);
@@ -1638,9 +1654,9 @@ export const MainWindow: React.FC = () => {
       await refreshFolders();
       await refreshNotes();
       window.dispatchEvent(new CustomEvent(CARET_BELOW_TITLE_EVENT, { detail: { path: made.path } }));
-      handleSelectNote(isNewTab ? ({ ctrlKey: true } as React.MouseEvent) : undefined, made.path);
+      openAndShowNote(isNewTab ? ({ ctrlKey: true } as React.MouseEvent) : undefined, made.path);
     },
-    [selectedFolder, handleSelectNote, refreshFolders, refreshNotes]
+    [selectedFolder, openAndShowNote, refreshFolders, refreshNotes]
   );
 
   const handleFollowLink = useCallback(
@@ -1659,7 +1675,7 @@ export const MainWindow: React.FC = () => {
       };
 
       const open = (path: string) =>
-        handleSelectNote(isNewTab ? ({ ctrlKey: true } as React.MouseEvent) : undefined, path);
+        openAndShowNote(isNewTab ? ({ ctrlKey: true } as React.MouseEvent) : undefined, path);
       const openMade = async (made: LinkedNote) => {
         if (!made.ok) {
           setNoticeMessage(`Could not open that link: ${describeSaveError(made.error)}.`);
@@ -1699,7 +1715,7 @@ export const MainWindow: React.FC = () => {
         await openMade(await createNoteForLink(folder, title, noteFiles));
       }
     },
-    [selectedNotePath, linkLookup, handleSelectNote, refreshFolders, refreshNotes]
+    [selectedNotePath, linkLookup, openAndShowNote, refreshFolders, refreshNotes]
   );
 
   // Saves a pinned or unpinned list as it should now show, and switches the sort to manual
@@ -2975,7 +2991,7 @@ export const MainWindow: React.FC = () => {
           showNoteInfo={currentSettings.showNoteInfo === true}
           availableNotes={linkTargets}
           onFollowLink={handleFollowLink}
-          onOpenNote={(path) => handleSelectNote(undefined, path)}
+          onOpenNote={(path) => openAndShowNote(undefined, path)}
           shouldReplaceCurrentTab={shouldReplaceCurrentTab}
           restoredTabs={restoredTabs}
           onTitleChange={(title) => {
@@ -2993,15 +3009,7 @@ export const MainWindow: React.FC = () => {
           }}
           onSelectTab={(path) => {
             setSelectedNotePath(path);
-            if (path) {
-              // The tab's note may be in another folder than the one listed
-              const matched = notes.find((n) => n.path === path) ?? linkTargets.find((t) => t.path === path);
-              if (matched) {
-                setNoteTitle(matched.title);
-              }
-              selectedNotePathRef.current = path;
-              void showNoteInPanes(path);
-            }
+            if (path) void showNoteInPanes(path);
           }}
           onTabsUpdate={(tabsList, activePath) => {
             if (changingVaultRef.current) return;
@@ -3358,7 +3366,7 @@ export const MainWindow: React.FC = () => {
         isOpen={quickSwitcherOpen}
         onClose={() => setQuickSwitcherOpen(false)}
         onOpenNote={(path, isNewTab) => {
-          handleSelectNote(isNewTab ? ({ ctrlKey: true } as React.MouseEvent) : undefined, path);
+          openAndShowNote(isNewTab ? ({ ctrlKey: true } as React.MouseEvent) : undefined, path);
         }}
         onCreateNote={(title, isNewTab) => void handleCreateTitledNote(title, Boolean(isNewTab))}
       />

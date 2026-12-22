@@ -10,8 +10,15 @@ declare module '@tiptap/core' {
   }
 }
 
+/**
+ * A link covers the text it was made from and nothing written afterwards: typing at its end, or on
+ * the line below after Enter, is ordinary text. Typing inside it still changes its text.
+ */
+const LINK_EDGES = { inclusive: false, keepOnSplit: false };
+
 export const WikilinkMark = Mark.create({
   name: 'wikilink',
+  ...LINK_EDGES,
 
   addAttributes() {
     return {
@@ -69,6 +76,7 @@ export const WikilinkMark = Mark.create({
 
 export const WebLinkMark = Mark.create({
   name: 'webLink',
+  ...LINK_EDGES,
 
   addAttributes() {
     return {

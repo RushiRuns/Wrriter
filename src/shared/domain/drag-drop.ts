@@ -90,14 +90,23 @@ export function parseBrowserLinkDrop(
  * Parses browser dropped image data (HTML <img src="...">, data URL, or image link).
  * Compatible with Chrome, Edge, and Firefox on Windows.
  */
+/** Whether dragged HTML shows any words, beside its tags, comments and style sheets */
+function hasWords(html: string): boolean {
+  return html
+    .replace(/<!--[\s\S]*?-->|<(head|style|script|title)\b[\s\S]*?<\/\1>|<[^>]*>/gi, '')
+    .replace(/&nbsp;|&#160;/gi, '')
+    .trim().length > 0;
+}
+
 export function parseBrowserImageDrop(
   html = '',
   plainText = '',
   uriList = '',
   mozUrl = ''
 ): BrowserImagePayload | null {
-  // 1. HTML drop containing <img src="..."> (handles http, https, and data: URLs)
-  if (html && html.trim()) {
+  // 1. HTML drop containing <img src="..."> (handles http, https, and data: URLs). Text with a
+  // picture in it is text being dragged, not a picture: taking the picture alone would lose the words
+  if (html && html.trim() && !hasWords(html)) {
     const imgMatch = html.match(/<img\b[^>]*\bsrc=["']([^"']+)["'][^>]*>/i);
     if (imgMatch && imgMatch[1]) {
       const imageUrl = imgMatch[1].trim();

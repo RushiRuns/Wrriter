@@ -89,8 +89,10 @@ describe('Main: AttachmentService', () => {
     expect(res2.ok).toBe(true);
     if (!res2.ok) return;
 
-    // Must reuse the existing file name and not write another file
-    expect(res2.value.fileName).toBe('contract.pdf');
+    // Must reuse the stored file and not write another one, but show the name that was saved
+    expect(res2.value.relativePath).toBe('attachments/contract.pdf');
+    expect(res2.value.fileName).toBe('another_name.pdf');
+    expect(res2.value.markdown).toBe('[another_name.pdf](attachments/contract.pdf)');
 
     const filesInAttachments = await fs.promises.readdir(path.join(vaultRoot, 'attachments'));
     expect(filesInAttachments.filter((f) => !f.startsWith('.'))).toEqual(['contract.pdf']);

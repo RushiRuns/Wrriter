@@ -1557,8 +1557,11 @@
 }
 
 /* Table (Soft): tinted header, hairlines between rows, rounded outline */
-.tw {
+.twx {
+  position: relative;
   margin: var(--s-4) 0 var(--s-3);
+}
+.tw {
   border-radius: var(--r-s);
   box-shadow: 0 0 0 1px var(--div);
   /* Scroll mode (default): only a table wider than the note gets its own sideways scrollbar */
@@ -1677,6 +1680,80 @@
   user-select: none;
 }
 
+/* The buttons around a table. They sit outside .tw, so its scroll box cannot cut them off:
+   "+" down the right side adds a column, "+" along the bottom adds a row (both while the pointer is on
+   the table or the caret is in it), and the three dots above it open the rest (caret in the table). */
+.twx:has(> .tw.sized) {
+  width: fit-content;
+  max-width: 100%;
+}
+[data-table-mode="narrow"] .twx:has(> .tw.sized) {
+  width: auto;
+}
+.tw-add,
+.tw-more {
+  position: absolute;
+  z-index: 3;
+  display: flex;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--tx3);
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--t-fast) var(--ease-move);
+}
+.tw-add > span,
+.tw-more > span {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--r-s);
+  background: var(--tile);
+}
+.tw-add:hover,
+.tw-more:hover {
+  color: var(--tx);
+}
+.tw-add:hover > span,
+.tw-more:hover > span {
+  box-shadow: var(--hov-fill);
+}
+.tw-add-col {
+  top: 0;
+  bottom: 0;
+  left: 100%;
+  width: 20px;
+  padding-left: var(--s-1);
+}
+.tw-add-row {
+  left: 0;
+  right: 0;
+  top: 100%;
+  height: var(--s-4);
+  padding-top: 2px;
+}
+.tw-more {
+  right: 0;
+  bottom: 100%;
+  width: var(--s-6);
+  height: 18px;
+  padding-bottom: 2px;
+}
+.twx:hover > .tw-add,
+.ProseMirror-focused .twx.has-caret > .tw-add,
+.ProseMirror-focused .twx.has-caret > .tw-more {
+  opacity: 1;
+  pointer-events: auto;
+}
+/* A note that cannot be changed for the moment offers no changes */
+[contenteditable='false'] .twx > .tw-add,
+[contenteditable='false'] .twx > .tw-more {
+  display: none;
+}
+
 /* Images: left, centre or right on their own line */
 .phw {
   position: relative;
@@ -1778,6 +1855,37 @@
   white-space: nowrap;
   z-index: 2;
 }
+.phbar .fb {
+  position: relative;
+  height: var(--ctl);
+  padding: 0 var(--s-3);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: var(--r-s);
+  background: transparent;
+  color: var(--tx2);
+  font-family: var(--font-sans);
+  font-size: var(--fs-small);
+  cursor: pointer;
+}
+.phbar .fb:hover {
+  color: var(--tx);
+}
+.phbar .fb[data-action="remove"] {
+  margin-left: var(--s-2);
+}
+/* A rule sets Remove apart from the three places */
+.phbar .fb[data-action="remove"]::before {
+  content: '';
+  position: absolute;
+  left: calc(-1 * var(--s-2));
+  top: var(--s-2);
+  bottom: var(--s-2);
+  width: 1px;
+  background: var(--line);
+}
 .phw.on .phbar {
   display: flex;
 }
@@ -1848,6 +1956,17 @@
 .wr-find-match-protected {
   background-color: color-mix(in srgb, var(--tx3) 22%, transparent);
   border-radius: 2px;
+}
+
+/* A match in a callout's title marks the whole title */
+.co.wr-find-title > .ch .ch-title {
+  background-color: color-mix(in srgb, var(--tx3) 22%, transparent);
+  border-radius: 2px;
+}
+
+.co.wr-find-title-active > .ch .ch-title {
+  background-color: var(--selbg);
+  outline: 1.5px solid var(--accent);
 }
 
 /* --------------------------------------------------------------------------
@@ -2052,6 +2171,11 @@
   width: 20px;
 }
 
+/* A checklist has no indent of its own: its grip sits where a paragraph's does, not off the page */
+.task-content > .grip-handle.grip-item {
+  left: -26px;
+}
+
 /* Folded for the drag: an open heading or callout shows as one row while it is carried */
 .wr-drag-hidden {
   display: none !important;
@@ -2121,6 +2245,28 @@
   z-index: 50;
   transition: top var(--t-fast) var(--ease-move);
   box-shadow: 0 0 4px color-mix(in srgb, var(--accent) 40%, transparent);
+}
+
+/* A ring at the start, so how far the line is indented can be read at a glance */
+.wr-drop-indicator::before {
+  content: '';
+  position: absolute;
+  left: -4px;
+  top: -3px;
+  width: 4px;
+  height: 4px;
+  border: 2px solid var(--accent);
+  border-radius: 50%;
+}
+
+/* Under the point above: a faint dashed line over the step inwards */
+.wr-drop-indicator.wr-drop-sub::after {
+  content: '';
+  position: absolute;
+  right: calc(100% + 6px);
+  top: 0;
+  width: 22px;
+  border-top: 2px dashed color-mix(in srgb, var(--accent) 55%, transparent);
 }
 
 /* "Drag to move" tooltip */

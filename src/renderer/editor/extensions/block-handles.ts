@@ -185,6 +185,26 @@ export function createBlockHandlesPlugin(options?: BlockHandlesOptions): Plugin<
       let held = false;
       let releaseTimer = 0;
 
+      // In a list the point is the one on the pointer's row: left of the text, where the handle is,
+      // the editor's own answer is the list and not a point of it
+      const listPointAt = (pos: number, y: number): number | null => {
+        const $pos = view.state.doc.resolve(pos);
+        const topPos = $pos.depth >= 1 ? $pos.before(1) : pos;
+        const top = view.state.doc.nodeAt(topPos);
+        if (!top || !LIST_TYPES.has(top.type.name)) return null;
+        let found: number | null = null;
+        view.state.doc.nodesBetween(topPos, topPos + top.nodeSize, (node, nodePos) => {
+          if (!ITEM_TYPES.has(node.type.name)) return true;
+          const dom = view.nodeDOM(nodePos);
+          const box = dom instanceof HTMLElement ? dom.getBoundingClientRect() : null;
+          if (!box || y < box.top || y > box.bottom) return false;
+          // A sub-point found later is the better answer
+          found = nodePos;
+          return true;
+        });
+        return found;
+      };
+
       const run = () => {
         frame = 0;
         const event = last;
@@ -199,7 +219,8 @@ export function createBlockHandlesPlugin(options?: BlockHandlesOptions): Plugin<
           return;
         }
         const targets = getHandleTargetsAt(view.state.doc, hit.pos);
-        setHover(targets.length > 0 ? targets[targets.length - 1]!.pos : null);
+        const own = targets.length > 0 ? targets[targets.length - 1]!.pos : null;
+        setHover(listPointAt(hit.pos, event.clientY) ?? own);
       };
 
       const onMove = (event: MouseEvent) => {

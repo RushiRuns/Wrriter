@@ -183,3 +183,19 @@ test('7: tasks selected from first word to last keep their boxes', async () => {
   await expect.poll(() => saved('Target.md')).toContain('last task');
   expect(saved('Target.md')).toContain(tasks);
 });
+
+test('a Word document pastes with its lists, whole sentences and table', async () => {
+  const sample = (name: string) => fs.readFileSync(path.resolve(__dirname, '../fixtures/word-paste', name), 'utf8');
+  t = await launchApp({ notes: { 'Target.md': '# Target\n' } });
+  const page = t.page;
+  await openTarget(page);
+  await paste(page, { 'text/html': sample('document.html'), 'text/plain': sample('document.txt') });
+
+  await expect.poll(() => saved('Target.md')).toContain('Asha');
+  const note = saved('Target.md');
+  expect(note).toContain('Word wraps in its own markup at about eighty characters');
+  expect(note).toContain('- First point\n  - Sub point\n- Second point\n\n1. Numbered one');
+  expect(note).toContain('| Name | Age |');
+  expect(note).not.toContain('file:');
+  await expect(page.getByText('The pictures in that text were not pasted.', { exact: false })).toBeVisible();
+});

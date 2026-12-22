@@ -8,6 +8,7 @@ import {
   MoreFloatingIcon
 } from './icons';
 import { applyColourCommand } from '../editor/colour-commands';
+import { linkChange } from '../editor/link-edit';
 import { HIGHLIGHT_NAMES, TEXT_COLOUR_NAMES } from '../palette/editor-commands';
 
 /** Longer than the slowest fade (slow-motion mode), so the toolbar never stays on screen by mistake */
@@ -151,16 +152,10 @@ export const FloatingToolbar: React.FC<FloatingToolbarProps> = ({
   };
 
   const handleApplyLink = () => {
-    let url = linkInput.trim();
     if (editor) {
-      if (url) {
-        if (!/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(url) && !url.startsWith('#') && !url.endsWith('.md')) {
-          url = `https://${url}`;
-        }
-        editor.chain().focus().setLink({ href: url }).run();
-      } else if (isLink) {
-        editor.chain().focus().unsetLink().run();
-      }
+      const tr = linkChange(editor.state, linkInput);
+      if (tr) editor.view.dispatch(tr);
+      editor.commands.focus();
     }
     setActiveDropdown(null);
   };

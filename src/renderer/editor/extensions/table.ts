@@ -1,6 +1,98 @@
 import { Node, mergeAttributes, type Command } from '@tiptap/core';
-import { Plugin, PluginKey, type Selection } from '@tiptap/pm/state';
-import type { EditorView } from '@tiptap/pm/view';
+import { Plugin, PluginKey, type Selection, type Transaction } from '@tiptap/pm/state';
+import { isHistoryTransaction } from '@tiptap/pm/history';
+import { Fragment, Slice, type Node as ProseMirrorNode } from '@tiptap/pm/model';
+import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view';
+import { insertColumn, insertRow, tableAt, tableMenuItems, type TableMenuItem } from './table-commands';
+
+/** The table options menu to show, and where */
+export interface TableMenuRequest {
+  x: number;
+  y: number;
+  items: TableMenuItem[];
+}
+
+export interface TableOptions {
+  onOpenMenu: (menu: TableMenuRequest) => void;
+}
+
+const PLUS_SVG = '<svg class="ic xs" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>';
+const DOTS_SVG =
+  '<svg class="ic m" viewBox="0 0 24 24" aria-hidden="true" style="fill:currentColor;stroke:none"><circle cx="5" cy="12" r="2.1"/><circle cx="12" cy="12" r="2.1"/><circle cx="19" cy="12" r="2.1"/></svg>';
+
+/** A button around a table. A press on it leaves the caret where it is. */
+function tableButton(className: string, label: string, icon: string, onPress: (button: HTMLElement) => void): HTMLButtonElement {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = className;
+  button.tabIndex = -1;
+  button.contentEditable = 'false';
+  button.title = label;
+  button.setAttribute('aria-label', label);
+  const face = document.createElement('span');
+  face.innerHTML = icon;
+  button.appendChild(face);
+  button.addEventListener('mousedown', (event) => event.preventDefault());
+  button.addEventListener('click', (event) => {
+    event.preventDefault();
+    onPress(button);
+  });
+  return button;
+}
+
+/**
+ * Whether a change made inside a table would leave it in pieces, which is what the editor does when
+ * a block that a cell cannot hold is put into one. Undo and redo only give back what was there.
+ */
+export function splitsATable(tr: Transaction): boolean {
+  if (!tr.docChanged || isHistoryTransaction(tr)) return false;
+  const inside = tr.steps.some((step, i) => 'from' in step && tableAt(tr.docs[i]!.resolve(step.from as number)));
+  return Boolean(inside) && tablesIn(tr.doc) > tablesIn(tr.before);
+}
+
+function tablesIn(doc: ProseMirrorNode): number {
+  let count = 0;
+  doc.descendants((node) => {
+    if (node.type.name === 'table') count++;
+    return !node.isTextblock;
+  });
+  return count;
+}
+
+/** Pasted blocks a cell cannot hold, as lines of text. The words of a pasted table's cells too. */
+export function asCellLines(slice: Slice): Slice {
+  const blocks: ProseMirrorNode[] = [];
+  slice.content.forEach((node) => void blocks.push(node));
+  const fits = (node: ProseMirrorNode) => node.isInline || node.type.isInGroup('cellBlock');
+  if (blocks.every(fits)) return slice;
+
+  const lines: ProseMirrorNode[] = [];
+  const add = (node: ProseMirrorNode, mark: string) => {
+    const { schema } = node.type;
+    const name = node.type.name;
+    if (node.isTextblock) {
+      const content = mark ? Fragment.from(schema.text(mark)).append(node.content) : node.content;
+      lines.push(schema.nodes['paragraph']!.create(null, content));
+    } else if (node.type.isInGroup('cellBlock')) {
+      lines.push(node);
+    } else {
+      // A callout's title is not one of its children
+      const title = name === 'callout' ? (node.attrs['title'] as string) : '';
+      if (title) lines.push(schema.nodes['paragraph']!.create(null, schema.text(title)));
+      // The dash, number or box goes on a point's first line only
+      const isItem = name === 'listItem' || name === 'taskItem';
+      node.forEach((child, _offset, index) => {
+        let childMark = isItem && index === 0 ? mark : '';
+        if (name === 'bulletList') childMark = '- ';
+        if (name === 'orderedList') childMark = `${((node.attrs['start'] as number | undefined) ?? 1) + index}. `;
+        if (name === 'taskList') childMark = `- [${child.attrs['checked'] ? 'x' : ((child.attrs['stateChar'] as string) || ' ')}] `;
+        add(child, childMark);
+      });
+    }
+  };
+  blocks.forEach((node) => add(node, ''));
+  return Slice.maxOpen(Fragment.from(lines));
+}
 
 /** The narrowest a dragged column can get, in pixels */
 const MIN_COL_WIDTH = 60;
@@ -156,33 +248,25 @@ function goToNextTableCell(direction: 1 | -1): Command {
 
     // If at last cell and pressing Tab, append a new row
     if (targetIdx >= cellPositions.length && direction === 1) {
-      if (dispatch) {
-        const tr = state.tr;
-        const schema = state.schema;
-        const lastRow = tableNode.lastChild;
-        const cols = lastRow ? lastRow.childCount : 3;
-        const pNode = schema.nodes['paragraph']!;
-        const cells = Array.from({ length: cols }, () =>
-          schema.nodes['tableCell']!.create(null, pNode.create())
-        );
-        const newRow = schema.nodes['tableRow']!.create(null, cells);
-        const insertPos = tablePos + tableNode.nodeSize - 2;
-        tr.insert(insertPos, newRow);
-        tr.setSelection((state.selection.constructor as typeof Selection).near(tr.doc.resolve(insertPos + 2)));
-        dispatch(tr);
-      }
+      const tr = insertRow(state, $from.before(tableDepth), tableNode.childCount);
+      if (tr && dispatch) dispatch(tr);
       return true;
     }
 
-    return false;
+    // Shift+Tab in the first cell: stay there, not out of the note
+    return true;
   };
 }
 
-export const TableNode = Node.create({
+export const TableNode = Node.create<TableOptions>({
   name: 'table',
   group: 'block',
   content: 'tableRow+',
   isolating: true,
+
+  addOptions() {
+    return { onOpenMenu: () => {} };
+  },
 
   addAttributes() {
     return {
@@ -199,13 +283,57 @@ export const TableNode = Node.create({
   },
 
   addNodeView() {
-    return ({ node: initialNode }) => {
+    return ({ node: initialNode, editor, getPos }) => {
+      // The wrapper holds the scroll box and the buttons: inside the box they would be cut off
       const dom = document.createElement('div');
-      dom.className = 'tw';
+      dom.className = 'twx';
+      const scroller = document.createElement('div');
+      scroller.className = 'tw';
       const table = document.createElement('table');
       const tbody = document.createElement('tbody');
       table.appendChild(tbody);
-      dom.appendChild(table);
+      scroller.appendChild(table);
+      dom.appendChild(scroller);
+
+      /** This table as it is now, or null when it cannot be changed */
+      const current = () => {
+        const pos = typeof getPos === 'function' ? getPos() : undefined;
+        if (typeof pos !== 'number' || !editor.isEditable) return null;
+        const node = editor.state.doc.nodeAt(pos);
+        return node?.type.name === 'table' ? { pos, node } : null;
+      };
+      const dispatch = (tr: Parameters<EditorView['dispatch']>[0]) => {
+        editor.view.dispatch(tr);
+        editor.view.focus();
+      };
+
+      const addColumn = tableButton('tw-add tw-add-col', 'Add column', PLUS_SVG, () => {
+        const at = current();
+        if (!at) return;
+        const tr = insertColumn(editor.state, at.pos, at.node.child(0).childCount);
+        if (!tr) return;
+        dispatch(tr);
+        // A wide table scrolls only as far as the caret: show the whole new column
+        scroller.scrollLeft = scroller.scrollWidth;
+      });
+      const addRow = tableButton('tw-add tw-add-row', 'Add row', PLUS_SVG, () => {
+        const at = current();
+        if (!at) return;
+        const tr = insertRow(editor.state, at.pos, at.node.childCount);
+        if (tr) dispatch(tr);
+      });
+      const options = tableButton('tw-more', 'Table options', DOTS_SVG, (button) => {
+        const at = current();
+        if (!at) return;
+        const rect = button.getBoundingClientRect();
+        this.options.onOpenMenu({
+          x: rect.left,
+          y: rect.bottom + 4,
+          items: tableMenuItems(() => editor.state, dispatch, at.pos)
+        });
+      });
+      const buttons = [addColumn, addRow, options];
+      dom.append(...buttons);
 
       const paint = (n: typeof initialNode) =>
         paintColWidths(table, usableWidths(n.attrs['colWidths'], n.firstChild?.childCount ?? 0));
@@ -219,6 +347,8 @@ export const TableNode = Node.create({
           paint(updated);
           return true;
         },
+        // A press on a button is the button's, not a click in the note
+        stopEvent: (event) => buttons.some((b) => b.contains(event.target as globalThis.Node)),
         // The widths are drawn on the table around the rows: only changes inside the rows are the note's
         ignoreMutation: (mutation) =>
           mutation.type === 'selection' ? false : !tbody.contains(mutation.target)
@@ -228,6 +358,28 @@ export const TableNode = Node.create({
 
   addProseMirrorPlugins() {
     return [
+      // Marks the table holding the caret, which keeps its buttons on screen
+      new Plugin({
+        key: new PluginKey('wrTableCaret'),
+        props: {
+          decorations: (state) => {
+            const at = tableAt(state.selection.$from);
+            if (!at) return null;
+            return DecorationSet.create(state.doc, [
+              Decoration.node(at.pos, at.pos + at.node.nodeSize, { class: 'has-caret' })
+            ]);
+          }
+        }
+      }),
+      // A cell holds text and pictures: pasted lists, headings and the like go in as lines of text
+      new Plugin({
+        key: new PluginKey('wrTablePaste'),
+        // A table, divider or callout put in from a cell (palette, typed "---", a drop) is refused
+        filterTransaction: (tr) => !splitsATable(tr),
+        props: {
+          transformPasted: (slice, view) => (tableAt(view.state.selection.$from) ? asCellLines(slice) : slice)
+        }
+      }),
       new Plugin({
         key: columnResizeKey,
         props: {
@@ -300,7 +452,7 @@ export const TableRowNode = Node.create({
 
 export const TableHeaderNode = Node.create({
   name: 'tableHeader',
-  content: 'paragraph block*',
+  content: 'paragraph cellBlock*',
   isolating: true,
 
   addAttributes() {
@@ -337,7 +489,7 @@ export const TableHeaderNode = Node.create({
 
 export const TableCellNode = Node.create({
   name: 'tableCell',
-  content: 'paragraph block*',
+  content: 'paragraph cellBlock*',
   isolating: true,
 
   addAttributes() {

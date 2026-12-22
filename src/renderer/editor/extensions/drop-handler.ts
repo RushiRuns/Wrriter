@@ -1,12 +1,13 @@
 import { Extension } from '@tiptap/core';
 import { Plugin, PluginKey, type EditorState, type Transaction } from '@tiptap/pm/state';
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view';
-import type { Node as PMNode, Schema } from '@tiptap/pm/model';
+import { Fragment, Slice, type Node as PMNode, type ResolvedPos, type Schema } from '@tiptap/pm/model';
 import { markdownToTipTapDoc } from '../markdown-converter';
 import { shouldReadAsHtml } from './clipboard-html';
-import { extractPlainTextFromHtml } from './paste-handler';
+import { extractPlainTextFromHtml, isWordsNotBlock } from './paste-handler';
 import { parseBrowserImageDrop, parseBrowserLinkDrop } from '../../../shared/domain/drag-drop';
 import { encodeAttachmentPath, isInlineImageExtension } from '../../../shared/domain/attachments';
+import { wikilinkTargetFor } from '../../../shared/domain/wikilinks';
 import { insertWikilink } from './wikilink-suggest';
 import { fileChipAttrsFor } from './file-chip';
 import { toMessage, type Result } from '../../../shared/result';
@@ -21,6 +22,8 @@ export interface DropHandlerOptions {
   getActiveNotePath?: (() => string | null) | undefined;
   /** The note the drop is made in. Without it, what was dropped goes to what the view shows */
   getDropTarget?: (() => DropTarget | null) | undefined;
+  /** The paths of every note in the vault, to write a link that finds the note that was dragged */
+  getNotePaths?: (() => readonly string[]) | undefined;
   onNotice?: ((message: string) => void) | undefined;
   onRequestLargeFileConfirm?: ((
     fileName: string,
@@ -121,14 +124,15 @@ export function calculateImageDropPlacement(doc: PMNode, dropPos: number): {
     return { action: 'insertAt', pos: targetPos };
   }
 
-  // 2. Depth 1 is a paragraph
-  if ($pos.depth >= 1 && $pos.node(1).type.name === 'paragraph') {
+  // 2. Depth 1 is a line of text: a paragraph, or a heading
+  if ($pos.depth >= 1 && $pos.node(1).isTextblock) {
+    const isParagraph = $pos.node(1).type.name === 'paragraph';
     const pNode = $pos.node(1);
     const pFrom = $pos.before(1);
     const pTo = $pos.after(1);
 
     // Empty paragraph: takes that line
-    if (pNode.content.size === 0) {
+    if (isParagraph && pNode.content.size === 0) {
       return {
         action: 'replaceParagraph',
         pos: pFrom,
@@ -136,8 +140,8 @@ export function calculateImageDropPlacement(doc: PMNode, dropPos: number): {
       };
     }
 
-    // Mid-paragraph: split the paragraph at the drop point
-    if ($pos.parent.isTextblock && $pos.parentOffset > 0 && $pos.parentOffset < $pos.parent.content.size) {
+    // Mid-paragraph: split the paragraph at the drop point. A heading stays whole
+    if (isParagraph && $pos.parentOffset > 0 && $pos.parentOffset < $pos.parent.content.size) {
       return {
         action: 'splitParagraph',
         pos: $pos.pos,
@@ -199,6 +203,109 @@ export function applyImageBlockInsertion(
   // Default: insertAt
   tr = tr.insert(placement.pos, imageNode);
   return { tr, insertedPos: placement.pos };
+}
+
+/**
+ * Where in the note the pointer is. Below the text it is the end of the note, and beside a line it is
+ * that line.
+ */
+function dropPosAt(view: EditorView, event: { clientX: number; clientY: number }): number {
+  const box = (view.dom as Partial<HTMLElement>).getBoundingClientRect?.();
+  if (box && event.clientY > box.bottom) return view.state.doc.content.size;
+  const left = box ? Math.min(Math.max(event.clientX, box.left + 2), box.right - 2) : event.clientX;
+  return view.posAtCoords({ left, top: event.clientY })?.pos ?? view.state.selection.from;
+}
+
+/** A place in a line of text for a drop at `pos`: an empty line is used, or one is made, where there is none */
+function placeForText(view: EditorView, pos: number): number {
+  const $pos = view.state.doc.resolve(pos);
+  if ($pos.parent.isTextblock) return pos;
+  const before = $pos.nodeBefore;
+  if (before?.type.name === 'paragraph' && before.content.size === 0) return pos - 1;
+  view.dispatch(view.state.tr.insert(pos, view.state.schema.nodes['paragraph']!.create()));
+  return pos + 1;
+}
+
+/** Whether text at this place is code, where nothing is formatted and a link is only its characters */
+function isCode($pos: ResolvedPos): boolean {
+  return Boolean($pos.parent.type.spec.code) || $pos.marks().some((mark) => mark.type.name === 'code');
+}
+
+const baseName = (path: string): string => path.slice(path.lastIndexOf('/') + 1).replace(/\.md$/i, '');
+
+/**
+ * Puts a link to a note dragged from the list into the note. A link holds a name, or a folder and a
+ * name when two notes share it: where neither can point at this note, nothing is written.
+ */
+function dropNoteLink(
+  view: EditorView,
+  pos: number,
+  note: { path: string; title: string },
+  sourcePath: string,
+  notePaths: readonly string[],
+  onNotice: DropHandlerOptions['onNotice']
+): void {
+  const path = note.path.replace(/\\/g, '/');
+  const target = path ? wikilinkTargetFor(path, notePaths) : note.title;
+  const name = path ? baseName(path) : note.title;
+
+  if (isCode(view.state.doc.resolve(pos))) {
+    view.dispatch(view.state.tr.insertText(`[[${target ?? name}]]`, pos).scrollIntoView());
+    return;
+  }
+  if (target === null) {
+    onNotice?.(`"${name}" was not linked: a link cannot hold [ ] or # in a name. Rename the note to link it.`);
+    return;
+  }
+  // A note at the top of the vault has no folder to tell it by: from inside a folder, a link to it
+  // could open another note of that name
+  const shared = notePaths.some((other) => other !== path && baseName(other).toLowerCase() === name.toLowerCase());
+  if (shared && !target.includes('/') && sourcePath.includes('/')) {
+    onNotice?.(`"${name}" was not linked: another note has the same name, so the link could open that one. Rename one of them.`);
+    return;
+  }
+  const at = placeForText(view, pos);
+  insertWikilink(view, at, at, target);
+}
+
+/**
+ * The editor is only as tall as its text, so a drop on the empty space below it, or beside it, would
+ * reach nothing. The note's scrolling area passes those on to the editor's own drop handling.
+ */
+function takeDropsAroundEditor(
+  view: EditorView,
+  handlers: { over: (event: DragEvent) => void; drop: (event: DragEvent) => void; leave: () => void }
+): { destroy?: () => void } {
+  const area = (view.dom as Partial<HTMLElement>).closest?.('.edscroll') as HTMLElement | null | undefined;
+  if (!area) return {};
+  // Not what is dragged within the note, nor the space above it, where the date is
+  const isBeside = (event: DragEvent): boolean =>
+    !view.dragging &&
+    !view.dom.contains(event.target as Node) &&
+    event.clientY >= view.dom.getBoundingClientRect().top;
+  const onOver = (event: DragEvent) => {
+    if (!isBeside(event)) return;
+    event.preventDefault(); // Without this there is no drop
+    handlers.over(event);
+  };
+  const onDrop = (event: DragEvent) => {
+    if (!isBeside(event)) return;
+    event.preventDefault();
+    handlers.drop(event);
+  };
+  const onLeave = (event: DragEvent) => {
+    if (!area.contains(event.relatedTarget as Node | null)) handlers.leave();
+  };
+  area.addEventListener('dragover', onOver);
+  area.addEventListener('drop', onDrop);
+  area.addEventListener('dragleave', onLeave);
+  return {
+    destroy() {
+      area.removeEventListener('dragover', onOver);
+      area.removeEventListener('drop', onDrop);
+      area.removeEventListener('dragleave', onLeave);
+    }
+  };
 }
 
 const newDropId = (): string => `drop-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
@@ -267,6 +374,7 @@ export const DropHandlerExtension = Extension.create<DropHandlerOptions>({
     return {
       getActiveNotePath: () => null,
       getDropTarget: undefined,
+      getNotePaths: undefined,
       onNotice: undefined,
       onRequestLargeFileConfirm: undefined,
       onProgressChange: undefined
@@ -305,11 +413,6 @@ export const DropHandlerExtension = Extension.create<DropHandlerOptions>({
 
     const updateDropIndicator = (view: EditorView, clientX: number, clientY: number) => {
       const editorDom = view.dom as HTMLElement;
-      const coords = view.posAtCoords({ left: clientX, top: clientY });
-      if (!coords) {
-        removeDropIndicator();
-        return;
-      }
 
       if (!dropIndicatorEl) {
         dropIndicatorEl = document.createElement('div');
@@ -318,7 +421,7 @@ export const DropHandlerExtension = Extension.create<DropHandlerOptions>({
       }
 
       try {
-        const placement = calculateImageDropPlacement(view.state.doc, coords.pos);
+        const placement = calculateImageDropPlacement(view.state.doc, dropPosAt(view, { clientX, clientY }));
         const targetPos = placement.action === 'splitParagraph' && placement.splitPos !== undefined
           ? placement.splitPos
           : placement.pos;
@@ -335,6 +438,14 @@ export const DropHandlerExtension = Extension.create<DropHandlerOptions>({
     return [
       new Plugin({
         key: dropHandlerPluginKey,
+
+        view: (editorView) =>
+          takeDropsAroundEditor(editorView, {
+            over: (event) => updateDropIndicator(editorView, event.clientX, event.clientY),
+            drop: (event) =>
+              void editorView.someProp('handleDrop', (handle) => handle(editorView, event, Slice.empty, false)),
+            leave: removeDropIndicator
+          }),
 
         props: {
           handleDOMEvents: {
@@ -380,18 +491,18 @@ export const DropHandlerExtension = Extension.create<DropHandlerOptions>({
             const noteDataStr = dataTransfer.getData('application/x-wrriter-note');
             if (noteDataStr) {
               event.preventDefault();
-              let title = '';
+              const note = { path: '', title: '' };
               try {
                 const parsed = JSON.parse(noteDataStr);
-                title = parsed.title || parsed.path || '';
+                note.path = parsed.path || '';
+                note.title = parsed.title || note.path;
               } catch {
-                title = noteDataStr;
+                note.title = noteDataStr;
               }
 
-              if (title) {
-                const coords = view.posAtCoords({ left: event.clientX, top: event.clientY });
-                const dropPos = coords ? coords.pos : view.state.selection.from;
-                insertWikilink(view, dropPos, dropPos, title);
+              if (note.title) {
+                const notePaths = options.getNotePaths?.() ?? [];
+                dropNoteLink(view, dropPosAt(view, event), note, notePath, notePaths, options.onNotice);
               }
               return true;
             }
@@ -417,8 +528,7 @@ export const DropHandlerExtension = Extension.create<DropHandlerOptions>({
 
             if (isBrowserImage || (isBrowserFile && firstFile && firstFile.type.startsWith('image/'))) {
               event.preventDefault();
-              const coords = view.posAtCoords({ left: event.clientX, top: event.clientY });
-              const dropPos = coords ? coords.pos : view.state.selection.from;
+              const dropPos = dropPosAt(view, event);
 
               const imageType = view.state.schema.nodes['image'];
               if (!imageType) return true;
@@ -495,8 +605,7 @@ export const DropHandlerExtension = Extension.create<DropHandlerOptions>({
             if (files.length > 0) {
               event.preventDefault();
 
-              const coords = view.posAtCoords({ left: event.clientX, top: event.clientY });
-              const dropPos = coords ? coords.pos : view.state.selection.from;
+              const dropPos = dropPosAt(view, event);
 
               // A mark in the note shows where the files will land. It follows the edits made meanwhile.
               const dropId = newDropId();
@@ -641,7 +750,8 @@ export const DropHandlerExtension = Extension.create<DropHandlerOptions>({
                         }
 
                         if (saved) {
-                          const isImage = isInlineImageExtension(saved.fileName);
+                          // By the stored file, as the note is read: it may be an older copy with another name
+                          const isImage = isInlineImageExtension(saved.relativePath);
                           if (isImage) {
                             const imageType = view.state.schema.nodes['image'];
                             if (imageType) {
@@ -718,8 +828,7 @@ export const DropHandlerExtension = Extension.create<DropHandlerOptions>({
             const browserLink = parseBrowserLinkDrop(html, plain, uriList, mozUrl);
             if (browserLink && browserLink.url) {
               event.preventDefault();
-              const coords = view.posAtCoords({ left: event.clientX, top: event.clientY });
-              const dropPos = coords ? coords.pos : view.state.selection.from;
+              const dropPos = placeForText(view, dropPosAt(view, event));
 
               const title = browserLink.title || browserLink.url;
               const { schema, doc } = view.state;
@@ -739,15 +848,24 @@ export const DropHandlerExtension = Extension.create<DropHandlerOptions>({
               if (slice && slice.content.size > 0 && shouldReadAsHtml(html, plain, types)) return false;
 
               event.preventDefault();
-              const coords = view.posAtCoords({ left: event.clientX, top: event.clientY });
-              const dropPos = coords ? coords.pos : view.state.selection.from;
+              const dropPos = dropPosAt(view, event);
+              const $drop = view.state.doc.resolve(dropPos);
 
               const markdown = plain || extractPlainTextFromHtml(html);
+              // Into code, and for a mark such as "# " dropped inside a sentence, the text as it is
+              if (markdown && (isCode($drop) || isWordsNotBlock(markdown, $drop))) {
+                view.dispatch(view.state.tr.insertText(markdown, dropPos).scrollIntoView());
+                return true;
+              }
               if (markdown.trim()) {
                 const docJson = markdownToTipTapDoc(markdown);
                 if (docJson && docJson.content && docJson.content.length > 0) {
                   const nodes = docJson.content.map((n) => view.state.schema.nodeFromJSON(n));
-                  view.dispatch(view.state.tr.replaceWith(dropPos, dropPos, nodes).scrollIntoView());
+                  // Paragraphs at the ends run into the line they land in, as text does; a list or a
+                  // heading stays whole
+                  const open = (node: PMNode | undefined) => (node?.type.name === 'paragraph' ? 1 : 0);
+                  const content = new Slice(Fragment.from(nodes), open(nodes[0]), open(nodes[nodes.length - 1]));
+                  view.dispatch(view.state.tr.replace(dropPos, dropPos, content).scrollIntoView());
                   return true;
                 }
               }

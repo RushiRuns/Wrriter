@@ -10,6 +10,7 @@ import {
   getEffectiveDuration,
   isReducedMotionActive
 } from '../../motion';
+import { applyListItemMove, listDropPlaces, nearestDropPlace } from './list-drag';
 
 export const blockDragPluginKey = new PluginKey('blockDrag');
 
@@ -226,7 +227,10 @@ export const BlockDragExtension = Extension.create<BlockDragOptions>({
               let restoreFold: (() => void) | null = null;
 
               const editorDom = view.dom as HTMLElement;
-              const scrollContainer = editorDom.closest('.editor-scroll') as HTMLElement | null;
+              const scrollContainer = editorDom.closest('.edscroll') as HTMLElement | null;
+              // The drop line lives beside the note's text, not in it: the editor removes anything it
+              // did not draw itself
+              const lineHolder = editorDom.parentElement ?? editorDom;
 
               // Find target block pos
               const posAttr = handleEl.getAttribute('data-pos');
@@ -250,6 +254,8 @@ export const BlockDragExtension = Extension.create<BlockDragOptions>({
 
               const sourceBlock = context.source;
               const isHeading = sourceBlock.type === 'heading';
+              // A point of a list is not held to its own list: it goes anywhere in the note
+              const isItem = sourceBlock.type === 'listItem' || sourceBlock.type === 'taskItem';
 
               // The range that moves: a heading carries its whole section, any other block is itself
               // (a list item with its nested items)
@@ -340,14 +346,14 @@ export const BlockDragExtension = Extension.create<BlockDragOptions>({
                       ? `Heading (${sourceBlock.node.textContent.slice(0, 30)}) + section`
                       : sourceBlock.type === 'callout'
                         ? `Callout: ${sourceBlock.node.attrs['title'] || 'Notice'}`
-                        : sourceBlock.node.textContent.slice(0, 40) || 'Block';
+                        : (isItem ? sourceBlock.node.firstChild : sourceBlock.node)?.textContent.slice(0, 40) || 'Block';
                     ghostEl.textContent = label;
                     document.body.appendChild(ghostEl);
 
                     // 3. Create drop indicator line
                     dropIndicatorEl = document.createElement('div');
                     dropIndicatorEl.className = 'wr-drop-indicator';
-                    editorDom.appendChild(dropIndicatorEl);
+                    lineHolder.appendChild(dropIndicatorEl);
                   } else {
                     return;
                   }
@@ -385,6 +391,21 @@ export const BlockDragExtension = Extension.create<BlockDragOptions>({
                   }
                 }
 
+                if (isItem) {
+                  const holderBox = lineHolder.getBoundingClientRect();
+                  const places = listDropPlaces(view.state.doc, sourceBlock.pos, (pos) => domOf(pos)?.getBoundingClientRect() ?? null);
+                  const place = nearestDropPlace(places, moveEvent.clientX, moveEvent.clientY);
+                  currentDropTargetPos = place?.pos ?? null;
+                  if (dropIndicatorEl && place) {
+                    // A line that starts further right, with a faint lead-in: the point goes under the one above
+                    dropIndicatorEl.classList.toggle('wr-drop-sub', Boolean(place.sub));
+                    dropIndicatorEl.style.top = `${place.top - holderBox.top}px`;
+                    dropIndicatorEl.style.left = `${place.left - holderBox.left}px`;
+                    dropIndicatorEl.style.right = `${holderBox.right - place.right}px`;
+                  }
+                  return;
+                }
+
                 // Position drop indicator among the blocks of the same container
                 const currentBlocks = (getBlockContext(view.state.doc, sourceBlock.pos) ?? context).siblings;
                 let closestBoundaryPos = 0;
@@ -392,7 +413,7 @@ export const BlockDragExtension = Extension.create<BlockDragOptions>({
                 let targetTopPx = 0;
                 let targetRect: DOMRect | null = null;
 
-                const editorRect = editorDom.getBoundingClientRect();
+                const holderRect = lineHolder.getBoundingClientRect();
 
                 for (let i = 0; i < currentBlocks.length; i++) {
                   const cb = currentBlocks[i]!;
@@ -409,7 +430,7 @@ export const BlockDragExtension = Extension.create<BlockDragOptions>({
                     if (delta < minDeltaY) {
                       minDeltaY = delta;
                       closestBoundaryPos = cb.pos;
-                      targetTopPx = bRect.top - editorRect.top;
+                      targetTopPx = bRect.top - holderRect.top;
                       targetRect = bRect;
                     }
                     break;
@@ -418,7 +439,7 @@ export const BlockDragExtension = Extension.create<BlockDragOptions>({
                     if (delta < minDeltaY) {
                       minDeltaY = delta;
                       closestBoundaryPos = cb.endPos;
-                      targetTopPx = bRect.bottom - editorRect.top;
+                      targetTopPx = bRect.bottom - holderRect.top;
                       targetRect = bRect;
                     }
                   }
@@ -429,8 +450,8 @@ export const BlockDragExtension = Extension.create<BlockDragOptions>({
                   dropIndicatorEl.style.top = `${targetTopPx}px`;
                   // Among the blocks of a callout, quote or list the line follows their width and indent
                   if (context.parent.type.name !== 'doc' && targetRect) {
-                    dropIndicatorEl.style.left = `${targetRect.left - editorRect.left}px`;
-                    dropIndicatorEl.style.right = `${editorRect.right - targetRect.right}px`;
+                    dropIndicatorEl.style.left = `${targetRect.left - holderRect.left}px`;
+                    dropIndicatorEl.style.right = `${holderRect.right - targetRect.right}px`;
                   }
                 }
               };
@@ -464,7 +485,12 @@ export const BlockDragExtension = Extension.create<BlockDragOptions>({
                 cleanupDrag();
 
                 const tr = view.state.tr;
-                const newFrom = targetPos === null ? null : applyBlockMove(tr, moveFrom, moveTo, targetPos);
+                const newFrom =
+                  targetPos === null
+                    ? null
+                    : isItem
+                      ? applyListItemMove(tr, sourceBlock.pos, targetPos)
+                      : applyBlockMove(tr, moveFrom, moveTo, targetPos);
 
                 if (newFrom === null) {
                   // Dropped in place: it opens again where it was and settles at Base

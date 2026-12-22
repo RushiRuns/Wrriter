@@ -233,6 +233,11 @@ Record every query here as it is written.
 | `FileChip` | Ticket-shaped file chip with notched sides and type badge (`src/renderer/editor/extensions/file-chip.ts`) | M2 | Built |
 | `BlockHandles` | Fold arrow as handle for headings, grab areas for callouts, grip for other blocks (`src/renderer/editor/extensions/block-handles.ts`, `heading-folding.ts`) | M2 | Built |
 | `BlockDrag` | Drag, drop line, auto-scroll, Escape, fold during drag, section moves, Alt+Up/Down (`src/renderer/editor/extensions/block-drag.ts`, `keyboard-move.ts`) | M2 | Built |
+| `LineKeys` | Backspace, Delete and Shift+Enter in lists, code and callouts; Tab stays in the note (`src/renderer/editor/extensions/line-keys.ts`) | M5 | Built |
+| `ListDrag` | Where a dragged list point can go, and moving it there (`src/renderer/editor/extensions/list-drag.ts`) | M5 | Built |
+| `TableCommands` | Add and remove rows and columns, and the table options menu (`src/renderer/editor/extensions/table-commands.ts`) | M5 | Built |
+| `LinkEdit` | What the Ctrl+K link box writes, changes and removes (`src/renderer/editor/link-edit.ts`) | M5 | Built |
+| `FindKeys` | Keys pressed while the find bar has the focus (`src/renderer/editor/find-keys.ts`) | M5 | Built |
 | `SlashMenu` | The twelve-item slash menu (`src/renderer/editor/extensions/slash-menu.ts`, `SlashMenu.tsx`) | M2 | Built |
 | `FloatingToolbar` | The format pill over selected text (`src/renderer/editor/extensions/floating-toolbar.ts`, `FloatingToolbar.tsx`) | M2 | Built |
 | `PasteToMarkdown` | Web content turned into markdown, never inserted as HTML (`src/renderer/editor/extensions/paste-handler.ts`) | M2 | Built |
@@ -274,6 +279,7 @@ Record every query here as it is written.
 | `DragOut` | Drag a note out to File Explorer/desktop as a .md file (`src/renderer/components/NoteRow.tsx`, `note.startDrag`) | M4 | Built |
 | `ImageDownloader` | The one network call: an image dropped from a website (`src/main/services/image-downloader.ts`) | M4 | Built |
 | `SpellCheck` | English spell check with suggestions on right-click (`src/main/services/window-service.ts`) | M2 | Built |
+| `externalUrl` | What a link may hand to Windows: web addresses, and email addresses without attachments (`src/main/platform/external-url.ts`) | M5 | Built |
 
 ## Build Checks and Test Tools
 

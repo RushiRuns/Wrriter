@@ -20,6 +20,7 @@ const notes = {
   'Root.md': '# Root\n\nat the top\n',
   'Career/Companies.md': '# Companies\n\n- [x] first company\n- [x] second company\n- [ ] third company\n',
   'Career/Prep/Guide.md': '# Guide\n\nquestions\n',
+  'Career/Prep/Links.md': '# Links\n\nSee [[Root]]\n',
   ...many
 };
 
@@ -82,4 +83,36 @@ test('a finished task has a tick, sits close to the next and has no box in the p
   await expect(editor(page).locator('.task.done')).toHaveCount(3);
 
   await page.screenshot({ path: 'test-results/task-list.png' });
+});
+
+test('the folder and the list follow links, Back, Forward and the quick switcher', async () => {
+  t = await launchApp({ notes });
+  const { page } = t;
+
+  await folderRow(page, 'Career').locator('[aria-label="Expand folder"]').click();
+  await folderRow(page, 'Prep').click();
+  await row(page, 'Career/Prep/Links.md').click();
+  await expect(editor(page).locator('h1')).toHaveText('Links');
+
+  await editor(page).getByText('Root', { exact: true }).click();
+  await expect(editor(page).locator('h1')).toHaveText('Root');
+  await expect(page.locator('.fr.sel')).toContainText('Notes');
+  await expect(row(page, 'Root.md')).toBeInViewport();
+
+  await page.keyboard.press('Alt+ArrowLeft');
+  await expect(editor(page).locator('h1')).toHaveText('Links');
+  await expect(page.locator('.fr.sel')).toContainText('Prep');
+  await expect(row(page, 'Career/Prep/Links.md')).toBeInViewport();
+
+  await page.keyboard.press('Alt+ArrowRight');
+  await expect(editor(page).locator('h1')).toHaveText('Root');
+  await expect(page.locator('.fr.sel')).toContainText('Notes');
+
+  await page.keyboard.press('Control+p');
+  await page.locator('.quick-switcher-in').fill('Companies');
+  await expect(page.locator('.quick-switcher-item.sel')).toContainText('Companies');
+  await page.keyboard.press('Enter');
+  await expect(editor(page).locator('h1')).toHaveText('Companies');
+  await expect(page.locator('.fr.sel')).toContainText('Career');
+  await expect(row(page, 'Career/Companies.md')).toBeInViewport();
 });

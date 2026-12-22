@@ -53,6 +53,7 @@ export interface SaveDroppedFileOptions {
 const STALE_COPY_AGE_MS = 24 * 60 * 60 * 1000;
 
 export interface SavedAttachment {
+  /** The name to show: that of the file that was saved, also when an older copy is used for it */
   readonly fileName: string;
   readonly relativePath: string;
   readonly encodedPath: string;
@@ -68,6 +69,23 @@ export interface AttachmentInfo {
   readonly fileName: string;
   readonly fileType: string;
   readonly absolutePath: string;
+}
+
+/**
+ * What is told about a saved attachment: where it is stored and the name it is shown under. The two
+ * differ when a file with the same bytes was stored before under another name.
+ */
+function describeSaved(noteRelPath: string, storedName: string, shownName: string, size: number): SavedAttachment {
+  const relativePath = computeAttachmentRelativePath(noteRelPath, storedName);
+  const isImage = isInlineImageExtension(storedName);
+  return {
+    fileName: shownName,
+    relativePath,
+    encodedPath: encodeAttachmentPath(relativePath),
+    isImage,
+    size,
+    markdown: formatAttachmentMarkdown(shownName, relativePath, isImage)
+  };
 }
 
 /**
@@ -197,20 +215,7 @@ export class AttachmentService {
             const existingHash = await hashFile(entryPath);
             if (existingHash === incomingHash) {
               // Identical file reused!
-              const reusedFileName = entry.name;
-              const relativePath = computeAttachmentRelativePath(noteRelPath, reusedFileName);
-              const encodedPath = encodeAttachmentPath(relativePath);
-              const isImage = isInlineImageExtension(reusedFileName);
-              const markdown = formatAttachmentMarkdown(reusedFileName, relativePath, isImage);
-
-              return ok({
-                fileName: reusedFileName,
-                relativePath,
-                encodedPath,
-                isImage,
-                size: buffer.length,
-                markdown
-              });
+              return ok(describeSaved(noteRelPath, entry.name, sanitizeAttachmentName(fileName), buffer.length));
             }
           }
         } catch {
@@ -243,19 +248,7 @@ export class AttachmentService {
     }
 
     // 5. Format note-relative and percent-encoded paths
-    const relativePath = computeAttachmentRelativePath(noteRelPath, finalFileName);
-    const encodedPath = encodeAttachmentPath(relativePath);
-    const isImage = isInlineImageExtension(finalFileName);
-    const markdown = formatAttachmentMarkdown(finalFileName, relativePath, isImage);
-
-    return ok({
-      fileName: finalFileName,
-      relativePath,
-      encodedPath,
-      isImage,
-      size: buffer.length,
-      markdown
-    });
+    return ok(describeSaved(noteRelPath, finalFileName, finalFileName, buffer.length));
   }
 
   /**
@@ -269,7 +262,11 @@ export class AttachmentService {
     buffer: Buffer
   ): Promise<Result<SavedAttachment>> {
     const defaultName = formatPastedImageName(new Date(), getExtensionForImageType(detectImageTypeFromBytes(buffer)));
-    return this.saveAttachment(vaultRoot, noteRelPath, defaultName, buffer);
+    const saved = await this.saveAttachment(vaultRoot, noteRelPath, defaultName, buffer);
+    if (!saved.ok) return saved;
+    // The name was made up here, so a picture already stored keeps its own
+    const storedName = path.posix.basename(saved.value.relativePath);
+    return ok(describeSaved(noteRelPath, storedName, storedName, saved.value.size));
   }
 
   /**
@@ -523,19 +520,6 @@ export class AttachmentService {
     contentHash: string,
     size: number
   ): Promise<Result<SavedAttachment>> {
-    const describe = (finalName: string): SavedAttachment => {
-      const relativePath = computeAttachmentRelativePath(noteRelPath, finalName);
-      const isImage = isInlineImageExtension(finalName);
-      return {
-        fileName: finalName,
-        relativePath,
-        encodedPath: encodeAttachmentPath(relativePath),
-        isImage,
-        size,
-        markdown: formatAttachmentMarkdown(finalName, relativePath, isImage)
-      };
-    };
-
     try {
       // 1. A stored file with exactly the same bytes is reused
       const entries = await fs.promises.readdir(attachmentsDir, { withFileTypes: true });
@@ -546,7 +530,7 @@ export class AttachmentService {
           const stat = await fs.promises.stat(entryPath);
           if (stat.size === size && (await hashFile(entryPath)) === contentHash) {
             await fs.promises.rm(tempPath, { force: true });
-            return ok(describe(entry.name));
+            return ok(describeSaved(noteRelPath, entry.name, sanitizeAttachmentName(fileName), size));
           }
         } catch {
           // Skip unreadable files
@@ -565,7 +549,7 @@ export class AttachmentService {
       await fs.promises.rename(tempPath, finalPath);
       // The file watcher ignores Wrriter's own writes
       this.safeWriter.rememberWrite(finalPath, 5000);
-      return ok(describe(finalFileName));
+      return ok(describeSaved(noteRelPath, finalFileName, finalFileName, size));
     } catch (error) {
       await fs.promises.rm(tempPath, { force: true }).catch(() => {});
       return err({ kind: 'unexpected', message: (error as Error | undefined)?.message || 'Failed to save dropped file' });

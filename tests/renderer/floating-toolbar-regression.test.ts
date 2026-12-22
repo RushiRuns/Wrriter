@@ -2,11 +2,13 @@ import { describe, it, expect, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { getSchema } from '@tiptap/core';
-import { EditorState, TextSelection } from '@tiptap/pm/state';
+import { EditorState, NodeSelection, TextSelection } from '@tiptap/pm/state';
 import type { Plugin } from '@tiptap/pm/state';
 import { DocNode, ParagraphNode, TextNode } from '../../src/renderer/editor/extensions/nodes';
 import { BoldMark, ItalicMark, StrikeMark } from '../../src/renderer/editor/extensions/marks';
 import { WebLinkMark } from '../../src/renderer/editor/extensions/links';
+import { ImageNode } from '../../src/renderer/editor/extensions/image';
+import { FileChipNode } from '../../src/renderer/editor/extensions/file-chip';
 import {
   FloatingToolbarExtension,
   floatingToolbarPluginKey,
@@ -209,6 +211,20 @@ describe('The toolbar does not follow the selection once shown', () => {
     expect(seen[seen.length - 1]?.coords).toEqual(firstCoords);
   });
 
+  it('is placed again when another part of the text is selected instead', () => {
+    const seen: Array<FloatingToolbarState | null> = [];
+    const plugin = createPlugin((s) => seen.push(s));
+
+    const none = stateWithSelection(plugin, 5, 5);
+    const first = stateWithSelection(plugin, 2, 8);
+    const view = plugin.spec.view!(fakeView(none, PANE, 350));
+    view.update!(fakeView(first, PANE, 350), none);
+    const firstCoords = seen[seen.length - 1]?.coords;
+
+    view.update!(fakeView(stateWithSelection(plugin, 60, 64), PANE, 350), first);
+    expect(seen[seen.length - 1]?.coords).not.toEqual(firstCoords);
+  });
+
   it('is placed again, at the new selection, after it has gone away', () => {
     const seen: Array<FloatingToolbarState | null> = [];
     const plugin = createPlugin((s) => seen.push(s));
@@ -226,6 +242,33 @@ describe('The toolbar does not follow the selection once shown', () => {
     view.update!(fakeView(later, PANE, 350), none);
     expect(seen[seen.length - 1]?.coords).toBeTruthy();
     expect(seen[seen.length - 1]?.coords).not.toEqual(firstCoords);
+  });
+});
+
+describe('A picture or an attached file has no text toolbar', () => {
+  const withBlocks = getSchema([DocNode, ParagraphNode, TextNode, ImageNode, FileChipNode]);
+  const blocksDoc = withBlocks.node('doc', null, [
+    withBlocks.node('paragraph', null, [withBlocks.text('words')]),
+    withBlocks.node('image', { src: 'a.png' }),
+    withBlocks.node('fileChip')
+  ]);
+  // The paragraph is 0..7, the picture 7..8, the file 8..9
+  it.each([
+    ['picture', 7],
+    ['file', 8]
+  ])('is hidden while a %s is selected, also right after words were', (_name, pos) => {
+    const seen: Array<FloatingToolbarState | null> = [];
+    const plugin = createPlugin((s) => seen.push(s));
+    const base = EditorState.create({ doc: blocksDoc, schema: withBlocks, plugins: [plugin] });
+    const words = base.apply(base.tr.setSelection(TextSelection.create(base.doc, 1, 6)));
+    const picked = words.apply(words.tr.setSelection(NodeSelection.create(words.doc, pos)));
+    expect(floatingToolbarPluginKey.getState(words)!.isVisible).toBe(true);
+    expect(floatingToolbarPluginKey.getState(picked)!.isVisible).toBe(false);
+
+    const view = plugin.spec.view!(fakeView(words, PANE, 350));
+    view.update!(fakeView(words, PANE, 350), base);
+    view.update!(fakeView(picked, PANE, 350), words);
+    expect(seen[seen.length - 1]).toBeNull();
   });
 });
 

@@ -109,3 +109,15 @@ describe('Domain: Drag and Drop Parsing & Formatting', () => {
     });
   });
 });
+
+describe('dragged web text that holds a picture', () => {
+  it('is not taken as a picture alone, which would lose the words', () => {
+    const html = '<p>Read this <img src="https://x.test/a.png" alt="a"> before noon</p>';
+    expect(parseBrowserImageDrop(html, 'Read this before noon')).toBeNull();
+  });
+
+  it('leaves a dragged picture a picture, wrappers and comments and all', () => {
+    const html = '<html><head><style>p{}</style></head><body><!--StartFragment--><a href="https://x.test">&nbsp;<img src="https://x.test/a.png"></a><!--EndFragment--></body></html>';
+    expect(parseBrowserImageDrop(html)?.imageUrl).toBe('https://x.test/a.png');
+  });
+});

@@ -25,7 +25,7 @@ import {
 import { BoldMark, ItalicMark, StrikeMark, CodeMark, HighlightMark, TextColorMark } from './extensions/marks';
 import { PlaceholderExtension } from './extensions/placeholder';
 import { CalloutNode } from './extensions/callout';
-import { TableNode, TableRowNode, TableHeaderNode, TableCellNode } from './extensions/table';
+import { TableNode, TableRowNode, TableHeaderNode, TableCellNode, type TableMenuRequest } from './extensions/table';
 import { ImageNode, setPictureNote, showNoteState } from './extensions/image';
 import { FileChipNode, fileChipAtSelection, fileChipFromElement, type FileChipTarget } from './extensions/file-chip';
 import { WikilinkMark, WebLinkMark } from './extensions/links';
@@ -37,9 +37,10 @@ import { WordSelectionExtension } from './extensions/word-selection';
 import { DropHandlerExtension } from './extensions/drop-handler';
 import { attachmentNotePath } from './quick-capture';
 import { createNoteDropTarget, type DropTargetHost } from './drop-target';
-import { FindReplaceExtension, findReplacePluginKey } from './extensions/find-replace-extension';
+import { FindReplaceExtension, findReplacePluginKey, openCalloutsAt } from './extensions/find-replace-extension';
 import { HeadingFoldingExtension, headingFoldingPluginKey } from './extensions/heading-folding';
 import { KeyboardMoveExtension, moveBlockUnderCaret } from './extensions/keyboard-move';
+import { LineKeysExtension, TabKeyExtension } from './extensions/line-keys';
 import { BlockHandlesExtension } from './extensions/block-handles';
 import { BlockDragExtension } from './extensions/block-drag';
 import {
@@ -79,6 +80,8 @@ import { TabStrip } from '../components/TabStrip';
 import { PopOutIcon } from '../components/icons';
 import { markdownToTipTapDoc, tipTapDocToMarkdown, type TipTapDocJSON } from './markdown-converter';
 import { placeCaretNear } from './click-empty-space';
+import { currentLinkAddress, linkChange, linkRefusal } from './link-edit';
+import { historyStepOutsideNote } from './find-keys';
 import { buildEditorMarkdown, planEditorSave } from './note-save';
 import {
   SaveRetryScheduler,
@@ -382,7 +385,8 @@ export const EditorHost: React.FC<EditorHostProps> = ({
           urlToOpen = `https://${urlToOpen}`;
         }
         const parsed = new URL(urlToOpen);
-        if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+        // A web address goes to the browser, an email address to the mail app (window-factory.ts)
+        if (parsed.protocol === 'http:' || parsed.protocol === 'https:' || parsed.protocol === 'mailto:') {
           window.open(urlToOpen, '_blank', 'noopener,noreferrer');
           return true;
         }
@@ -448,6 +452,7 @@ export const EditorHost: React.FC<EditorHostProps> = ({
   const [slashMenuState, setSlashMenuState] = useState<SlashMenuState | null>(null);
   const [floatingToolbarState, setFloatingToolbarState] = useState<FloatingToolbarState | null>(null);
   const [tabContextMenu, setTabContextMenu] = useState<{ x: number; y: number; tabPath: string } | null>(null);
+  const [tableMenu, setTableMenu] = useState<TableMenuRequest | null>(null);
   const [fileChipContextMenu, setFileChipContextMenu] = useState<{
     x: number;
     y: number;
@@ -1268,7 +1273,7 @@ export const EditorHost: React.FC<EditorHostProps> = ({
         CodeBlockNode,
         BlockquoteNode,
         CalloutNode,
-        TableNode,
+        TableNode.configure({ onOpenMenu: setTableMenu }),
         TableRowNode,
         TableHeaderNode,
         TableCellNode,
@@ -1292,9 +1297,12 @@ export const EditorHost: React.FC<EditorHostProps> = ({
         CaretSyncExtension,
         WordSelectionExtension,
         MarkdownShortcutsExtension,
+        LineKeysExtension,
+        TabKeyExtension,
         PlaceholderExtension,
         PasteHandlerExtension.configure({
-          getActiveNotePath: () => attachmentNotePath(shownPathRef.current, isQuickCapture)
+          getActiveNotePath: () => attachmentNotePath(shownPathRef.current, isQuickCapture),
+          onNotice: (message) => onNoticeRef.current?.(message)
         }),
         DropHandlerExtension.configure({
           getActiveNotePath: () => attachmentNotePath(shownPathRef.current, isQuickCapture),
@@ -1304,6 +1312,7 @@ export const EditorHost: React.FC<EditorHostProps> = ({
             const note = tabsRef.current.get(shownPathRef.current ?? '');
             return note ? createNoteDropTarget(dropTargetHost, note) : null;
           },
+          getNotePaths: () => availableNotesRef.current.map((n) => n.path),
           onNotice: (msg) => onNoticeRef.current?.(msg),
           onRequestLargeFileConfirm: (fileName, sizeMb, onConfirm, onCancel) => {
             setConfirmLargeFile({
@@ -2276,13 +2285,9 @@ export const EditorHost: React.FC<EditorHostProps> = ({
     [tabsList, notifyTabs]
   );
 
-  // Scrolls active match into view and unfolds heading if folded
+  // Unfolds the heading or callout that hides the active match, then scrolls the match into view
   const scrollToActiveMatch = useCallback(() => {
     setTimeout(() => {
-      const activeEl = containerRef.current?.querySelector('.wr-find-match-active');
-      if (activeEl) {
-        activeEl.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-      }
       const editor = editorRef.current;
       if (editor) {
         const frState = findReplacePluginKey.getState(editor.state);
@@ -2290,7 +2295,13 @@ export const EditorHost: React.FC<EditorHostProps> = ({
         if (activeMatch) {
           const matchPos = activeMatch.from;
           window.dispatchEvent(new CustomEvent('wrriter:unfold-at', { detail: { pos: matchPos } }));
+          const open = openCalloutsAt(editor.state, matchPos);
+          if (open) editor.view.dispatch(open);
         }
+      }
+      const activeEl = containerRef.current?.querySelector('.wr-find-match-active, .wr-find-title-active');
+      if (activeEl) {
+        activeEl.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
       }
     }, 0);
   }, []);
@@ -2303,10 +2314,13 @@ export const EditorHost: React.FC<EditorHostProps> = ({
       let term = findBarStateRef.current.searchTerm;
       // Pre-fill find input with editor's selected text if non-empty
       const { from, to } = editor.state.selection;
+      // The selected word is then the current match, not the first one in the note
+      let selectedAt: number | undefined;
       if (from < to) {
         const selected = editor.state.doc.textBetween(from, to, ' ');
         if (selected.trim() && !selected.includes('\n') && selected.length <= 100) {
           term = selected;
+          selectedAt = from;
         }
       } else if (!term) {
         term = sessionFindMemory.searchTerm;
@@ -2327,9 +2341,6 @@ export const EditorHost: React.FC<EditorHostProps> = ({
       sessionFindMemory.matchCase = updated.matchCase;
       sessionFindMemory.wholeWord = updated.wholeWord;
 
-      setFindBarState(updated);
-      findBarStateRef.current = updated;
-
       editor.commands.setFindState({
         searchTerm: updated.searchTerm,
         replaceText: updated.replaceText,
@@ -2337,8 +2348,13 @@ export const EditorHost: React.FC<EditorHostProps> = ({
           matchCase: updated.matchCase,
           wholeWord: updated.wholeWord
         },
-        activeIndex: 0
+        activeIndex: 0,
+        ...(selectedAt !== undefined && { activeFrom: selectedAt })
       });
+      updated.activeIndex = findReplacePluginKey.getState(editor.state)?.activeIndex ?? 0;
+
+      setFindBarState(updated);
+      findBarStateRef.current = updated;
 
       const activeTab = tabsRef.current.get(activePathRef.current ?? '');
       if (activeTab) {
@@ -2535,8 +2551,26 @@ export const EditorHost: React.FC<EditorHostProps> = ({
 
   // Keyboard shortcut listener (Ctrl+F, Ctrl+H, F3, Shift+F3) & Palette commands
   useEffect(() => {
+    const openLinkDialog = () => {
+      const editor = editorRef.current;
+      if (!editor) return;
+      const refusal = linkRefusal(editor.state);
+      if (refusal) {
+        onNoticeRef.current?.(refusal);
+        return;
+      }
+      setLinkDialogUrl(currentLinkAddress(editor.state));
+      setIsLinkDialogOpen(true);
+    };
+
     const handleKeyDown = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f' && !e.shiftKey && !e.altKey) {
+      // After a click on Replace the focus is on the find bar, not in the note, whose keys would undo it
+      const historyStep = findBarStateRef.current.isOpen ? historyStepOutsideNote(e) : null;
+      if (historyStep) {
+        e.preventDefault();
+        const view = editorRef.current?.view;
+        if (view) (historyStep === 'undo' ? undo : redo)(view.state, view.dispatch);
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f' && !e.shiftKey && !e.altKey) {
         e.preventDefault();
         handleOpenFind(false);
       } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'h' && !e.shiftKey && !e.altKey) {
@@ -2544,11 +2578,7 @@ export const EditorHost: React.FC<EditorHostProps> = ({
         handleOpenFind(true);
       } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k' && !e.shiftKey && !e.altKey) {
         e.preventDefault();
-        if (editorRef.current) {
-          const currentHref = editorRef.current.getAttributes('webLink')?.href || '';
-          setLinkDialogUrl(currentHref);
-          setIsLinkDialogOpen(true);
-        }
+        openLinkDialog();
       } else if (e.key === 'F3') {
         e.preventDefault();
         if (e.shiftKey) {
@@ -2603,13 +2633,7 @@ export const EditorHost: React.FC<EditorHostProps> = ({
       ['wrriter:format-italic', () => editorRef.current?.chain().focus().toggleItalic().run()],
       ['wrriter:format-strikethrough', () => editorRef.current?.chain().focus().toggleStrike().run()],
       ['wrriter:format-code', () => editorRef.current?.chain().focus().toggleCode().run()],
-      ['wrriter:format-link', () => {
-        if (editorRef.current) {
-          const currentHref = editorRef.current.getAttributes('webLink')?.href || '';
-          setLinkDialogUrl(currentHref);
-          setIsLinkDialogOpen(true);
-        }
-      }],
+      ['wrriter:format-link', openLinkDialog],
       ['wrriter:format-clear', () => editorRef.current?.chain().focus().unsetAllMarks().clearNodes().run()],
       ...COLOUR_PALETTE_COMMANDS.map(
         ({ id }) => [id, () => editorRef.current && applyColourCommand(editorRef.current, id)] as [string, () => void]
@@ -2991,6 +3015,17 @@ export const EditorHost: React.FC<EditorHostProps> = ({
         />
       )}
 
+      {/* Table options (the three dots above a table) */}
+      {tableMenu && (
+        <ContextMenu
+          isOpen
+          menuId="table-menu"
+          x={tableMenu.x}
+          y={tableMenu.y}
+          items={tableMenu.items}
+          onClose={() => setTableMenu(null)}
+        />
+      )}
       {/* FileChip Context Menu */}
       {fileChipContextMenu && (
         <ContextMenu
@@ -3168,16 +3203,11 @@ export const EditorHost: React.FC<EditorHostProps> = ({
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            let url = linkDialogUrl.trim();
-            if (editorRef.current) {
-              if (url) {
-                if (!/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(url) && !url.startsWith('#') && !url.endsWith('.md')) {
-                  url = `https://${url}`;
-                }
-                editorRef.current.chain().focus().setLink({ href: url }).run();
-              } else {
-                editorRef.current.chain().focus().unsetLink().run();
-              }
+            const editor = editorRef.current;
+            if (editor) {
+              const tr = linkChange(editor.state, linkDialogUrl);
+              if (tr) editor.view.dispatch(tr);
+              editor.commands.focus();
             }
             setIsLinkDialogOpen(false);
           }}

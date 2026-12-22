@@ -137,7 +137,10 @@ describe('Saving a dropped file, in pieces', () => {
     const second = await service.saveDroppedFile(vault, 'Note.md', b);
 
     expect(first.ok && second.ok).toBe(true);
-    if (first.ok && second.ok) expect(second.value.fileName).toBe(first.value.fileName);
+    if (first.ok && second.ok) {
+      expect(second.value.relativePath).toBe(first.value.relativePath);
+      expect(second.value.fileName).toBe('copy of contract.pdf');
+    }
     expect(stored()).toEqual(['Contract.pdf']);
   });
 

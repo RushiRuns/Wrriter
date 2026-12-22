@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo, Suspense } from 'react';
+import { isExternalNotePath } from '../../../shared/domain/external-note';
 import { firstPageViewOf, isSameFirstPageView } from '../../../shared/domain/first-page';
 import { SIDEBAR_WIDTH_LIMITS, LIST_WIDTH_LIMITS } from '../../../shared/domain/layout';
 import { onMenusClosed } from '../../components/menu/menu-manager';
@@ -1364,6 +1365,12 @@ export const MainWindow: React.FC = () => {
 
   // Choosing a tab moves the folder pane and the note list to where its note is
   const showNoteInPanes = async (notePath: string): Promise<void> => {
+    // A file from outside the vaults is in no folder or list: the panes stay where they are
+    if (isExternalNotePath(notePath)) {
+      selectedNotePathRef.current = notePath;
+      setRevealPath(null);
+      return;
+    }
     const place = placeOfNote(notePath, activeTile);
     // A row asked for before is not wanted now
     setRevealPath(null);

@@ -8,6 +8,8 @@
 
 ---
 
+[2026-12-22] - "Open with Wrriter" on a markdown file outside every vault now opens it instead of refusing: it is shown in a new tab as a temporary view, what is typed is saved back to the file where it is (the same safe write and the same check for a change made by another program), it is not copied into the vault, not indexed, not in the note list, and not remembered for the next start. Only a .md file that the user opened from File Explorer is ever allowed: the window is given a stand-in path (`external:<n>/<name>.md`, never the real one), and note.read / note.save accept only stand-ins the main process made. The file's name is never changed from its first line. Architecturally: a new main-process service (`ExternalNotes`) and a new kind of tab path (`external:`), the one place the vault boundary is crossed, for a file the user named
+
 [2026-12-19] - Task list and tabs: a finished task now shows its tick (the SVG was made without its namespace), tasks sit 4 px apart as in the mockup, finished tasks are not spell checked, and the list preview no longer starts with [x]. Choosing a tab now moves the folder pane and the note list to the tab's note and scrolls to its row. Architecturally: none
 
 [2026-12-14] - Reports: start-up, tray and long-job rows measured again after the two fixes. npm run perf now asks for the folder move as soon as the rename ends, and fails when it finds no process to read memory from (one run had reported 0 MB as a pass). Stored gate numbers changed for two rows: start-up 2215 to 490 ms, folder move 42.7 to 51 s (now asked sooner)

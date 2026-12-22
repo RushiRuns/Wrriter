@@ -157,6 +157,7 @@ const openFile = (filePath: string): void => {
     getVaults: () => appDataStore.getVaults(),
     openMainWindow: () => appLifecycle.openMainWindow(),
     showNote: (vault, relPath) => captureService.showNoteInMain(vault, relPath, true),
+    showOutside: (file) => captureService.showExternalInMain(file),
     notice: (message) => windowService.showNoticeInMain(message)
   });
 };

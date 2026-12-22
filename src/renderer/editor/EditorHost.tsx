@@ -93,6 +93,7 @@ import {
 } from './save-coordinator';
 import type { AppError } from '../../shared/result';
 import { encodeUtf8 } from '../../shared/markdown/save';
+import { isExternalNotePath } from '../../shared/domain/external-note';
 import { formatCreatedDate } from '../../shared/domain/frontmatter';
 import { parseTagsInput, tagEquals } from '../../shared/domain/tags';
 import { uniqueTags } from '../../shared/domain/inline-tags';
@@ -971,6 +972,8 @@ export const EditorHost: React.FC<EditorHostProps> = ({
     // Resolves with the path the tab has afterwards (it changes when the note is renamed)
     async (tab: TabSession): Promise<string> => {
       if (!tab.editorState || tab.isBeingDeleted) return tab.path;
+      // A file from outside the vaults keeps the name it has on disk, whatever its first line says
+      if (isExternalNotePath(tab.path)) return tab.path;
       // The top of a note with broken frontmatter is the frontmatter, not a title
       if (tab.isBrokenFrontmatter) return tab.path;
 

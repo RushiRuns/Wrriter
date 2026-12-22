@@ -144,6 +144,33 @@ test('50: a note opened with Wrriter at start is shown in a tab of its own', asy
   await expect.poll(() => tabs(page)).toEqual(['a', 'b']);
 });
 
+test('50: a file outside the vault opened at start is a temporary tab, saved back and not remembered', async () => {
+  let page = await start({ notes: NOTES });
+  await row(page, 'a.md').click();
+  await expect(editor(page)).toContainText('first');
+  await page.waitForTimeout(1500);
+  const reuse = { vaultDir: t!.vaultDir, dataDir: t!.dataDir };
+  await t!.close();
+
+  const loose = path.join(tempDir(), 'loose.md');
+  fs.writeFileSync(loose, '# loose\n\nstays here\n');
+  t = await launchApp({ reuse, args: [loose] });
+  page = t.page;
+  await expect(editor(page)).toContainText('stays here');
+  await expect.poll(() => tabs(page)).toEqual(['a', 'loose']);
+  await editor(page).click();
+  await page.keyboard.press('Control+End');
+  await page.keyboard.type(' and was edited');
+  await expect.poll(() => fs.readFileSync(loose, 'utf8'), { timeout: 10_000 }).toContain('stays here and was edited');
+  expect(fs.existsSync(path.join(reuse.vaultDir, 'loose.md'))).toBe(false);
+  await page.waitForTimeout(1500);
+  await t.close();
+
+  // Temporary: the next start shows the vault's own tabs only
+  t = await launchApp({ reuse });
+  await expect.poll(() => tabs(t!.page)).toEqual(['a']);
+});
+
 test('50: while running, a note, a file outside the vault and a note of another vault', async () => {
   let page = await start({ notes: NOTES });
   const second = tempDir();
@@ -167,13 +194,19 @@ test('50: while running, a note, a file outside the vault and a note of another 
   await expect(editor(page)).toContainText('second');
   await expect.poll(() => tabs(page)).toEqual(['a', 'b']);
 
+  // A file outside every vault: a temporary tab, saved back to where it is, never copied into the vault
   const loose = path.join(tempDir(), 'loose.md');
-  fs.writeFileSync(loose, '# loose\n');
+  fs.writeFileSync(loose, '# loose\n\nstays here\n');
   openWith(loose);
-  await expect(page.getByText(/"loose\.md" is not in one of your vaults/)).toBeVisible();
-  await expect(editor(page)).toContainText('second');
-  expect(fs.readFileSync(loose, 'utf8')).toBe('# loose\n');
+  await expect(editor(page)).toContainText('stays here');
+  await expect.poll(() => tabs(page)).toEqual(['a', 'b', 'loose']);
   expect(fs.existsSync(at('loose.md'))).toBe(false);
+  await editor(page).click();
+  await page.keyboard.press('Control+End');
+  await page.keyboard.type(' and was edited');
+  await expect.poll(() => fs.readFileSync(loose, 'utf8'), { timeout: 10_000 }).toContain('stays here and was edited');
+  expect(fs.existsSync(at('loose.md'))).toBe(false);
+  expect(path.basename(loose)).toBe('loose.md');
 
   openWith(path.join(second, 'far.md'));
   await expect(editor(page)).toContainText('elsewhere');

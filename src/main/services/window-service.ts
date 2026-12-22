@@ -30,6 +30,8 @@ import { ImportService } from './import-service';
 import { Result, ok, err } from '../../shared/result';
 import type { NoteListItem, StartupState, AccentName, SetPaneWidthsArgs, SetOpenTabsArgs, SidebarPlace, AppSettingsContract } from '../../shared/ipc';
 import { pathExists } from '../platform/path-exists';
+import { ExternalNotes } from './external-notes';
+import { isExternalNotePath } from '../../shared/domain/external-note';
 import { FIRST_PAGE_LENGTH, firstPageViewOf, type FirstPageView } from '../../shared/domain/first-page';
 
 export interface WindowServiceOptions {
@@ -75,6 +77,8 @@ export class WindowService {
   private readonly imageDownloader: ImageDownloader;
   private readonly indexClient?: IndexClient | undefined;
   private readonly vaultReader: VaultReader;
+  /** Markdown files outside every vault that the user opened from File Explorer, shown as temporary tabs */
+  private readonly externalNotes = new ExternalNotes();
   private readonly watcherAdapter?: { start(): Promise<void>; stop(): Promise<void> };
   private readonly watcherFactory?: (vaultPath: string) => { start(): Promise<void>; stop(): Promise<void> };
   private readonly jobService?: JobService;
@@ -532,12 +536,18 @@ export class WindowService {
     // 2b. Set Open Tabs
     this.ipcRouter.register('window.setOpenTabs', async (args: SetOpenTabsArgs) => {
       if (this.activeVault) {
+        // A file from outside the vaults is a temporary tab: it is not remembered for the next start
+        const openTabs = args.openTabs.filter((tabPath) => !isExternalNotePath(tabPath));
+        const activeTabPath = isExternalNotePath(args.activeTabPath) ? (openTabs[openTabs.length - 1] ?? null) : args.activeTabPath;
         // A caller that sends no histories (an older one) leaves the saved ones as they are
-        const tabHistories = args.tabHistories ?? this.firstPaintState?.tabHistories;
+        const sentHistories = args.tabHistories
+          ? Object.fromEntries(Object.entries(args.tabHistories).filter(([tabPath]) => !isExternalNotePath(tabPath)))
+          : undefined;
+        const tabHistories = sentHistories ?? this.firstPaintState?.tabHistories;
         const updatedState: FirstPaintState = {
           ...this.firstPaintState,
-          openTabs: Array.from(args.openTabs),
-          activeTabPath: args.activeTabPath,
+          openTabs,
+          activeTabPath,
           firstPageNotes: this.firstPaintState?.firstPageNotes ?? [],
           ...(tabHistories ? { tabHistories: { ...tabHistories } } : {})
         };
@@ -592,6 +602,11 @@ export class WindowService {
 
     // 5. Note channels
     this.ipcRouter.register('note.read', async (args, event) => {
+      if (isExternalNotePath(args.path)) {
+        const external = await this.externalNotes.read(args.path);
+        if (!external.ok) return external;
+        return ok({ path: args.path, text: external.value.text, modified: external.value.mtimeMs });
+      }
       const vault = this.vaultFor(event);
       if (!vault) return err({ kind: 'vaultUnavailable' });
       const res = await this.noteService.readNote(vault.path, args.path);
@@ -603,6 +618,8 @@ export class WindowService {
       });
     });
     this.ipcRouter.register('note.save', async (args, event) => {
+      // A file outside the vaults is saved back to where it is, and is not part of any vault's index
+      if (isExternalNotePath(args.path)) return this.externalNotes.save(args.path, args.text, args.expected);
       const vault = this.vaultFor(event);
       if (!vault) return err({ kind: 'vaultUnavailable' });
       const res = await this.noteService.saveNote(vault.path, args.path, args.text, args.expected);
@@ -1055,6 +1072,11 @@ export class WindowService {
         resolve();
       });
     });
+  }
+
+  /** The stand-in path for a markdown file outside every vault that the user opened, or the reason it cannot be */
+  registerExternalNote(file: string): Promise<Result<string>> {
+    return this.externalNotes.register(file);
   }
 
   /** Shows a short message in the main window, once it can hear it */

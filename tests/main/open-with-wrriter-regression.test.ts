@@ -61,6 +61,7 @@ describe('Opening it', () => {
     getVaults: async () => [vault, other],
     openMainWindow: vi.fn(async () => undefined),
     showNote: vi.fn(async () => ({ ok: shown })),
+    showOutside: vi.fn(async (_file: string) => ({ ok: shown })),
     notice: vi.fn(async (_message: string) => undefined)
   });
 
@@ -71,13 +72,19 @@ describe('Opening it', () => {
     expect(d.notice).not.toHaveBeenCalled();
   });
 
-  it('says so for a file outside every vault, and leaves it as it was', async () => {
+  it('shows a file outside every vault as a temporary tab, and leaves it as it was', async () => {
     const d = deps();
     await openFileFromWindows(outside, d);
     expect(d.showNote).not.toHaveBeenCalled();
-    expect(d.openMainWindow).toHaveBeenCalled();
-    expect(d.notice.mock.calls[0]![0]).toMatch(/"loose\.md" is not in one of your vaults/);
+    expect(d.showOutside).toHaveBeenCalledWith(outside);
+    expect(d.notice).not.toHaveBeenCalled();
     expect(fs.readFileSync(outside, 'utf8')).toBe('# loose\n');
+  });
+
+  it('says so when a file outside every vault cannot be shown', async () => {
+    const d = deps(false);
+    await openFileFromWindows(outside, d);
+    expect(d.notice.mock.calls[0]![0]).toMatch(/"loose\.md" could not be opened/);
   });
 
   it('says so when the vault cannot be shown, or the file is gone', async () => {
@@ -88,5 +95,6 @@ describe('Opening it', () => {
     const gone = deps();
     await openFileFromWindows(path.join(vault.path, 'gone.md'), gone);
     expect(gone.notice.mock.calls[0]![0]).toMatch(/was not found/);
+    expect(gone.showOutside).not.toHaveBeenCalled();
   });
 });

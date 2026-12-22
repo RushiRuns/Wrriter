@@ -595,6 +595,30 @@ export class CaptureService {
   }
 
   /**
+   * Shows a markdown file from outside every vault in a new tab of the main window, as a temporary
+   * view: it is not put in the saved tabs, so it is not there at the next start. The file keeps its
+   * place on disk, and what is typed is saved back to it.
+   */
+  async showExternalInMain(file: string): Promise<Result<void>> {
+    const registered = await this.windowService.registerExternalNote(file);
+    if (!registered.ok) return registered;
+
+    let mainWin: BrowserWindow;
+    if (this.mainWindowOpener) {
+      mainWin = await this.mainWindowOpener();
+    } else {
+      mainWin = await this.windowService.createMainWindow();
+      mainWin.show();
+      mainWin.focus();
+    }
+    await this.windowService.whenMainWindowReady();
+    // Closed again while it was waited for
+    if (mainWin.isDestroyed()) return ok(undefined);
+    mainWin.webContents.send('note:opened-in-main', { path: registered.value, newTab: true });
+    return ok(undefined);
+  }
+
+  /**
    * Toggles Always On Top on the calling capture or pop-out window.
    */
   setAlwaysOnTop(alwaysOnTop: boolean, sender: WebContents): Result<void> {

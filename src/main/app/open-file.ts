@@ -1,4 +1,3 @@
-import fs from 'node:fs';
 import path from 'node:path';
 import { pathExists } from '../platform/path-exists';
 
@@ -32,30 +31,29 @@ export interface OpenFileDeps<V> {
   /** Shows the main window, making it if needed */
   readonly openMainWindow: () => Promise<unknown>;
   readonly showNote: (vault: V, relPath: string) => Promise<{ readonly ok: boolean }>;
+  /** Shows a file that is in no vault as a temporary tab; it is saved back to where it is */
+  readonly showOutside: (file: string) => Promise<{ readonly ok: boolean }>;
   readonly notice: (message: string) => Promise<void>;
 }
 
 /**
- * Opens a note of a vault in the main window. A file outside every vault is left where it is and
- * not changed: Wrriter only works on files in a vault, and says so.
+ * Opens a markdown file named by File Explorer. A note of a vault is shown as that note. A file in
+ * no vault is shown as a temporary tab: it stays where it is, is not added to a vault, and what is
+ * typed in it is saved back to the file.
  */
 export async function openFileFromWindows<V extends { readonly path: string }>(
   file: string,
   deps: OpenFileDeps<V>
 ): Promise<void> {
-  const found = await pathExists(file) ? vaultContaining(file, await deps.getVaults()) : null;
   const name = path.basename(file);
-  if (found) {
-    const shown = await deps.showNote(found.vault, found.relPath);
-    if (shown.ok) return;
+  if (!(await pathExists(file))) {
     await deps.openMainWindow();
-    await deps.notice(`"${name}" could not be opened.`);
+    await deps.notice(`"${name}" was not found, so Wrriter did not open it.`);
     return;
   }
+  const found = vaultContaining(file, await deps.getVaults());
+  const shown = found ? await deps.showNote(found.vault, found.relPath) : await deps.showOutside(file);
+  if (shown.ok) return;
   await deps.openMainWindow();
-  await deps.notice(
-    await pathExists(file)
-      ? `"${name}" is not in one of your vaults, so Wrriter did not open it. Drag it onto the note list to import a copy.`
-      : `"${name}" was not found, so Wrriter did not open it.`
-  );
+  await deps.notice(`"${name}" could not be opened.`);
 }

@@ -103,7 +103,8 @@ describe('Pane Spacing Contract (M1/M2)', () => {
     const lmenuMatch = cssContent.match(/\.lmenu\s*\{([^}]+)\}/);
     expect(lmenuMatch).toBeTruthy();
     expect(lmenuMatch![1]).toContain('background: var(--pop)');
-    expect(lmenuMatch![1]).toContain('box-shadow: 0 0 0 1px var(--line), var(--shadow)');
+    // The Notion look draws a hairline edge and a soft layered shadow
+    expect(lmenuMatch![1]).toMatch(/box-shadow:[\s\S]*rgba\(0, 0, 0, \.14\)/);
   });
 
   it('ensures .sin has width: 100% and box-sizing: border-box without hardcoded 247px width', () => {

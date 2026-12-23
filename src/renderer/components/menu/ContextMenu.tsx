@@ -43,14 +43,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
         position: 'fixed',
         left: Math.max(8, left),
         top: Math.max(8, top),
-        minWidth: 200,
-        zIndex: 1000,
-        listStyle: 'none',
-        margin: 0,
-        padding: 'var(--s-2)',
-        borderRadius: 'var(--r-l)',
-        background: 'var(--pop)',
-        boxShadow: '0 0 0 1px var(--line), var(--shadow)'
+        zIndex: 1000
       }}
     >
       <MenuList items={items} />

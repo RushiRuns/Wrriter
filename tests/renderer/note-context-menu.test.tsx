@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -66,8 +68,9 @@ describe('Note List Context Menu (M2)', () => {
       expect(html).toContain('Delete note');
       expect(html).toContain('class="vmd"');
       expect(html).toContain('var(--dgr)');
-      expect(html).toContain('var(--pop)');
-      expect(html).toContain('var(--r-l)');
+      // The look (the panel colour) is in the shared stylesheet, not inline
+      const css = readFileSync(resolve(__dirname, '../../src/renderer/styles/components.css'), 'utf8');
+      expect(css).toMatch(/\.lmenu \{[^}]*var\(--pop\)/);
     });
 
     it('renders sub-flyout indicator when item has children', () => {

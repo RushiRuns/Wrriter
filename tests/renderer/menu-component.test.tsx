@@ -47,7 +47,7 @@ describe('MenuItem and MenuDivider are the rows', () => {
 
   it('a disabled row says so and has no hover look', () => {
     const html = row(<MenuItem label="Pop out" isDisabled />);
-    expect(html).toContain('class="vi disabled"');
+    expect(html).toContain('class="vi disabled');
     expect(html).toContain('aria-disabled="true"');
     expect(html).toContain('opacity:0.5');
   });
@@ -83,7 +83,7 @@ describe('MenuItem and MenuDivider are the rows', () => {
     expect(html).toContain('class="vmd"');
     expect(html).toContain('aria-haspopup="menu"');
     expect(html).toContain('aria-expanded="false"');
-    expect(html).toContain('class="vi disabled"');
+    expect(html).toContain('class="vi disabled');
   });
 });
 

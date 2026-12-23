@@ -517,3 +517,60 @@ export const ArrowDownIcon: React.FC<IconProps> = ({ className = 'ic m', style }
 
 
 
+
+// ---------------------------------------------------------------------------
+// Menu icons. One line style, 16 px, drawn with the colour of the row.
+// ---------------------------------------------------------------------------
+const menuIcon =
+  (...paths: string[]): React.FC<IconProps> =>
+  ({ className = 'ic m', style }) => (
+    <svg className={className} style={style} viewBox="0 0 24 24" aria-hidden="true">
+      {paths.map((d) => (
+        <path key={d} d={d} />
+      ))}
+    </svg>
+  );
+
+export const RenameIcon = menuIcon('M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16v4z', 'M13.5 6.5l4 4');
+export const XIcon = menuIcon('M6 6l12 12M18 6L6 18');
+export const CloseOthersIcon = menuIcon(
+  'M5 4h14a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z',
+  'M9 9l6 6M15 9l-6 6'
+);
+export const CloseToRightIcon = menuIcon('M4 12h11M11 8l4 4-4 4', 'M20 5v14');
+export const CopyIcon = menuIcon(
+  'M9 9h10a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1V10a1 1 0 0 1 1-1z',
+  'M15 9V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v9a1 1 0 0 0 1 1h3'
+);
+export const OpenFileIcon = menuIcon('M14 4h6v6', 'M20 4l-9 9', 'M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5');
+export const RemoveIcon = menuIcon('M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0', 'M8 12h8');
+export const MergeIcon = menuIcon('M7 4v6a5 5 0 0 0 5 5', 'M17 4v6a5 5 0 0 1-5 5', 'M12 15v5');
+export const ReplaceIcon = menuIcon(
+  'M4 12a8 8 0 0 1 14-5l2 2M20 4v5h-5',
+  'M20 12a8 8 0 0 1-14 5l-2-2M4 20v-5h5'
+);
+export const ImportIcon = menuIcon('M12 4v11M8 11l4 4 4-4', 'M5 19h14');
+export const SelectNotesIcon = menuIcon(
+  'M5 4h14a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z',
+  'M8.5 12l2.5 2.5 4.5-5'
+);
+export const EyeIcon = menuIcon('M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z', 'M12 9.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5z');
+export const CalendarIcon = menuIcon(
+  'M5 5h14a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z',
+  'M4 10h16M8 3v4M16 3v4'
+);
+export const ImageIcon = menuIcon(
+  'M5 4h14a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z',
+  'M4 16l5-5 4 4 2-2 5 5',
+  'M9 8.5h.01'
+);
+export const TextLinesIcon = menuIcon('M5 7h14M5 12h14M5 17h9');
+export const ReorderIcon = menuIcon('M8 4v16M5 7l3-3 3 3', 'M16 20V4M13 17l3 3 3-3');
+export const ClockIcon = menuIcon('M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0', 'M12 7v5l3 2');
+export const TitleTextIcon = menuIcon('M5 7V5h14v2', 'M12 5v14M9 19h6');
+export const RowAboveIcon = menuIcon('M4 12h16v7a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1z', 'M12 3v6M9 6h6');
+export const RowBelowIcon = menuIcon('M4 12h16V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1z', 'M12 15v6M9 18h6');
+export const ColumnLeftIcon = menuIcon('M12 4v16h7a1 1 0 0 0 1-1V5a1 1 0 0 0-1-1z', 'M3 12h6M6 9v6');
+export const ColumnRightIcon = menuIcon('M12 4v16H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z', 'M15 12h6M18 9v6');
+export const DeleteRowIcon = menuIcon('M4 9h16v6H4z', 'M10 10.5l4 3M14 10.5l-4 3');
+export const DeleteColumnIcon = menuIcon('M9 4h6v16H9z', 'M10.5 10l3 4M13.5 10l-3 4');

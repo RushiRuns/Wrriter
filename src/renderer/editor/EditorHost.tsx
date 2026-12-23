@@ -77,7 +77,25 @@ import { mergeOutsideProperties, readNoteFields } from './note-fields';
 import { backlinkLookup } from './backlinks';
 import { ContextMenu } from '../components/menu/ContextMenu';
 import { TabStrip } from '../components/TabStrip';
-import { PopOutIcon } from '../components/icons';
+import {
+  PopOutIcon,
+  XIcon,
+  CloseOthersIcon,
+  CloseToRightIcon,
+  ShowInExplorerIcon,
+  OpenFileIcon,
+  CopyIcon,
+  RemoveIcon,
+  ReplaceIcon,
+  RenameIcon,
+  RowAboveIcon,
+  RowBelowIcon,
+  ColumnLeftIcon,
+  ColumnRightIcon,
+  DeleteRowIcon,
+  DeleteColumnIcon,
+  TrashTileIcon
+} from '../components/icons';
 import { markdownToTipTapDoc, tipTapDocToMarkdown, type TipTapDocJSON } from './markdown-converter';
 import { placeCaretNear } from './click-empty-space';
 import { currentLinkAddress, linkChange, linkRefusal } from './link-edit';
@@ -118,6 +136,17 @@ import {
 } from '../../shared/domain/titles';
 
 /** Links that open on a click: to a note, or to the web */
+/** The icon of each row of the table options menu */
+const TABLE_MENU_ICONS: Record<string, React.ReactNode> = {
+  'row-above': <RowAboveIcon />,
+  'row-below': <RowBelowIcon />,
+  'col-left': <ColumnLeftIcon />,
+  'col-right': <ColumnRightIcon />,
+  'delete-row': <DeleteRowIcon />,
+  'delete-col': <DeleteColumnIcon />,
+  'delete-table': <TrashTileIcon />
+};
+
 const LINK_SELECTOR = '.wl:not(.web), a.wl.web, a.wl.md-link';
 
 export function formatNoteDate(d: Date | number): string {
@@ -2980,23 +3009,27 @@ export const EditorHost: React.FC<EditorHostProps> = ({
             {
               id: 'close-tab',
               label: 'Close tab',
+              icon: <XIcon />,
               shortcut: 'Ctrl+W',
               onClick: () => handleCloseTab(null, tabContextMenu.tabPath)
             },
             {
               id: 'close-other-tabs',
               label: 'Close other tabs',
+              icon: <CloseOthersIcon />,
               onClick: () => handleCloseOtherTabs(tabContextMenu.tabPath)
             },
             {
               id: 'close-tabs-right',
               label: 'Close tabs to the right',
+              icon: <CloseToRightIcon />,
               onClick: () => handleCloseTabsToRight(tabContextMenu.tabPath)
             },
             { id: 'div-1', label: '', isDivider: true },
             {
               id: 'show-in-explorer',
               label: 'Show in File Explorer',
+              icon: <ShowInExplorerIcon />,
               onClick: () => {
                 if (window.wrriter?.showItemInFolder) {
                   void window.wrriter.showItemInFolder(tabContextMenu.tabPath);
@@ -3006,7 +3039,7 @@ export const EditorHost: React.FC<EditorHostProps> = ({
             {
               id: 'pop-out',
               label: 'Pop out',
-              icon: <PopOutIcon style={{ width: 14, height: 14 }} />,
+              icon: <PopOutIcon />,
               onClick: () => {
                 void window.wrriter?.capture?.openPopOut({ path: tabContextMenu.tabPath });
               }
@@ -3022,7 +3055,7 @@ export const EditorHost: React.FC<EditorHostProps> = ({
           menuId="table-menu"
           x={tableMenu.x}
           y={tableMenu.y}
-          items={tableMenu.items}
+          items={tableMenu.items.map((it) => ({ ...it, icon: TABLE_MENU_ICONS[it.id] }))}
           onClose={() => setTableMenu(null)}
         />
       )}
@@ -3038,18 +3071,21 @@ export const EditorHost: React.FC<EditorHostProps> = ({
             {
               id: 'open',
               label: 'Open',
+              icon: <OpenFileIcon />,
               isDisabled: fileChipContextMenu.missing,
               onClick: () => runFileChipAction('open', fileChipContextMenu)
             },
             {
               id: 'show-in-explorer',
               label: 'Show in File Explorer',
+              icon: <ShowInExplorerIcon />,
               isDisabled: fileChipContextMenu.missing,
               onClick: () => runFileChipAction('show', fileChipContextMenu)
             },
             {
               id: 'copy',
               label: 'Copy',
+              icon: <CopyIcon />,
               isDisabled: fileChipContextMenu.missing,
               onClick: () => runFileChipAction('copy', fileChipContextMenu)
             },
@@ -3057,6 +3093,7 @@ export const EditorHost: React.FC<EditorHostProps> = ({
             {
               id: 'remove',
               label: 'Remove from note',
+              icon: <RemoveIcon />,
               isDanger: true,
               onClick: () => runFileChipAction('remove', fileChipContextMenu)
             }
@@ -3091,6 +3128,7 @@ export const EditorHost: React.FC<EditorHostProps> = ({
             {
               id: 'tag-change-here',
               label: 'Change in this note',
+              icon: <ReplaceIcon />,
               onClick: () => {
                 if (tagTab()) showAdder({ replacing: tagMenu.tag });
               }
@@ -3098,12 +3136,14 @@ export const EditorHost: React.FC<EditorHostProps> = ({
             {
               id: 'tag-rename-everywhere',
               label: 'Rename everywhere…',
+              icon: <RenameIcon />,
               onClick: () =>
                 window.dispatchEvent(new CustomEvent('wrriter:rename-tag', { detail: { tag: tagMenu.tag } }))
             },
             {
               id: 'tag-remove-here',
               label: 'Remove from this note',
+              icon: <RemoveIcon />,
               onClick: () => handleRemoveTag(tagMenu.tag)
             }
           ]}

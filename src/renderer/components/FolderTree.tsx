@@ -7,7 +7,12 @@ import {
   FolderOpenIcon,
   ChevronRightIcon,
   PlusIcon,
-  MoveToFolderIcon
+  MoveToFolderIcon,
+  FolderAddIcon,
+  ImportIcon,
+  RenameIcon,
+  ShowInExplorerIcon,
+  TrashTileIcon
 } from './icons';
 import { ContextMenu, type ContextMenuItem } from './menu/ContextMenu';
 import { Dialog } from './Dialog';
@@ -831,6 +836,7 @@ export const FolderTree: React.FC<FolderTreeProps> = ({
             moveFolderSubmenuItems.push({
               id: 'no-dest-available',
               label: 'No other destinations',
+              icon: <FolderClosedIcon />,
               isDisabled: true
             });
           } else {
@@ -838,6 +844,7 @@ export const FolderTree: React.FC<FolderTreeProps> = ({
             moveFolderSubmenuItems.push({
               id: 'choose-destination-dialog',
               label: 'Choose destination...',
+              icon: <FolderOpenIcon />,
               onClick: () => {
                 setMoveFolderTarget(contextMenu.folder);
                 setMoveFolderSearch('');
@@ -856,6 +863,7 @@ export const FolderTree: React.FC<FolderTreeProps> = ({
                 {
                   id: 'new-folder',
                   label: 'New folder',
+                  icon: <FolderAddIcon />,
                   onClick: () => {
                     const parentPath = contextMenu.folder?.relPath ?? null;
                     startCreateFolder(parentPath);
@@ -864,6 +872,7 @@ export const FolderTree: React.FC<FolderTreeProps> = ({
                 {
                   id: 'import-notes',
                   label: 'Import notes...',
+                  icon: <ImportIcon />,
                   onClick: () => {
                     const targetPath = contextMenu.folder?.relPath ?? null;
                     onImportNotes?.(targetPath);
@@ -874,6 +883,7 @@ export const FolderTree: React.FC<FolderTreeProps> = ({
                       {
                         id: 'rename',
                         label: 'Rename',
+                        icon: <RenameIcon />,
                         shortcut: 'F2',
                         onClick: () => handleStartRename(contextMenu.folder!)
                       },
@@ -886,6 +896,7 @@ export const FolderTree: React.FC<FolderTreeProps> = ({
                       {
                         id: 'explorer',
                         label: 'Show in File Explorer',
+                        icon: <ShowInExplorerIcon />,
                         onClick: () => {
                           if (contextMenu.folder?.relPath && window.wrriter?.showItemInFolder) {
                             void window.wrriter.showItemInFolder(contextMenu.folder.relPath);
@@ -896,6 +907,7 @@ export const FolderTree: React.FC<FolderTreeProps> = ({
                       {
                         id: 'delete',
                         label: 'Delete folder',
+                        icon: <TrashTileIcon />,
                         isDanger: true,
                         onClick: () => {
                           setDeleteConfirm({ folder: contextMenu.folder! });

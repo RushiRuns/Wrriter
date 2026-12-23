@@ -21,7 +21,8 @@ import {
   PopOutIcon,
   ArrowUpIcon,
   ArrowDownIcon,
-  HashIcon
+  HashIcon,
+  FolderOpenIcon
 } from '../../components/icons';
 import { tagColorClass } from '../../editor/tag-color';
 import { Dialog } from '../../components/Dialog';
@@ -2804,6 +2805,7 @@ export const MainWindow: React.FC = () => {
             moveSubmenuItems.push({
               id: 'no-folders',
               label: 'No folders available',
+              icon: <FolderClosedIcon />,
               isDisabled: true
             });
           } else {
@@ -2811,6 +2813,7 @@ export const MainWindow: React.FC = () => {
             moveSubmenuItems.push({
               id: 'choose-destination-dialog',
               label: 'Choose destination...',
+              icon: <FolderOpenIcon />,
               onClick: () => {
                 setMoveNoteModalTarget(noteContextMenu.note);
                 setMoveNoteSearch('');

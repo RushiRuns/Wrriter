@@ -270,10 +270,10 @@ const MenusDemo: React.FC = () => {
           y={context?.y ?? 0}
           onClose={() => setContext(null)}
           items={[
-            { id: 'pin', label: 'Pin note', onClick: () => {} },
-            { id: 'move', label: 'Move to folder', children: [{ id: 'ideas', label: 'Ideas', onClick: () => {} }] },
+            { id: 'pin', label: 'Pin note', icon: <Icons.PinIcon />, onClick: () => {} },
+            { id: 'move', label: 'Move to folder', icon: <Icons.MoveToFolderIcon />, children: [{ id: 'ideas', label: 'Ideas', icon: <Icons.FolderClosedIcon />, onClick: () => {} }] },
             { id: 'div', label: '', isDivider: true },
-            { id: 'delete', label: 'Delete note', isDanger: true, onClick: () => {} }
+            { id: 'delete', label: 'Delete note', icon: <Icons.TrashTileIcon />, isDanger: true, onClick: () => {} }
           ]}
         />
       </Section>

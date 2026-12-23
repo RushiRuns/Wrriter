@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import type { VaultListItem } from '../../shared/ipc';
 import type { Result } from '../../shared/result';
-import { CheckmarkIcon, FolderAddIcon } from './icons';
+import { CheckmarkIcon, FolderAddIcon, RenameIcon, ShowInExplorerIcon, RemoveIcon, SearchTileIcon } from './icons';
 import { ContextMenu } from './menu/ContextMenu';
 import { openMenu } from './menu/menu-manager';
 
@@ -431,17 +431,20 @@ export const VaultMenu: React.FC<VaultMenuProps> = ({
                   {
                     id: 'rename',
                     label: 'Rename display name',
+                    icon: <RenameIcon />,
                     onClick: () => handleStartRename(contextMenu.vault)
                   },
                   {
                     id: 'explorer',
                     label: 'Show in File Explorer',
+                    icon: <ShowInExplorerIcon />,
                     onClick: () => handleShowInExplorer(contextMenu.vault.id)
                   },
                   { id: 'div-1', label: '', isDivider: true },
                   {
                     id: 'remove',
                     label: 'Remove from Wrriter',
+                    icon: <RemoveIcon />,
                     isDanger: true,
                     onClick: () => handleRemoveVault(contextMenu.vault.id)
                   }
@@ -450,12 +453,14 @@ export const VaultMenu: React.FC<VaultMenuProps> = ({
                   {
                     id: 'locate',
                     label: 'Locate vault...',
+                    icon: <SearchTileIcon />,
                     onClick: () => handleLocateVault(contextMenu.vault.id)
                   },
                   { id: 'div-1', label: '', isDivider: true },
                   {
                     id: 'remove',
                     label: 'Remove from list',
+                    icon: <RemoveIcon />,
                     isDanger: true,
                     onClick: () => handleRemoveVault(contextMenu.vault.id)
                   }

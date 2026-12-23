@@ -92,7 +92,7 @@ export const MenuItem: React.FC<MenuItemProps> = ({
   const { onClose } = useContext(MenuContext);
   return (
     <li
-      className={`vi ${isDisabled ? 'disabled' : ''}`.trim()}
+      className={`vi${isDisabled ? ' disabled' : ''}${isDanger ? ' danger' : ''}`}
       role="menuitem"
       aria-disabled={isDisabled || undefined}
       style={{
@@ -124,7 +124,7 @@ export const MenuItem: React.FC<MenuItemProps> = ({
 };
 
 export const MenuDivider: React.FC<{ style?: React.CSSProperties }> = ({ style }) => (
-  <li className="vmd" style={{ height: 1, margin: 'var(--s-2) 0', backgroundColor: 'var(--line)', ...style }} />
+  <li className="vmd" role="separator" style={style} />
 );
 
 /** An item described as data (the right-click menus build their items this way) */
@@ -148,12 +148,6 @@ const SUBMENU_CLOSE_DELAY_MS = 150;
 
 const listItemStyle = (isDisabled: boolean, isDanger: boolean, extra?: React.CSSProperties): React.CSSProperties => ({
   cursor: isDisabled ? 'default' : 'pointer',
-  height: 'var(--ctl)',
-  padding: '0 var(--s-2)',
-  borderRadius: 'var(--r-s)',
-  display: 'flex',
-  alignItems: 'center',
-  gap: 'var(--s-3)',
   color: isDanger ? 'var(--dgr)' : isDisabled ? 'var(--tx3)' : 'var(--tx)',
   opacity: isDisabled ? 0.5 : 1,
   ...extra
@@ -214,7 +208,7 @@ export const MenuList: React.FC<{
         return (
           <li
             key={item.id}
-            className={`vi ${isDisabled ? 'disabled' : ''}`}
+            className={`vi${isDisabled ? ' disabled' : ''}${isDanger ? ' danger' : ''}${isSubmenuOpen ? ' open' : ''}`}
             role="menuitem"
             aria-disabled={isDisabled}
             aria-haspopup={hasChildren ? 'menu' : undefined}
@@ -222,8 +216,7 @@ export const MenuList: React.FC<{
             style={listItemStyle(isDisabled, isDanger, {
               position: 'relative',
               // .vi clips its content, which cut the flyout off: it hung outside the row and was never seen
-              overflow: 'visible',
-              backgroundColor: isSubmenuOpen ? 'var(--line)' : undefined
+              overflow: 'visible'
             })}
             onMouseEnter={(e) => {
               cancelClose();
@@ -284,13 +277,7 @@ export const MenuList: React.FC<{
                   maxWidth: 260,
                   maxHeight: 'min(360px, calc(100vh - 32px))',
                   overflowY: 'auto',
-                  zIndex: 1001,
-                  listStyle: 'none',
-                  margin: 0,
-                  padding: 'var(--s-2)',
-                  borderRadius: 'var(--r-l)',
-                  background: 'var(--pop)',
-                  boxShadow: '0 0 0 1px var(--line), var(--shadow)'
+                  zIndex: 1001
                 }}
                 onMouseEnter={cancelClose}
                 onMouseLeave={closeSoon}
@@ -303,7 +290,7 @@ export const MenuList: React.FC<{
                   return (
                     <li
                       key={child.id}
-                      className={`vi ${childDisabled ? 'disabled' : ''}`}
+                      className={`vi${childDisabled ? ' disabled' : ''}${childDanger ? ' danger' : ''}`}
                       role="menuitem"
                       aria-disabled={childDisabled}
                       style={listItemStyle(childDisabled, childDanger, {

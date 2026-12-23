@@ -2325,17 +2325,90 @@
    UI Slice 4: Menus, Slash Menu and Floating Toolbar
    ========================================================================== */
 
-/* Base List Menu (Flyout / Dropdowns) */
+/* Base List Menu (Flyout / Dropdowns): the Notion look. A plain panel with a hairline edge and a
+   soft shadow; compact 26 px rows with a muted icon, a light grey wash under the pointer. */
 .lmenu {
   list-style: none;
   margin: 0;
-  padding: var(--s-2);
-  border-radius: var(--r-l);
+  padding: 4px;
+  min-width: 188px;
+  border-radius: 6px;
   background: var(--pop);
-  box-shadow: 0 0 0 1px var(--line), var(--shadow);
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--tx) 9%, transparent),
+    0 3px 6px rgba(0, 0, 0, .10),
+    0 9px 24px rgba(0, 0, 0, .14);
   transform-origin: top right;
   animation: lin var(--t-fast) var(--ease-arrive) both;
   box-sizing: border-box;
+  user-select: none;
+}
+
+.lmenu .vi {
+  height: 26px;
+  padding: 0 8px 0 6px;
+  gap: 8px;
+  border-radius: 4px;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--tx);
+  transition: background-color 60ms linear;
+}
+.lmenu .vi .vn {
+  font-weight: var(--fw-regular);
+  font-size: 13px;
+}
+/* One icon column: every icon is 16 px, muted, and sits in the same place */
+.lmenu .vi > svg,
+.lmenu .vi > span > svg {
+  width: 16px !important;
+  height: 16px !important;
+  flex: none;
+  color: var(--tx2);
+  stroke-width: 1.7;
+}
+.lmenu .vi > span:has(> svg) {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+}
+.lmenu .vi:hover:not(.disabled),
+.lmenu .vi.open {
+  box-shadow: none;
+  background: var(--hov);
+}
+/* Shortcut and hint text stay quiet */
+.lmenu .vi > span:not(.vn):not(.ck):not(:has(> svg)) {
+  color: var(--tx3);
+  font-size: 12px;
+}
+/* A destructive row: red at rest, a soft red wash under the pointer */
+.lmenu .vi.danger,
+.lmenu .vi.danger .vn,
+.lmenu .vi.danger > svg,
+.lmenu .vi.danger > span > svg {
+  color: var(--dgr) !important;
+}
+.lmenu .vi.danger:hover:not(.disabled) {
+  background: color-mix(in srgb, var(--dgr) 12%, transparent);
+}
+.lmenu .vi.disabled {
+  opacity: .4 !important;
+}
+.lmenu .vi .ck {
+  width: 14px;
+  height: 14px;
+}
+.lmenu .vi .ck svg {
+  width: 14px;
+  height: 14px;
+}
+.lmenu .vmd {
+  height: 1px;
+  margin: 4px 6px;
+  padding: 0;
+  list-style: none;
+  background: color-mix(in srgb, var(--tx) 9%, transparent);
 }
 
 /* Editor Three-Dot Menu Container (Pinned in top right corner of third pane) */
@@ -2362,15 +2435,8 @@
 .lmenu.ctx {
   position: fixed;
   z-index: 1000;
-  min-width: 200px;
-  list-style: none;
-  margin: 0;
-  padding: var(--s-2);
-  border-radius: var(--r-l);
-  background: var(--pop);
-  box-shadow: 0 0 0 1px var(--line), var(--shadow);
+  min-width: 188px;
   transform-origin: top left;
-  animation: lin var(--t-fast) var(--ease-arrive) both;
 }
 
 /* Slash Menu */

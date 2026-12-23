@@ -9,7 +9,7 @@ import {
   type TagNode
 } from '../../shared/domain/tags';
 import { isUnderTag } from '../../shared/domain/inline-tags';
-import { ChevronRightIcon, HashIcon, MoreDotsIcon, PlusIcon } from './icons';
+import { ChevronRightIcon, HashIcon, MoreDotsIcon, PlusIcon, RenameIcon, MergeIcon, TrashTileIcon } from './icons';
 import { ContextMenu } from './menu/ContextMenu';
 import { Dialog } from './Dialog';
 import { tagActionQuestion, tagActionStartedNotice } from './tag-actions';
@@ -503,16 +503,20 @@ export const TagTree: React.FC<TagTreeProps> = ({
             {
               id: 'rename-tag',
               label: 'Rename tag',
+              icon: <RenameIcon />,
               onClick: () => handleStartRename(contextMenu.node)
             },
             {
               id: 'merge-tag',
               label: 'Merge tag into...',
+              icon: <MergeIcon />,
               onClick: () => handleStartMerge(contextMenu.node)
             },
             {
               id: 'delete-tag',
               label: 'Delete tag…',
+              icon: <TrashTileIcon />,
+              isDanger: true,
               onClick: () => handleStartDelete(contextMenu.node)
             }
           ]}

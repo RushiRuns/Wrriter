@@ -1,5 +1,19 @@
 import React from 'react';
 import { Menu, MenuItem, MenuDivider, MenuList } from './menu/Menu';
+import {
+  SortIcon,
+  ChevronUpDownIcon,
+  TextLinesIcon,
+  CalendarIcon,
+  ImageIcon,
+  SelectNotesIcon,
+  FolderAddIcon,
+  FolderOpenIcon,
+  ImportIcon,
+  ReorderIcon,
+  ClockIcon,
+  TitleTextIcon
+} from './icons';
 
 export interface NotesPaneMenuProps {
   isOpen: boolean;
@@ -20,21 +34,20 @@ export interface NotesPaneMenuProps {
   onImportFolder?: () => void;
 }
 
+const SORT_ICONS: Record<NotesPaneMenuProps['sortBy'], React.ReactNode> = {
+  manual: <ReorderIcon />,
+  modified: <ClockIcon />,
+  title: <TitleTextIcon />
+};
+
 const SORT_OPTIONS: ReadonlyArray<{ id: NotesPaneMenuProps['sortBy']; label: string }> = [
   { id: 'manual', label: 'Manual' },
   { id: 'modified', label: 'Date modified' },
   { id: 'title', label: 'Title' }
 ];
 
-/** The look of a row of this menu: 32 px, 8 px corners, label at the left and the check mark at the right */
-const ROW_STYLE: React.CSSProperties = {
-  height: 32,
-  padding: '0 8px',
-  borderRadius: 8,
-  display: 'flex',
-  alignItems: 'center',
-  justifyContent: 'space-between'
-};
+/** The look of a row comes from the shared menu styles (.lmenu .vi); nothing is added here */
+const ROW_STYLE: React.CSSProperties = {};
 
 export const NotesPaneMenu: React.FC<NotesPaneMenuProps> = ({
   isOpen,
@@ -66,10 +79,7 @@ export const NotesPaneMenu: React.FC<NotesPaneMenuProps> = ({
         top: 44,
         right: 8,
         minWidth: 248,
-        zIndex: 50,
-        margin: 0,
-        padding: 'var(--s-2)',
-        listStyle: 'none'
+        zIndex: 50
       }}
     >
       {/* 1. Sort by: a flyout beside the row, to the left so it stays over the notes list */}
@@ -79,10 +89,12 @@ export const NotesPaneMenu: React.FC<NotesPaneMenuProps> = ({
           {
             id: 'sort-by',
             label: 'Sort by',
+            icon: <SortIcon />,
             hint: sortLabel,
             children: SORT_OPTIONS.map((option) => ({
               id: `sort-${option.id}`,
               label: option.label,
+              icon: SORT_ICONS[option.id],
               checked: sortBy === option.id,
               onClick: () => onSortByChange(option.id)
             }))
@@ -91,18 +103,18 @@ export const NotesPaneMenu: React.FC<NotesPaneMenuProps> = ({
       />
 
       {/* 2 to 5. The four Show settings: a choice switches it and the menu stays open */}
-      <MenuItem label="Show sort icon" checked={showSortIcon} keepOpen onSelect={onToggleShowSortIcon} style={ROW_STYLE} />
-      <MenuItem label="Show previews" checked={showPreviews} keepOpen onSelect={onToggleShowPreviews} style={ROW_STYLE} />
-      <MenuItem label="Show dates" checked={showDates} keepOpen onSelect={onToggleShowDates} style={ROW_STYLE} />
-      <MenuItem label="Show images" checked={showImages} keepOpen onSelect={onToggleShowImages} style={ROW_STYLE} />
+      <MenuItem icon={<ChevronUpDownIcon className="ic m" />} label="Show sort icon" checked={showSortIcon} keepOpen onSelect={onToggleShowSortIcon} style={ROW_STYLE} />
+      <MenuItem icon={<TextLinesIcon />} label="Show previews" checked={showPreviews} keepOpen onSelect={onToggleShowPreviews} style={ROW_STYLE} />
+      <MenuItem icon={<CalendarIcon />} label="Show dates" checked={showDates} keepOpen onSelect={onToggleShowDates} style={ROW_STYLE} />
+      <MenuItem icon={<ImageIcon />} label="Show images" checked={showImages} keepOpen onSelect={onToggleShowImages} style={ROW_STYLE} />
 
-      <MenuDivider style={{ margin: '6px 0' }} />
+      <MenuDivider />
 
       {/* 6 to 8. Actions: a choice closes the menu */}
-      {onSelectNotes && <MenuItem label="Select notes" onSelect={onSelectNotes} style={ROW_STYLE} />}
-      <MenuItem label="New folder" onSelect={onNewFolder} style={ROW_STYLE} />
-      {onImportNotes && <MenuItem label="Import notes..." onSelect={onImportNotes} style={ROW_STYLE} />}
-      {onImportFolder && <MenuItem label="Import folder..." onSelect={onImportFolder} style={ROW_STYLE} />}
+      {onSelectNotes && <MenuItem icon={<SelectNotesIcon />} label="Select notes" onSelect={onSelectNotes} style={ROW_STYLE} />}
+      <MenuItem icon={<FolderAddIcon />} label="New folder" onSelect={onNewFolder} style={ROW_STYLE} />
+      {onImportNotes && <MenuItem icon={<ImportIcon />} label="Import notes..." onSelect={onImportNotes} style={ROW_STYLE} />}
+      {onImportFolder && <MenuItem icon={<FolderOpenIcon />} label="Import folder..." onSelect={onImportFolder} style={ROW_STYLE} />}
     </Menu>
   );
 };

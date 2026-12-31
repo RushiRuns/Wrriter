@@ -48,6 +48,31 @@ test('the folder and the note come back', async () => {
   await expect(row(page, 'Root.md')).toHaveCount(0);
 });
 
+test('folders stay open or closed as they were left, also with the chosen one inside a closed one', async () => {
+  t = await launchApp({ notes: { ...notes, 'Home/Garden/Seeds.md': '# Seeds\n\nbeans\n' } });
+  let { page } = t;
+  const toggle = (name: string, what: 'Expand' | 'Collapse') => folderRow(page, name).locator(`[aria-label="${what} folder"]`);
+  await toggle('Home', 'Expand').click();
+  await toggle('Work', 'Expand').click();
+  await folderRow(page, 'Ideas').click();
+  // Closed again, with the chosen folder inside it
+  await toggle('Work', 'Collapse').click();
+
+  page = await restart();
+
+  await expect(folderRow(page, 'Garden')).toBeVisible();
+  await expect(toggle('Work', 'Expand')).toBeVisible();
+  await expect(folderRow(page, 'Ideas')).toHaveCount(0);
+  await expect(row(page, 'Work/Ideas/First.md')).toBeVisible();
+
+  // Closing the other one is remembered as well
+  await toggle('Home', 'Collapse').click();
+  page = await restart();
+  await expect(folderRow(page, 'Notes')).toBeVisible();
+  await expect(toggle('Home', 'Expand')).toBeVisible();
+  await expect(folderRow(page, 'Garden')).toHaveCount(0);
+});
+
 test('a folder deleted while Wrriter was closed is not reopened', async () => {
   t = await launchApp({ notes });
   let { page } = t;

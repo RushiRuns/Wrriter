@@ -26,12 +26,17 @@ export const CaretSyncExtension = Extension.create({
       readCaret(view);
       return false;
     };
+    // The editor also asks the key handlers with a key event of its own, after the browser has
+    // already removed a letter. That event was never sent to the page, so it has no target. The
+    // caret has moved back by then: reading it there made Backspace on the first letter of a line
+    // look like Backspace at its start, which joined the line onto the one above.
+    const readOnKey = (view: EditorView, event: KeyboardEvent): boolean => (event.target ? read(view) : false);
 
     return [
       new Plugin({
         key: new PluginKey('caretSync'),
         props: {
-          handleKeyDown: read,
+          handleKeyDown: readOnKey,
           handleDOMEvents: { copy: read, cut: read, paste: read }
         }
       })

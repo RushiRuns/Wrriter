@@ -388,6 +388,37 @@ export const SlashSubheadingIcon: React.FC<IconProps> = ({ className = 'ic', sty
   </svg>
 );
 
+// Slash menu: Headings 3 to 5, drawn like Heading and Subheading (the UI reference has no icon for them)
+export const SlashHeading3Icon: React.FC<IconProps> = ({ className = 'ic', style }) => (
+  <svg className={className} style={style} viewBox="0 0 24 24" aria-hidden="true">
+    <path d="M4 12h8" />
+    <path d="M4 18V6" />
+    <path d="M12 18V6" />
+    <path d="M17.5 10.5c1.7-1 3.5 0 3.5 1.5a2 2 0 0 1-2 2" />
+    <path d="M17 17.5c2 1.5 4 .3 4-1.5a2 2 0 0 0-2-2" />
+  </svg>
+);
+
+export const SlashHeading4Icon: React.FC<IconProps> = ({ className = 'ic', style }) => (
+  <svg className={className} style={style} viewBox="0 0 24 24" aria-hidden="true">
+    <path d="M4 12h8" />
+    <path d="M4 18V6" />
+    <path d="M12 18V6" />
+    <path d="M17 10v3a1 1 0 0 0 1 1h3" />
+    <path d="M21 10v8" />
+  </svg>
+);
+
+export const SlashHeading5Icon: React.FC<IconProps> = ({ className = 'ic', style }) => (
+  <svg className={className} style={style} viewBox="0 0 24 24" aria-hidden="true">
+    <path d="M4 12h8" />
+    <path d="M4 18V6" />
+    <path d="M12 18V6" />
+    <path d="M17 13v-3h4" />
+    <path d="M17 17.7c.4.2.8.3 1.3.3 1.5 0 2.7-1.1 2.7-2.5S19.8 13 18.3 13H17" />
+  </svg>
+);
+
 // 45. Slash menu: Quote
 export const SlashQuoteIcon: React.FC<IconProps> = ({ className = 'ic', style }) => (
   <svg className={className} style={style} viewBox="0 0 24 24" aria-hidden="true">

@@ -19,9 +19,12 @@ interface EditorCommandSpec {
   readonly keywords: readonly string[];
 }
 
-/** The names of the five highlight fills and five text colours, in the order of their numbers */
-export const HIGHLIGHT_NAMES = ['yellow', 'green', 'blue', 'pink', 'purple'] as const;
-export const TEXT_COLOUR_NAMES = ['red', 'teal', 'blue', 'purple', 'amber'] as const;
+/**
+ * The names of the nine highlight fills and nine text colours, in the order of their numbers. The
+ * number is what a note's file holds, so a new colour goes at the end.
+ */
+export const HIGHLIGHT_NAMES = ['yellow', 'green', 'blue', 'pink', 'purple', 'grey', 'orange', 'red', 'teal'] as const;
+export const TEXT_COLOUR_NAMES = ['red', 'teal', 'blue', 'purple', 'amber', 'grey', 'green', 'pink', 'orange'] as const;
 
 export const COLOUR_PALETTE_COMMANDS: readonly EditorCommandSpec[] = [
   ...HIGHLIGHT_NAMES.map((name, i) => ({
@@ -53,6 +56,8 @@ export const TURN_INTO_PALETTE_COMMANDS: readonly EditorCommandSpec[] = [
   { id: 'wrriter:turn-into-heading-1', title: 'Turn into heading 1', keywords: ['h1', 'title', 'large', 'convert'] },
   { id: 'wrriter:turn-into-heading-2', title: 'Turn into heading 2', keywords: ['h2', 'subheading', 'medium', 'convert'] },
   { id: 'wrriter:turn-into-heading-3', title: 'Turn into heading 3', keywords: ['h3', 'small heading', 'convert'] },
+  { id: 'wrriter:turn-into-heading-4', title: 'Turn into heading 4', keywords: ['h4', 'small heading', 'convert'] },
+  { id: 'wrriter:turn-into-heading-5', title: 'Turn into heading 5', keywords: ['h5', 'small heading', 'convert'] },
   { id: 'wrriter:turn-into-quote', title: 'Turn into quote', keywords: ['blockquote', 'citation', 'convert'] },
   { id: 'wrriter:turn-into-code-block', title: 'Turn into code block', keywords: ['code', 'fenced', 'convert'] },
   { id: 'wrriter:turn-into-bullet-list', title: 'Turn into bullet list', keywords: ['bullets', 'unordered', 'list', 'convert'] },

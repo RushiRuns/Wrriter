@@ -1237,8 +1237,8 @@
   text-wrap: pretty;
 }
 
-/* Colour and highlights: five soft blocks behind the text (--mk1 to --mk5), five text colours
-   (--tc1 to --tc5). A phrase is one or the other, never both. */
+/* Colour and highlights: nine blocks behind the text (--mk1 to --mk9), nine text colours
+   (--pen1 to --pen9). A phrase is one or the other, never both. */
 .mk {
   padding: 1px 4px;
   margin: 0 -1px;
@@ -1252,11 +1252,19 @@
 .mk.m3 { --mkc: var(--mk3); }
 .mk.m4 { --mkc: var(--mk4); }
 .mk.m5 { --mkc: var(--mk5); }
-.wr .fc1 { color: var(--tc1); }
-.wr .fc2 { color: var(--tc2); }
-.wr .fc3 { color: var(--tc3); }
-.wr .fc4 { color: var(--tc4); }
-.wr .fc5 { color: var(--tc5); }
+.mk.m6 { --mkc: var(--mk6); }
+.mk.m7 { --mkc: var(--mk7); }
+.mk.m8 { --mkc: var(--mk8); }
+.mk.m9 { --mkc: var(--mk9); }
+.wr .fc1 { color: var(--pen1); }
+.wr .fc2 { color: var(--pen2); }
+.wr .fc3 { color: var(--pen3); }
+.wr .fc4 { color: var(--pen4); }
+.wr .fc5 { color: var(--pen5); }
+.wr .fc6 { color: var(--pen6); }
+.wr .fc7 { color: var(--pen7); }
+.wr .fc8 { color: var(--pen8); }
+.wr .fc9 { color: var(--pen9); }
 
 /* Callouts (Retro print) */
 .co {
@@ -2336,8 +2344,7 @@
   background: var(--pop);
   box-shadow:
     0 0 0 1px color-mix(in srgb, var(--tx) 9%, transparent),
-    0 3px 6px rgba(0, 0, 0, .10),
-    0 9px 24px rgba(0, 0, 0, .14);
+    var(--shadow-menu);
   transform-origin: top right;
   animation: lin var(--t-fast) var(--ease-arrive) both;
   box-sizing: border-box;
@@ -2641,6 +2648,12 @@
   flex-direction: column;
   gap: 2px;
   animation: lin var(--t-fast) var(--ease-arrive) both;
+}
+
+/* No room below: the menu opens above the toolbar */
+.ftb-dropdown.above {
+  top: auto;
+  bottom: calc(100% + 4px);
 }
 
 .ftb-dd-item {
@@ -4138,8 +4151,10 @@
   font-size: var(--fs-caption);
 }
 
+/* Nine colours and "none": two rows of five */
 .ftb-swatches {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(5, 22px);
   gap: var(--s-1);
 }
 
@@ -4150,23 +4165,32 @@
   padding: 0;
   border: 1px solid var(--line);
   border-radius: 4px;
-  font-weight: var(--fw-bold);
+  font-size: var(--fs-read);
+  font-weight: var(--fw-heavy);
   cursor: pointer;
 }
 
 .ftb-swatch[aria-pressed="true"] {
   border: 2px solid var(--tx);
 }
-.ftb-swatch.highlight-1 { background: var(--mk1); }
-.ftb-swatch.highlight-2 { background: var(--mk2); }
-.ftb-swatch.highlight-3 { background: var(--mk3); }
-.ftb-swatch.highlight-4 { background: var(--mk4); }
-.ftb-swatch.highlight-5 { background: var(--mk5); }
-.wr .ftb-swatch.text-colour-1 { color: var(--tc1); }
-.wr .ftb-swatch.text-colour-2 { color: var(--tc2); }
-.wr .ftb-swatch.text-colour-3 { color: var(--tc3); }
-.wr .ftb-swatch.text-colour-4 { color: var(--tc4); }
-.wr .ftb-swatch.text-colour-5 { color: var(--tc5); }
+.ftb-swatch.highlight-1 { background: var(--chip1); }
+.ftb-swatch.highlight-2 { background: var(--chip2); }
+.ftb-swatch.highlight-3 { background: var(--chip3); }
+.ftb-swatch.highlight-4 { background: var(--chip4); }
+.ftb-swatch.highlight-5 { background: var(--chip5); }
+.ftb-swatch.highlight-6 { background: var(--chip6); }
+.ftb-swatch.highlight-7 { background: var(--chip7); }
+.ftb-swatch.highlight-8 { background: var(--chip8); }
+.ftb-swatch.highlight-9 { background: var(--chip9); }
+.wr .ftb-swatch.text-colour-1 { color: var(--pen1); }
+.wr .ftb-swatch.text-colour-2 { color: var(--pen2); }
+.wr .ftb-swatch.text-colour-3 { color: var(--pen3); }
+.wr .ftb-swatch.text-colour-4 { color: var(--pen4); }
+.wr .ftb-swatch.text-colour-5 { color: var(--pen5); }
+.wr .ftb-swatch.text-colour-6 { color: var(--pen6); }
+.wr .ftb-swatch.text-colour-7 { color: var(--pen7); }
+.wr .ftb-swatch.text-colour-8 { color: var(--pen8); }
+.wr .ftb-swatch.text-colour-9 { color: var(--pen9); }
 
 /* None: an empty box with a line through it */
 .ftb-swatch.none {

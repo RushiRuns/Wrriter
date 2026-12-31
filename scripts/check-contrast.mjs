@@ -44,6 +44,8 @@ const themeColors = {
     tx2: '#5E5E5E',
     tx3: '#6B6B6B',
     tags: ['#C15343', '#2A836F', '#2B7BB6', '#7F66C2', '#9B6B1C'],
+    inks: ['#D70015', '#007A70', '#0063E5', '#7B2FF7', '#A35F00', '#6B6B70', '#107C1E', '#D1006C', '#C24A00'],
+    fills: ['#FFE866', '#B4F2C2', '#B9DCFF', '#FFC4DD', '#DFCBFF', '#DCDCE0', '#FFD2A3', '#FFC0BC', '#ABF0E8'],
     accents: {
       sky: { accent: '#2F96E0', onacc: '#FFFFFF', link: '#1B73B3' },
       yellow: { accent: '#FFE066', onacc: '#2A2208', fold: '#AD8500' },
@@ -58,6 +60,9 @@ const themeColors = {
     tx2: '#A6A6A6',
     tx3: '#9C9C9C',
     tags: ['#EE8879', '#63BCA7', '#63B0E8', '#A893E0', '#E2AD54'],
+    inks: ['#FF6961', '#2EE6D0', '#4DB8FF', '#BF8CFF', '#FFC933', '#A1A1A6', '#4BE56B', '#FF6FB5', '#FF9940'],
+    // The see-through --mk fills as they look on the page
+    fills: ['#746416', '#256234', '#25527C', '#7C3356', '#5D3C86', '#515154', '#7C4B1E', '#812F2A', '#1A605A'],
     accents: {
       sky: { accent: '#5BB8F2', onacc: '#062235', link: '#8CD0F8' },
       yellow: { accent: '#FFE27A', onacc: '#1D1700', fold: '#FFE27A' },
@@ -89,6 +94,16 @@ for (const [theme, data] of Object.entries(themeColors)) {
     if (ratio < 4.5) {
       failures.push(`${theme} tag --tc${idx + 1} (${tag}) on ${data.bg}: ${ratio.toFixed(2)}:1 < 4.5:1`);
     }
+  });
+
+  // Coloured text on the page, and text on a highlight
+  data.inks.forEach((ink, idx) => {
+    const ratio = getContrastRatio(ink, data.bg);
+    if (ratio < 4.5) failures.push(`${theme} text colour --pen${idx + 1} (${ink}) on ${data.bg}: ${ratio.toFixed(2)}:1 < 4.5:1`);
+  });
+  data.fills.forEach((fill, idx) => {
+    const ratio = getContrastRatio(data.tx, fill);
+    if (ratio < 4.5) failures.push(`${theme} --tx on highlight --mk${idx + 1} (${fill}): ${ratio.toFixed(2)}:1 < 4.5:1`);
   });
 
   // 3. Accent text & interactive elements

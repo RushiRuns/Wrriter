@@ -81,6 +81,8 @@ export interface SidebarPlace {
   /** The folder chosen, from the vault's top folder; null for every note */
   readonly folder: string | null;
   readonly tag: string | null;
+  /** The folders open in the tree. Missing in files saved by older versions. */
+  readonly openFolders?: readonly string[];
 }
 
 // 1. window.*
@@ -754,7 +756,9 @@ export const IPC_VALIDATORS: { readonly [K in IpcChannel]: Validator<IpcChannelT
     }
     const folder = typeof input['folder'] === 'string' ? input['folder'] : null;
     const tag = typeof input['tag'] === 'string' ? input['tag'] : null;
-    return ok({ tile, folder, tag });
+    if (!Array.isArray(input['openFolders'])) return ok({ tile, folder, tag });
+    const openFolders = (input['openFolders'] as unknown[]).filter((f): f is string => typeof f === 'string');
+    return ok({ tile, folder, tag, openFolders });
   },
 
   'window.setOpenTabs': (input: unknown): Result<SetOpenTabsArgs> => {

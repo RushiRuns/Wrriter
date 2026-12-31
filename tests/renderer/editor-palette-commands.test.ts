@@ -22,7 +22,7 @@ function registryWithEditorCommands(options: { isEnabled?: () => boolean; dispat
 }
 
 describe('Every slash menu item is a palette command', () => {
-  it('registers a command for each of the 12 slash menu items, under the id the editor listens for', () => {
+  it('registers a command for each of the 15 slash menu items, under the id the editor listens for', () => {
     const registry = registryWithEditorCommands();
 
     for (const item of SLASH_MENU_ITEMS) {
@@ -30,7 +30,7 @@ describe('Every slash menu item is a palette command', () => {
       expect(command, `${item.paletteCommand} is missing`).toBeDefined();
       expect(command!.category).toBe('Insert');
     }
-    expect(SLASH_MENU_ITEMS).toHaveLength(12);
+    expect(SLASH_MENU_ITEMS).toHaveLength(15);
   });
 
   it('finds Insert heading, Insert table and the rest when searching the palette', () => {
@@ -71,13 +71,15 @@ describe('Every toolbar action is a palette command', () => {
     expect(registry.search('bold')[0]?.command.id).toBe('wrriter:format-bold');
   });
 
-  it('has Turn into for text, three heading levels, quote, code block and the three list kinds', () => {
+  it('has Turn into for text, five heading levels, quote, code block and the three list kinds', () => {
     const registry = registryWithEditorCommands();
     const ids = [
       'wrriter:turn-into-paragraph',
       'wrriter:turn-into-heading-1',
       'wrriter:turn-into-heading-2',
       'wrriter:turn-into-heading-3',
+      'wrriter:turn-into-heading-4',
+      'wrriter:turn-into-heading-5',
       'wrriter:turn-into-quote',
       'wrriter:turn-into-code-block',
       'wrriter:turn-into-bullet-list',

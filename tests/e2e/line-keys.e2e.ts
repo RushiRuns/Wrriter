@@ -57,6 +57,26 @@ test('Backspace at the start of a list point joins it to the line above', async 
   await expect.poll(read).toBe('- onetwo\n- three');
 });
 
+// The browser removes the letter itself here, and the editor then asks the key handlers about it
+for (const [what, before, after] of [
+  ['a line under another', 'text 1\n\ntext 2\n', 'text 1\n\next 2'],
+  ['a list point', '- text 1\n- text 2\n', '- text 1\n- ext 2'],
+  ['a heading under a line', 'text 1\n\n## text 2\n', 'text 1\n\n## ext 2'],
+  ['a heading at the top of the note', '## text 2\n\nmore\n', '## ext 2\n\nmore'],
+  ['the only list point', '- text 2\n', '- ext 2']
+] as const) {
+  test(`Backspace on the first letter of ${what} removes only that letter`, async () => {
+    const page = await open(before);
+    await caretIn(page, 'text 2', 'Home');
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('Backspace');
+    await expect.poll(read).toBe(after);
+    // The caret stayed at the start of that line
+    await page.keyboard.type('T');
+    await expect.poll(read).toBe(after.replace('ext 2', 'Text 2'));
+  });
+}
+
 test('Delete at the end of a list point brings the next one up', async () => {
   const page = await open('- one\n- two\n');
   await caretIn(page, 'one', 'End');

@@ -40,15 +40,15 @@ const testSchema = new Schema({
 });
 
 describe('UI Slice 4: Menus, Slash Menu, and Floating Toolbar', () => {
-  describe('Slash Menu: 12 Items across 4 Groups', () => {
-    it('has exactly 12 items in 4 approved groups (Text, Lists, Blocks, Media)', () => {
-      expect(SLASH_MENU_ITEMS.length).toBe(12);
+  describe('Slash Menu: 15 Items across 4 Groups', () => {
+    it('has exactly 15 items in 4 approved groups (Text, Lists, Blocks, Media)', () => {
+      expect(SLASH_MENU_ITEMS.length).toBe(15);
 
       const groups = Array.from(new Set(SLASH_MENU_ITEMS.map((i) => i.group)));
       expect(groups).toEqual(['Text', 'Lists', 'Blocks', 'Media']);
 
       const textItems = SLASH_MENU_ITEMS.filter((i) => i.group === 'Text');
-      expect(textItems.map((i) => i.title)).toEqual(['Heading', 'Subheading', 'Quote']);
+      expect(textItems.map((i) => i.title)).toEqual(['Heading', 'Subheading', 'Heading 3', 'Heading 4', 'Heading 5', 'Quote']);
 
       const listItems = SLASH_MENU_ITEMS.filter((i) => i.group === 'Lists');
       expect(listItems.map((i) => i.title)).toEqual(['Bullet list', 'Numbered list', 'Task list']);
@@ -60,10 +60,10 @@ describe('UI Slice 4: Menus, Slash Menu, and Floating Toolbar', () => {
       expect(mediaItems.map((i) => i.title)).toEqual(['Image']);
     });
 
-    it('defines distinct palette commands for all 12 items', () => {
+    it('defines distinct palette commands for all 15 items', () => {
       const paletteCmds = SLASH_MENU_ITEMS.map((i) => i.paletteCommand);
       const uniqueCmds = new Set(paletteCmds);
-      expect(uniqueCmds.size).toBe(12);
+      expect(uniqueCmds.size).toBe(15);
 
       expect(paletteCmds).toContain('wrriter:insert-heading');
       expect(paletteCmds).toContain('wrriter:insert-subheading');
@@ -81,17 +81,17 @@ describe('UI Slice 4: Menus, Slash Menu, and Floating Toolbar', () => {
   });
 
   describe('Slash Menu: Filtering and Keyword Matching', () => {
-    it('returns all 12 items and 4 active groups when query is empty', () => {
+    it('returns all 15 items and 4 active groups when query is empty', () => {
       const res = filterSlashItems(SLASH_MENU_ITEMS, '');
       expect(res.hasMatches).toBe(true);
-      expect(res.items.length).toBe(12);
+      expect(res.items.length).toBe(15);
       expect(res.activeGroups.length).toBe(4);
     });
 
     it('filters by item name (case-insensitive)', () => {
       const res = filterSlashItems(SLASH_MENU_ITEMS, 'head');
       expect(res.hasMatches).toBe(true);
-      expect(res.items.map((i) => i.title)).toEqual(['Heading', 'Subheading']);
+      expect(res.items.map((i) => i.title)).toEqual(['Heading', 'Subheading', 'Heading 3', 'Heading 4', 'Heading 5']);
       expect(res.activeGroups).toEqual(['Text']);
     });
 

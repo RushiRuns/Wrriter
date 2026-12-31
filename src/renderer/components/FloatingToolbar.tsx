@@ -14,6 +14,24 @@ import { HIGHLIGHT_NAMES, TEXT_COLOUR_NAMES } from '../palette/editor-commands';
 /** Longer than the slowest fade (slow-motion mode), so the toolbar never stays on screen by mistake */
 const FADE_OUT_FALLBACK_MS = 600;
 
+/** The headings the "Block type" menu offers */
+const HEADING_LEVELS = [1, 2, 3, 4, 5] as const;
+
+/**
+ * Whether a menu of the toolbar has to open above it: there is not room for it below, and there is
+ * above. The sizes are in window pixels; the gap is the space around the menu.
+ */
+export function opensAbove(menuHeight: number, button: { top: number; bottom: number }, windowHeight: number): boolean {
+  const needed = menuHeight + 12;
+  return button.bottom + needed > windowHeight && button.top >= needed;
+}
+
+// The height is read from the layout, so the opening animation does not change it
+const placeMenu = (menu: HTMLDivElement | null): void => {
+  const holder = menu?.parentElement;
+  if (menu && holder) menu.classList.toggle('above', opensAbove(menu.offsetHeight, holder.getBoundingClientRect(), window.innerHeight));
+};
+
 export interface FloatingToolbarProps {
   editor: Editor | null;
   toolbarState: FloatingToolbarState | null;
@@ -96,14 +114,11 @@ export const FloatingToolbar: React.FC<FloatingToolbarProps> = ({
     if (!editor) return;
 
     const chain = editor.chain().focus();
+    const level = HEADING_LEVELS.find((n) => type === `h${n}`);
     if (type === 'paragraph') {
       chain.setParagraph().run();
-    } else if (type === 'h1') {
-      chain.setHeading({ level: 1 }).run();
-    } else if (type === 'h2') {
-      chain.setHeading({ level: 2 }).run();
-    } else if (type === 'h3') {
-      chain.setHeading({ level: 3 }).run();
+    } else if (level !== undefined) {
+      chain.setHeading({ level }).run();
     } else if (type === 'blockquote') {
       chain.toggleBlockquote().run();
     } else if (type === 'codeBlock') {
@@ -241,19 +256,15 @@ export const FloatingToolbar: React.FC<FloatingToolbarProps> = ({
         </button>
 
         {activeDropdown === 'block' && (
-          <div className="ftb-dropdown" style={{ minWidth: 130 }}>
+          <div ref={placeMenu} className="ftb-dropdown" style={{ minWidth: 130 }}>
             <button type="button" className={`ftb-dd-item ${currentBlockType === 'paragraph' ? 'active' : ''}`} onClick={() => handleSetBlockType('paragraph')}>
               Text
             </button>
-            <button type="button" className={`ftb-dd-item ${currentBlockType === 'h1' ? 'active' : ''}`} onClick={() => handleSetBlockType('h1')}>
-              Heading 1
-            </button>
-            <button type="button" className={`ftb-dd-item ${currentBlockType === 'h2' ? 'active' : ''}`} onClick={() => handleSetBlockType('h2')}>
-              Heading 2
-            </button>
-            <button type="button" className={`ftb-dd-item ${currentBlockType === 'h3' ? 'active' : ''}`} onClick={() => handleSetBlockType('h3')}>
-              Heading 3
-            </button>
+            {HEADING_LEVELS.map((n) => (
+              <button key={n} type="button" className={`ftb-dd-item ${currentBlockType === `h${n}` ? 'active' : ''}`} onClick={() => handleSetBlockType(`h${n}`)}>
+                Heading {n}
+              </button>
+            ))}
             <button type="button" className={`ftb-dd-item ${currentBlockType === 'blockquote' ? 'active' : ''}`} onClick={() => handleSetBlockType('blockquote')}>
               Quote
             </button>
@@ -277,7 +288,7 @@ export const FloatingToolbar: React.FC<FloatingToolbarProps> = ({
         </button>
 
         {activeDropdown === 'list' && (
-          <div className="ftb-dropdown" style={{ minWidth: 140 }}>
+          <div ref={placeMenu} className="ftb-dropdown" style={{ minWidth: 140 }}>
             <button type="button" className={`ftb-dd-item ${currentListType === 'none' ? 'active' : ''}`} onClick={() => handleSetListType('none')}>
               None
             </button>
@@ -425,7 +436,7 @@ export const FloatingToolbar: React.FC<FloatingToolbarProps> = ({
         </button>
 
         {activeDropdown === 'more' && (
-          <div className="ftb-dropdown" style={{ minWidth: 140, right: 0, left: 'auto' }}>
+          <div ref={placeMenu} className="ftb-dropdown" style={{ minWidth: 140, right: 0, left: 'auto' }}>
             <button type="button" className={`ftb-dd-item ${isCode ? 'active' : ''}`} onClick={handleToggleCode}>
               Inline code
             </button>

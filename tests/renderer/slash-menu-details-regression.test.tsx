@@ -129,7 +129,7 @@ describe('Hovering an item moves the selection to it', () => {
   it('selects the item under the mouse', () => {
     const { tree, menu } = renderMenu(0);
     const items = rows(tree);
-    expect(items).toHaveLength(12);
+    expect(items).toHaveLength(15);
 
     items[5]!.props['onMouseMove']();
 

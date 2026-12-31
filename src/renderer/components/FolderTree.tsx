@@ -29,6 +29,9 @@ export interface FolderTreeProps {
   totalVaultNotesCount: number;
   onRefresh: () => Promise<void>;
   onImportNotes?: (folderRelPath: string | null) => void;
+  /** The folders that are open. Left out, the tree keeps them itself (the component gallery) */
+  openFolders?: ReadonlySet<string>;
+  onOpenFoldersChange?: React.Dispatch<React.SetStateAction<ReadonlySet<string>>>;
 }
 
 interface ContextMenuState {
@@ -86,20 +89,15 @@ export const FolderTree: React.FC<FolderTreeProps> = ({
   onSelectFolder,
   totalVaultNotesCount,
   onRefresh,
-  onImportNotes
+  onImportNotes,
+  openFolders,
+  onOpenFoldersChange
 }) => {
-  const [expandedPaths, setExpandedPaths] = useState<Set<string>>(new Set());
+  const [ownOpenFolders, setOwnOpenFolders] = useState<ReadonlySet<string>>(new Set());
+  const expandedPaths = openFolders ?? ownOpenFolders;
+  const setExpandedPaths = onOpenFoldersChange ?? setOwnOpenFolders;
   const [renamingPath, setRenamingPath] = useState<string | null>(null);
 
-  // The folders above the chosen one are opened, so it can be seen: it may be chosen from elsewhere,
-  // as it is when the app starts where it was left
-  useEffect(() => {
-    if (!selectedFolder) return;
-    const parts = selectedFolder.split('/');
-    const above = parts.slice(0, -1).map((_, i) => parts.slice(0, i + 1).join('/'));
-    if (above.length === 0) return;
-    setExpandedPaths((prev) => (above.every((p) => prev.has(p)) ? prev : new Set([...prev, ...above])));
-  }, [selectedFolder]);
   const [renameValue, setRenameValue] = useState('');
   const [renameError, setRenameError] = useState<string | null>(null);
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);

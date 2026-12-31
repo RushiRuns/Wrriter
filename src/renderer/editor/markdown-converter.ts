@@ -89,15 +89,15 @@ const destinationOf = (attrs: Record<string, unknown> | undefined, key: 'src' | 
 // 3: Link [text](url) (web url or vault markdown note), its text is read for marks inside it
 // 6: Code `code`
 // 8: Strike ~~text~~, its text is read for marks inside it
-// 10: Highlight <mark class="wr-m2">text</mark>, colour 1 to 5 (decision 1). ==text== stays plain text
-// 13: Coloured text <span class="wr-c3">text</span>, colour 1 to 5
+// 10: Highlight <mark class="wr-m2">text</mark>, colour 1 to 9 (decision 1). ==text== stays plain text
+// 13: Coloured text <span class="wr-c3">text</span>, colour 1 to 9
 const ATOM_SOURCE = [
   /(\[\[([^\]\n]+)\]\])/.source,
   String.raw`(\[((?!\])${LINK_LABEL})\]\((${URL_DESTINATION})\))`,
   /(`([^`]+)`)/.source,
   /(~~([^~]+)~~)/.source,
-  /(<mark class="wr-m([1-5])">([\s\S]+?)<\/mark>)/.source,
-  /(<span class="wr-c([1-5])">([\s\S]+?)<\/span>)/.source,
+  /(<mark class="wr-m([1-9])">([\s\S]+?)<\/mark>)/.source,
+  /(<span class="wr-c([1-9])">([\s\S]+?)<\/span>)/.source,
   // 16: A web address written as it is
   `(${BARE_URL_SOURCE})`
 ].join('|');
@@ -382,10 +382,10 @@ function piecesToNodes(pieces: InlinePiece[]): TipTapNodeJSON[] {
  */
 const WRAP_ORDER = ['webLink', 'strike', 'highlight', 'textColor', 'bold', 'italic'];
 
-/** The colour number of a highlight or coloured text mark, 1 to 5 */
+/** The colour number of a highlight or coloured text mark, 1 to 9 */
 const markColour = (m: InlineMark): number => {
   const n = Number(m.attrs?.['color']);
-  return Number.isInteger(n) && n >= 1 && n <= 5 ? n : 1;
+  return Number.isInteger(n) && n >= 1 && n <= 9 ? n : 1;
 };
 
 const markKey = (m: InlineMark): string =>

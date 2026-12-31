@@ -150,8 +150,8 @@ describe('Highlight and coloured text in the markdown file', () => {
 
   it('has the highlight and colour styles in the stylesheet', () => {
     expect(css).toMatch(/\.mk\s*\{[^}]*var\(--mkc,\s*var\(--mk1\)\)/);
-    for (const n of [2, 3, 4, 5]) expect(css).toMatch(new RegExp(`\\.mk\\.m${n}\\s*\\{[^}]*var\\(--mk${n}\\)`));
-    for (const n of [1, 2, 3, 4, 5]) expect(css).toMatch(new RegExp(`\\.fc${n}\\s*\\{[^}]*var\\(--tc${n}\\)`));
+    for (const n of [2, 3, 4, 5, 6, 7, 8, 9]) expect(css).toMatch(new RegExp(`\\.mk\\.m${n}\\s*\\{[^}]*var\\(--mk${n}\\)`));
+    for (const n of [1, 2, 3, 4, 5, 6, 7, 8, 9]) expect(css).toMatch(new RegExp(`\\.fc${n}\\s*\\{[^}]*var\\(--pen${n}\\)`));
   });
 });
 

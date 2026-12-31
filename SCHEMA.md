@@ -156,7 +156,7 @@ The editor shows these formatted. On disk they are standard markdown. Only edite
 | Image | `![alt|400|center](attachments/pic.png)` | Width in pixels only after a resize. Left alignment writes nothing extra. Path relative to the note: `../attachments/pic.png` from a subfolder. Moving a note rewrites its image paths |
 | Attachment link | `[report.pdf](attachments/report%202.pdf)` | Percent-encoded, relative to the note |
 | Wikilink | `[[Note]]`, `[[Note|text]]`, `[[Note#Heading]]` | `[[Folder/Note]]` is written when two notes share a name |
-| Highlight, coloured text | `<mark class="wr-m2">text</mark>`, `<span class="wr-c3">text</span>` | Decided (decision 1). The number is the colour, 1 to 5. A phrase is highlighted or coloured, never both. `==text==` stays pass-through |
+| Highlight, coloured text | `<mark class="wr-m2">text</mark>`, `<span class="wr-c3">text</span>` | Decided (decision 1). The number is the colour, 1 to 9 (highlights: yellow, green, blue, pink, purple, grey, orange, red, teal; text: red, teal, blue, purple, amber, grey, green, pink, orange). Builds from before 30 December 2026 know 1 to 5 and show 6 to 9 as written text, without changing the file. A phrase is highlighted or coloured, never both. `==text==` stays pass-through |
 | Columns | `::: columns` fenced blocks | Later. Not built |
 
 **Kept word for word (pass-through).** Shown as plain text, saved exactly as found, highlighted by find but never changed by replace:

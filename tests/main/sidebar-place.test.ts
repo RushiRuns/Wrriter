@@ -40,4 +40,12 @@ describe('the saved sidebar place', () => {
     });
     expect(validate({ tile: 'search', folder: null, tag: null }).ok).toBe(false);
   });
+
+  it('keeps the open folders with the place, and drops anything that is not a path', () => {
+    const validate = IPC_VALIDATORS['window.setPlace'];
+    expect(validate({ tile: 'notes', folder: null, tag: null, openFolders: ['Work', 7, 'Work/Ideas'] })).toEqual({
+      ok: true,
+      value: { tile: 'notes', folder: null, tag: null, openFolders: ['Work', 'Work/Ideas'] }
+    });
+  });
 });

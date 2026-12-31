@@ -56,6 +56,7 @@
 
   --shadow-bar: 0 10px 24px -14px rgba(0, 0, 0, .35);
   --shadow-tab: 0 0 0 1px var(--line), 0 1px 2px rgba(0, 0, 0, .08), 0 3px 8px -3px rgba(0, 0, 0, .10);
+  --shadow-menu: 0 3px 6px rgba(0, 0, 0, .10), 0 9px 24px rgba(0, 0, 0, .14);
 
   /* Spacing scale: 4 8 12 16 24 32 48 64 */
   --s-1: 4px;
@@ -169,13 +170,40 @@
   --tc4: #7F66C2;
   --tc5: #9B6B1C;
 
-  /* Danger text in menus and five highlight colours */
+  /* Danger text in menus */
   --dgr: #C42B1C;
-  --mk1: #FFEB99;
-  --mk2: #C8EDD3;
-  --mk3: #C6E1F8;
-  --mk4: #FAD0D8;
-  --mk5: #E2D7F7;
+
+  /* Nine highlight fills and nine text colours, in the order of their numbers. The text colours are
+     each 4.5:1 on the page, and apart from the tag colours so tags keep their soft tones */
+  --mk1: #FFE866;
+  --mk2: #B4F2C2;
+  --mk3: #B9DCFF;
+  --mk4: #FFC4DD;
+  --mk5: #DFCBFF;
+  --mk6: #DCDCE0;
+  --mk7: #FFD2A3;
+  --mk8: #FFC0BC;
+  --mk9: #ABF0E8;
+  --pen1: #D70015;
+  --pen2: #007A70;
+  --pen3: #0063E5;
+  --pen4: #7B2FF7;
+  --pen5: #A35F00;
+  --pen6: #6B6B70;
+  --pen7: #107C1E;
+  --pen8: #D1006C;
+  --pen9: #C24A00;
+
+  /* The bright squares that stand for the highlights in the picker, the same in both themes */
+  --chip1: #FFD60A;
+  --chip2: #30D158;
+  --chip3: #2E9BFF;
+  --chip4: #FF4FA3;
+  --chip5: #A860FF;
+  --chip6: #B4B4BC;
+  --chip7: #FF8A1F;
+  --chip8: #FF453A;
+  --chip9: #12D6C5;
 
   --i1: var(--accent);
   --i2: var(--hc);
@@ -242,11 +270,24 @@
   --tc4: #A893E0;
   --tc5: #E2AD54;
   --dgr: #FF8A75;
-  --mk1: rgba(255, 214, 70, .32);
-  --mk2: rgba(80, 200, 130, .30);
-  --mk3: rgba(90, 160, 240, .34);
-  --mk4: rgba(240, 110, 140, .34);
-  --mk5: rgba(170, 140, 245, .36);
+  --mk1: rgba(255, 214, 10, .38);
+  --mk2: rgba(48, 209, 88, .38);
+  --mk3: rgba(46, 155, 255, .42);
+  --mk4: rgba(255, 79, 163, .42);
+  --mk5: rgba(168, 96, 255, .46);
+  --mk6: rgba(190, 190, 198, .32);
+  --mk7: rgba(255, 138, 31, .42);
+  --mk8: rgba(255, 69, 58, .44);
+  --mk9: rgba(18, 214, 197, .36);
+  --pen1: #FF6961;
+  --pen2: #2EE6D0;
+  --pen3: #4DB8FF;
+  --pen4: #BF8CFF;
+  --pen5: #FFC933;
+  --pen6: #A1A1A6;
+  --pen7: #4BE56B;
+  --pen8: #FF6FB5;
+  --pen9: #FF9940;
 }
 
 /* ==========================================================================

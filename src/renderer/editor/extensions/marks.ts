@@ -190,14 +190,14 @@ export const CodeMark = Mark.create({
   }
 });
 
-/** The five colours of a highlight or of coloured text, numbered 1 to 5 (UI hand-off section 6) */
-const COLOUR_COUNT = 5;
+/** The nine colours of a highlight or of coloured text, numbered 1 to 9 */
+const COLOUR_COUNT = 9;
 
 const colourAttribute = (cssPrefix: string) => ({
   color: {
     default: 1,
     parseHTML: (element: HTMLElement) => {
-      const match = new RegExp(`(?:^|\\s)${cssPrefix}([1-5])(?:\\s|$)`).exec(element.getAttribute('class') ?? '');
+      const match = new RegExp(`(?:^|\\s)${cssPrefix}([1-9])(?:\\s|$)`).exec(element.getAttribute('class') ?? '');
       return match ? Number(match[1]) : 1;
     },
     renderHTML: () => ({})
@@ -210,7 +210,7 @@ const clampColour = (value: unknown): number => {
 };
 
 /**
- * Highlight: a soft block of one of five colours behind the text. Saved as
+ * Highlight: a block of one of nine colours behind the text. Saved as
  * <mark class="wr-m2">text</mark> (decision 1). ==text== is not this mark; it stays plain text.
  * A phrase is either highlighted or coloured, never both, because the coloured inks do not reach
  * 4.5:1 on the fills.
@@ -245,7 +245,7 @@ export const HighlightMark = Mark.create({
   }
 });
 
-/** Coloured text: one of the five tag colours. Saved as <span class="wr-c3">text</span> (decision 1). */
+/** Coloured text: one of nine colours. Saved as <span class="wr-c3">text</span> (decision 1). */
 export const TextColorMark = Mark.create({
   name: 'textColor',
   excludes: 'highlight textColor',
@@ -253,7 +253,7 @@ export const TextColorMark = Mark.create({
     return colourAttribute('fc');
   },
   parseHTML() {
-    return [1, 2, 3, 4, 5].map((color) => ({ tag: `span.fc${color}`, attrs: { color } }));
+    return Array.from({ length: COLOUR_COUNT }, (_, i) => ({ tag: `span.fc${i + 1}`, attrs: { color: i + 1 } }));
   },
   renderHTML({ mark, HTMLAttributes }) {
     return ['span', mergeAttributes(HTMLAttributes, { class: `fc fc${clampColour(mark.attrs['color'])}` }), 0];

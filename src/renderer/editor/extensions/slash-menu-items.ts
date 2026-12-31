@@ -55,6 +55,21 @@ async function insertPickedImage(
   onNotice?.(`Could not add ${file.name}. The image was not inserted.`);
 }
 
+/** Headings 3 to 5. Headings 1 and 2 are the items "Heading" and "Subheading" */
+const smallerHeading = (level: 3 | 4 | 5, description: string): SlashMenuItem => ({
+  id: `heading-${level}`,
+  title: `Heading ${level}`,
+  description,
+  group: 'Text',
+  shortcut: '#'.repeat(level),
+  keywords: ['heading', `h${level}`, 'header', '#'.repeat(level)],
+  iconName: `SlashHeading${level}Icon`,
+  paletteCommand: `wrriter:insert-heading-${level}`,
+  action: (editor) => {
+    editor.chain().focus().setHeading({ level }).run();
+  }
+});
+
 export const SLASH_MENU_ITEMS: readonly SlashMenuItem[] = [
   // Group 1: Text
   {
@@ -76,13 +91,16 @@ export const SLASH_MENU_ITEMS: readonly SlashMenuItem[] = [
     description: 'Medium section heading',
     group: 'Text',
     shortcut: '##',
-    keywords: ['subheading', 'h2', 'h3', 'subtitle', 'medium', 'header', '##'],
+    keywords: ['subheading', 'h2', 'subtitle', 'medium', 'header', '##'],
     iconName: 'SlashSubheadingIcon',
     paletteCommand: 'wrriter:insert-subheading',
     action: (editor) => {
       editor.chain().focus().setHeading({ level: 2 }).run();
     }
   },
+  smallerHeading(3, 'Small section heading'),
+  smallerHeading(4, 'Smaller section heading'),
+  smallerHeading(5, 'Smallest section heading'),
   {
     id: 'quote',
     title: 'Quote',

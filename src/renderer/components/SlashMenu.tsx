@@ -10,6 +10,9 @@ import type { SlashMenuItem } from '../editor/extensions/slash-menu-items';
 import {
   SlashHeadingIcon,
   SlashSubheadingIcon,
+  SlashHeading3Icon,
+  SlashHeading4Icon,
+  SlashHeading5Icon,
   SlashQuoteIcon,
   BulletListIcon,
   SlashNumberedListIcon,
@@ -81,6 +84,12 @@ export const SlashMenu: React.FC<SlashMenuProps> = ({
         return <SlashHeadingIcon />;
       case 'SlashSubheadingIcon':
         return <SlashSubheadingIcon />;
+      case 'SlashHeading3Icon':
+        return <SlashHeading3Icon />;
+      case 'SlashHeading4Icon':
+        return <SlashHeading4Icon />;
+      case 'SlashHeading5Icon':
+        return <SlashHeading5Icon />;
       case 'SlashQuoteIcon':
         return <SlashQuoteIcon />;
       case 'BulletListIcon':

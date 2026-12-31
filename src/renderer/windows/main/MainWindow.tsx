@@ -60,6 +60,7 @@ import type { Result } from '../../../shared/result';
 import { runVaultChange } from './vault-change';
 import { openFromCapture } from './open-from-capture';
 import { placeOfNote } from './note-place';
+import { useOpenFolders } from './use-open-folders';
 import { setAssetVault } from '../../editor/asset-vault';
 import { EditorMenu } from '../../components/menu/EditorMenu';
 import { ContextMenu, type ContextMenuItem } from '../../components/menu/ContextMenu';
@@ -503,8 +504,11 @@ export const MainWindow: React.FC = () => {
     return restored;
   }, []);
 
-  // Puts the sidebar back where this vault had it: the tile, and the folder or tag chosen. Nothing
-  // is saved before this, so the place a window starts with is never written over the saved one
+  const { openFolders, setOpenFolders, restoreOpenFolders } = useOpenFolders(selectedFolder);
+
+  // Puts the sidebar back where this vault had it: the tile, the folder or tag chosen, and the folders
+  // open. Nothing is saved before this, so the place a window starts with is never written over the
+  // saved one
   const placeReadyRef = useRef(false);
   const restorePlace = useCallback((saved: SidebarPlace | undefined): SidebarPlace => {
     const place: SidebarPlace = saved ?? { tile: 'notes', folder: null, tag: null };
@@ -512,15 +516,24 @@ export const MainWindow: React.FC = () => {
     setSelectedFolder(place.folder);
     setSelectedTag(place.tag);
     selectedTagRef.current = place.tag;
+    restoreOpenFolders(place);
     placeReadyRef.current = true;
     return place;
-  }, []);
+  }, [restoreOpenFolders]);
 
+  // Saved at each change, not at closing: the app may be ended from the background at any moment
+  const keptTileRef = useRef<SidebarPlace['tile']>('notes');
   useEffect(() => {
+    if (!placeReadyRef.current || changingVaultRef.current || !activeVault) return;
     // Search only moves the cursor to the search field: the list under it is still the one to keep
-    if (!placeReadyRef.current || changingVaultRef.current || !activeVault || activeTile === 'search') return;
-    void window.wrriter?.window?.setPlace?.({ tile: activeTile, folder: selectedFolder, tag: selectedTag });
-  }, [activeVault, activeTile, selectedFolder, selectedTag]);
+    if (activeTile !== 'search') keptTileRef.current = activeTile;
+    void window.wrriter?.window?.setPlace?.({
+      tile: keptTileRef.current,
+      folder: selectedFolder,
+      tag: selectedTag,
+      openFolders: [...openFolders]
+    });
+  }, [activeVault, activeTile, selectedFolder, selectedTag, openFolders]);
 
   // Startup initialization: load window state, active vault, settings, and first paint notes
   useEffect(() => {
@@ -2416,6 +2429,8 @@ export const MainWindow: React.FC = () => {
                 await refreshNotes(selectedFolder, sortBy, null);
               }}
               onImportNotes={(folder) => void handleImportNotes('files', folder)}
+              openFolders={openFolders}
+              onOpenFoldersChange={setOpenFolders}
             />
           )}
 
